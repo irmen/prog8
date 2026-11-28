@@ -3,7 +3,7 @@ Tools to convert bitmap images to an appropriate format for the Commander X16.
 This means: indexed colors (palette), 12 bits color space (4 bits per channel, for a total of 4096 possible colors)
 There are no restrictions on the size of the image.
 
-This file is primarily a *library*: other scripts (bmx.py, amiga-export-izx0.py) import
+This file is primarily a *library*: other scripts (bmx.py, amiga-export-izx.py) import
 BitmapImage and the ordered-dithering helpers from here. It also has a small CLI for
 one-off conversions (see main() at the bottom).
 

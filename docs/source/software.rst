@@ -41,8 +41,16 @@ Various things:
 `GalaX16 and other programs <https://github.com/reltham/X16Prog8Code>`_
     Beginnings of a Galaga game for the Commander X16.
 
+`Prog8 User Group projects <https://github.com/p8ug>`_
+    Projects made by members of the Prog8 User Group, including p8vi, a vi clone for 8-bit machines,
+    and RailGunner, a grid shooter.
+
 `Prog8 code for ZSMkit <https://github.com/mooinglemur/zsmkit/tree/main/p8demo>`_
     ZSMkit is an advanced music and sound effects engine for the Commander X16.
+
+`X16Net <https://github.com/retrodores/x16net>`_
+    Networking library for the Commander X16 Serial & ESP32 Network Card, with Prog8 bindings
+    and a Gopher browser demo written in Prog8. The library itself is implemented in 65C02 assembly.
 
 `vtsbank: a library for affine transformation and rotation of sprites and tiles <https://github.com/tallLeRoy/vtsbank>`_
     "VERA Tile Set and Sprite feature" is a module that provides all sorts

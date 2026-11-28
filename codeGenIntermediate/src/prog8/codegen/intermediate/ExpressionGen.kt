@@ -463,14 +463,11 @@ internal class ExpressionGen(private val codeGen: IRCodeGen) {
             if(ptrWithOffset.operator=="+" && ptrWithOffset.left is PtIdentifier) {
                 val constOffset = (ptrWithOffset.right as? PtNumber)?.number?.toInt()
                 if(constOffset!=null && constOffset in 0..65535) {
-                    val ptrIdentifier = ptrWithOffset.left as PtIdentifier
-                    val dt = if(codeGen.options.compTarget.POINTER_MEM_SIZE > 2u && ptrIdentifier.type.isLong)
-                        IRDataType.POINTER else IRDataType.WORD
-                    val pointerReg = codeGen.registers.next(dt)
-                    result += IRCodeChunk(null, null).also {
-                        it += IRInstructions.loadMemory(Opcode.LOADM, dt, pointerReg, IRMemory.direct(ptrIdentifier.name))
-                        it += IRInstructions.loadMemory(Opcode.LOADI, IRDataType.BYTE, resultRegister, IRMemory.indirect(pointerReg, constOffset))
-                    }
+                    // load the pointer through the normal identifier translation, and fold the
+                    // constant offset into the indirect load's displacement
+                    val ptrTr = translateExpression(ptrWithOffset.left)
+                    addToResult(result, ptrTr, ptrTr.resultReg, -1)
+                    addInstr(result, IRInstructions.loadMemory(Opcode.LOADI, IRDataType.BYTE, resultRegister, IRMemory.indirect(ptrTr.resultReg, constOffset)), null)
                     return ExpressionCodeResult(result, IRDataType.BYTE, resultRegister, -1)
                 }
             }

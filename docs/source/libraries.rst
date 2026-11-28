@@ -387,6 +387,8 @@ Grouped per compilation target.
 Library modules
 ---------------
 
+.. _library-adpcm:
+
 adpcm  (cx16, m68k)
 ^^^^^^^^^^^^^^^^^^^
 Routines to decode IMA-ADPCM compressed audio sample data. This is a lossy compression that reduces the
@@ -537,6 +539,8 @@ Available value-returning routines:
 The in-place long routines try to avoid copying values.
 
 
+.. _library-bmx:
+
 bmx  (cx16 only)
 ^^^^^^^^^^^^^^^^
 .. index:: pair: Libraries; bmx
@@ -544,6 +548,8 @@ bmx  (cx16 only)
 Routines to load and save "BMX" files, the CommanderX16 bitmap file format:
 `BMX file format specification <https://cx16forum.com/forum/viewtopic.php?t=6945>`_
 Only the *uncompressed* bitmaps variant is supported in this library for now.
+See :ref:`fileformats` for the header layout, the palette encoding, and the
+``scripts/bmx.py`` converter.
 
 The routines are designed to be fast and they bulk load/save the data directly into or from vram,
 without the need to buffer something in main memory.
@@ -588,6 +594,8 @@ The version linked here is the C64 version itself - on other targets in the CBM 
 it will contain different things based on what is available there. But the stuff common to the CBM family of compiler targets is there.
 
 
+.. _library-compression:
+
 compression
 ^^^^^^^^^^^
 .. index:: pair: Libraries; compression
@@ -595,6 +603,8 @@ compression
 Routines for data compression and decompression.
 For compression the 'ByteRun1' aka 'PackBits' RLE encoding is available, this is the compression that was used in old MacPaint and Amiga IFF images.
 Decompressors are available for RLE, TSCrunch and ZX0 (Salvador).
+See :ref:`fileformats` for the per-target availability and the compressor tools
+you need to create the data.
 
 ``encode_rle (uword data, uword size, uword target, bool is_last_block) -> uword``
     Compress the given data block using ByteRun1 aka PackBits RLE encoding.
@@ -667,6 +677,14 @@ Decompressors are available for RLE, TSCrunch and ZX0 (Salvador).
     **NOTE:** You have to use it with the "-classic" option to produce a data format that this decoder can handle!
     **NOTE:** for speed reasons this decompressor is *not* bank-aware and *not* I/O register aware;
     it only outputs to a memory buffer somewhere in the 64 Kb main memory address range.
+
+.. note::
+    On the m68k and ``virtual`` targets the data and target arguments of the RLE
+    routines are ``^^ubyte`` pointers instead of uword addresses. On m68k
+    ``decode_rle`` returns the end of the compressed input rather than the
+    decoded size. The m68k and virtual ``encode_rle`` are the same plain-Prog8
+    implementation; the 6502 targets have their own Prog8 version that takes
+    uword addresses.
 
 
 conv
@@ -2273,6 +2291,8 @@ These routines use VERA FX to accelerate certain operations.
 Read the :source:`CX16 verafx source code <compiler/res/prog8lib/cx16/verafx.p8>` or the :source:`C64 Vera and verafx source code <compiler/res/prog8lib/c64/vera.p8>` to see what's in there.
 
 
+.. _library-wavfile:
+
 wavfile
 ^^^^^^^
 .. index:: pair: Libraries; wavfile
@@ -2308,21 +2328,40 @@ wavfile
     ``sound.set_freqvol(channel, sample_rate, volume)`` does this conversion
     automatically using the machine's PAL or NTSC chip clock. Rates above
     about 28.8 kHz (the Paula DMA ceiling) should be resampled beforehand.
-    8-bit wav samples are unsigned (silence = $80) while Paula plays signed
-    bytes, so flip the sign bit (``xori #$80`` per byte) before playback.
-    Two helpers in the module do this for you: ``convert_8bit_mono(buf, len)``
-    for mono (in place) and ``convert_8bit_stereo(src, dst_left,
-    dst_right, nframes)`` for stereo (splits the interleaved L/R stream
-    into two buffers, sign-flipping both). Stereo wavs need the latter;
-    mono wavs need only the former. For 16-bit stereo wavs (already signed
-    little-endian), ``convert_16bit_stereo(src, dst_left, dst_right,
-    nframes)`` splits them into two native big-endian word buffers (the
-    byte swap is done in the same pass), and ``convert_16bit_mono(buf,
-    nwords)`` converts 16-bit samples between little-endian (WAV on
-    disk) and native big-endian m68k order in place.
-    All sample data must live in CHIP RAM, sample lengths are passed as
-    words to Paula (pad an odd-length sample with one byte), and a stereo
-    (interleaved) wav must be de-interleaved into left and right buffers
-    played by two voices in lockstep. The sample data must also start with
-    a single zero word so looping one-shots end in silence - see the
-    ``sound`` module description above.
+
+.. note::
+    WAV PCM and Paula use different sample encodings. ``parse_header()``
+    only reports ``bits_per_sample``; it never converts sample data, so
+    the bytes in memory stay exactly as they are in the file:
+
+    - 8-bit PCM WAV is *unsigned* offset binary (silence = ``$80``).
+      Paula's 8-bit DMA plays *signed* two's-complement bytes, so every
+      byte needs its sign bit flipped (``xori #$80``).
+    - 16-bit PCM WAV is *signed* two's-complement in *little-endian* byte
+      order, while m68k code (and the 14-bit playback path, which reads
+      the high and low bytes as separate 8-bit signed samples) uses
+      native big-endian order. 16-bit samples therefore need a byte swap,
+      not a sign flip.
+    - 24-bit and 32-bit PCM, IEEE float, A-law and mu-law have no helpers.
+      Convert them yourself, or don't use them.
+
+    The m68k ``wavfile`` helpers prepare PCM data for playback:
+
+    - ``convert_8bit_mono(buf, len)`` sign-flips ``len`` bytes in place.
+    - ``convert_8bit_stereo(src, dst_left, dst_right, nframes)`` splits an
+      interleaved 8-bit stereo stream into two buffers and sign-flips both.
+    - ``convert_16bit_mono(buf, nwords)`` byte-swaps ``nwords`` 16-bit
+      samples in place, from little-endian WAV order to native big-endian
+      m68k order (and back).
+    - ``convert_16bit_stereo(src, dst_left, dst_right, nframes)`` splits
+      interleaved 16-bit stereo and byte-swaps in the same pass.
+    - ``deinterleave_16bit_stereo_be(src, dst_left, dst_right, nframes)``
+      splits 16-bit stereo data that is already in native big-endian order
+      (for example ADPCM decoder output) without byte-swapping.
+
+    All sample data handed to Paula must live in CHIP RAM, sample lengths
+    are passed as words (pad an odd-length sample with one byte), and a
+    stereo (interleaved) wav must be de-interleaved into left and right
+    buffers played by two voices in lockstep. The sample data must also
+    start with a single zero word so looping one-shots end in silence -
+    see the ``sound`` module description above.

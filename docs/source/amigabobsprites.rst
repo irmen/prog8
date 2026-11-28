@@ -108,6 +108,9 @@ rows of plane 1, and so on. Plane 0 contains the least significant colour bit,
 and the BOB's ``depth`` gives the number of planes. Each row is left-justified,
 with the leftmost pixel in bit 15 of the first word.
 
+``scripts/amiga-bobspriteconv.py`` produces this layout from an image; see
+:ref:`fileformats` for the tool's options.
+
 Rows are tightly packed; no guard word is needed. With
 ``width_words = ceil(width / 16)``:
 
@@ -319,6 +322,9 @@ shows four values, including transparent zero. Attaching an even channel to
 the following odd channel adds two more bits: the even channel supplies bits
 0-1 and the odd channel bits 2-3. Words are big-endian; bit 15 is the leftmost
 pixel of each 16-pixel chunk.
+
+``scripts/amiga-bobspriteconv.py`` generates this layout via its ``sprite``
+subcommand; see :ref:`fileformats`.
 
 =========  =  =======  ===  ===  ===========  ==========
 Width      N  Header   POS  CTL  Data starts  Words/line

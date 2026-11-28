@@ -46,6 +46,7 @@ Open source Software :index:`License`
     libraries.rst
     amigalibraries.rst
     amigabobsprites.rst
+    fileformats.rst
     targetsystem.rst
     technical.rst
     profiling.rst

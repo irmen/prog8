@@ -420,8 +420,10 @@ modules. Import them the same way as any other library::
 
 ``sound``
     Direct Paula audio: hardware-banging 4-channel 8-bit PCM playback with no
-    OS involved, to be used after ``custom.grab_system()``. Plays samples once,
-    looped, as 14-bit channel pairs, or as double-buffered gapless streams.
+    OS involved, to be used after ``custom.grab_system()``. Samples are
+    signed 8-bit two's-complement bytes. Plays samples once, looped, as
+    14-bit channel pairs (the high and low bytes supplied as two separate
+    signed 8-bit sample buffers), or as double-buffered gapless streams.
     All sample data must be in CHIP RAM. One-shot samples must start with a
     single zero word; after the sample ends Paula loops on that word, so the
     channel falls silent. ``is_playing`` and ``stream_ready`` poll the audio
@@ -663,9 +665,11 @@ additions:
   ``stack_size()``; ``die()`` shows an Intuition alert, ``exit()`` passes a
   word in D0, ``memsetw``/``memsetl`` require alignment, and
   ``set_carry``/``clear_carry`` also manage the X flag.
-- ``wavfile`` - Paula helpers convert 8-bit unsigned and 16-bit little-endian
-  samples to Paula's signed/big-endian format, and ``sound.set_freqvol()``
-  converts a sample rate to a Paula period.
+- ``wavfile`` - Paula helpers sign-flip 8-bit unsigned WAV samples and
+  byte-swap 16-bit signed little-endian samples to the signed 8-bit and
+  native big-endian layouts the playback paths use; mono and stereo variants
+  are provided, and ``sound.set_freqvol()`` converts a sample rate to a Paula
+  period. See :ref:`fileformats` for the WAV support overview.
 
 A few more cross-target modules (``compression``, ``conv``, ``coroutines``,
 ``lineclip`` and ``strings``) ship a separate m68k implementation but expose
