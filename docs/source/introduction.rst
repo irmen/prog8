@@ -77,6 +77,13 @@ you can help me out a little bit over at https://ko-fi.com/irmen or https://payp
     :width: 33%
     :alt: Chess program for the X16
 
+.. image:: _static/amiga3d.png
+    :width: 33%
+    :alt: Amiga rotating 3d object
+.. image:: _static/amiga3dw.png
+    :width: 33%
+    :alt: Amiga window animation
+
 
 Language :index:`Features`
 ^^^^^^^^^^^^^^^^^^^^^^^^^^

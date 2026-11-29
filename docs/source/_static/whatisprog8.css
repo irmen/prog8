@@ -250,7 +250,7 @@ h1 {
     max-width: 740px;
     margin-bottom: 20px;
     font-size: clamp(3.6rem, 8vw, 6.6rem);
-    letter-spacing: -.085em;
+    letter-spacing: 0;
     line-height: .98;
 }
 
@@ -528,7 +528,7 @@ h1 {
 .section-heading h2 {
     margin-bottom: 12px;
     font-size: clamp(2rem, 4vw, 3rem);
-    letter-spacing: -.055em;
+    letter-spacing: 0;
     line-height: 1.12;
 }
 
