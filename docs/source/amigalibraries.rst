@@ -79,20 +79,21 @@ modules. Import them the same way as any other library::
     Disk objects, free lists and tooltypes. 
 
 ``iffparse`` (``iffparse.library``)
-    Parsing IFF files. Requires Kickstart 2.0 or newer.
+    Parsing IFF files. Requires Kickstart 2.0 or newer. Opened on demand.
 
 ``lowlevel`` (``lowlevel.library``)
     Cache control, interrupt and timer related calls. Requires Kickstart 2.0 or newer.
+    Opened on demand.
 
 ``arexx`` (``rexxsyslib.library``)
-    ARexx scripting support. Requires Kickstart 2.0 or newer.
+    ARexx scripting support. Requires Kickstart 2.0 or newer. Opened on demand.
 
 ``asyncio`` (``asyncio.library``)
-    Asynchronous file IO.
+    Asynchronous file IO. Opened on demand.
 
 ``asllib`` (``asl.library``)
     Standard requesters: file, font and screen-mode. Requires Kickstart 2.0 or newer.
-    See ``examples/amiga/aslfile.p8``.
+    Opened on demand. See ``examples/amiga/aslfile.p8``.
 
 ``diskfont`` (``diskfont.library``)
     Loading and using fonts from disk. Opened on demand.
@@ -107,7 +108,7 @@ modules. Import them the same way as any other library::
     ``SDTA_*`` / ``TDTA_*`` / ``ADTA_*`` tags.
     On OS 3.1, sound metadata includes sample length, period, volume and cycles; exact sample
     rate is not exposed by the V40 sound datatype.
-    See ``examples/amiga/datatype.p8``.
+    Opened on demand. See ``examples/amiga/datatype.p8``.
 
 **Devices and hardware**
 
@@ -558,7 +559,7 @@ These are not part of the NDK and were added by hand:
   ``SafeSetOutlinePen()`` and ``SafeSetWriteMask()``.
 - ``intuition`` - ``GetScreenViewPort()``, ``GetScreenRastPort()`` and
   ``GetScreenBitMap()`` reach the structures embedded in a ``Screen``.
-- ``arexx``, ``iffparse``, ``lowlevel``, ``asllib`` - the ``openlib()`` /
+- ``arexx``, ``iffparse``, ``asyncio``, ``lowlevel``, ``asllib`` - the ``openlib()`` /
   ``closelib()`` pairs used to open these libraries on demand.
 
 Tweaks applied by the generator
