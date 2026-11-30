@@ -40,7 +40,8 @@ Community
 ^^^^^^^^^
 Most of the development on Prog8 and the use of it is currently centered around
 the `Commander X16 <https://www.commanderx16.com/>`_ retro computer.
-However, the other compiler targets are also still worked on,  most notably the C64 target where it all started with!
+However, the other compiler targets are also still worked on,  most notably the C64 target where it all started with,
+and the Amiga targets (amiga500, amiga1200) that arrived with Prog8 14.0.
 
 .. index:: Discord
 

@@ -210,6 +210,11 @@ in the CommanderX16 emulator:
 
 ![cobra3d](docs/source/_static/cobra3d.png)
 
+The Amiga targets (amiga500 and amiga1200) have their own examples too, for instance a spinning
+dodecahedron drawn with the copper and blitter helpers:
+
+![amiga3d screen](docs/source/_static/amiga3d.png)
+
 
 Performance comparison with various C compilers
 -----------------------------------------------

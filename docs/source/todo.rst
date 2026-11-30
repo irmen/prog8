@@ -23,8 +23,12 @@ Romable (%option romable)
   - ``forOverBytesRangeStepGreaterOne`` (byte, abs(step)>=2)
   - ``forOverWordsRangeStepGreaterOne`` (word, step>=2)
   - ``forOverWordsRangeStepGreaterOneDescending`` (word, step<=-2)
-- BuiltinFunctionsAsmGen: ``callfar`` / ``callfar2`` with non-const bank/addr. Uses self-modifying ``sta +0`` / ``sty +1`` to patch JSRFAR operands. Needs a RAM trampoline approach (copy stub with variable args into RAM, JSR to that).
-- FunctionCallAsmGen: subroutine with a variable bank (``@bank``). Same JSRFAR operand patching issue; making this work in romable mode requires the RAM trampoline approach.
+- ``callfar`` / ``callfar2`` with non-const bank/addr, in both 6502 backends. BuiltinFunctionsAsmGen (classic codegen) patches the JSRFAR operands with self-modifying ``sta +0`` / ``sty +1``; the new6502 codegen does the same in ``InstrControl.kt`` (``translateSyscallCallfar`` / ``translateSyscallCallfar2``). ROMable mode already rejects this up front in ``AstChecker`` ("callfar with a non-constant bank or address has no ROMable code generation"), so support needs the RAM trampoline approach (copy a stub with variable args into RAM, JSR to that).
+- Subroutine with a variable bank (``@bank``), in both 6502 backends. FunctionCallAsmGen (classic codegen) patches the JSRFAR bank operand and has an unreachable ``TODO`` safety net; the new6502 codegen emits the same self-modifying patch for ``CallTarget.BankedVariable`` in ``InstrControl.kt``. ROMable mode already rejects this in ``AstChecker`` ("variable bank extsub has no romable code-generation"), so the missing piece is the same RAM trampoline.
+- Standard library ``asmsub`` routines that self-modify are not detected in ROMable mode (the compiler cannot inspect assembly bodies), so a ROM build can silently include them. They need ROM-safe variants, or a way to reject them when ``%option romable`` is active:
+  - ``compression.decode_rle_srcfunc`` (patches three ``jsr`` operands) and ``compression.decode_zx0`` (patches ``zx0_winptr``); no ROM-safe variant exists yet. ``decode_rle`` itself is safe.
+  - ``strings.pattern_match`` and ``pattern_match_nocase`` (patch the pattern pointers and the lowercase routine); no ROM-safe variant.
+  - ``math.randword`` / ``randbyte`` and the wrappers that use them (``rnd``, ``rndw``, ``rndseed``, ``randrange``, ``randrangew``). ``_rom`` variants exist, but ROMable mode does not switch to them and nothing warns when the non-ROM one is called.
 
 
 IR/VM
