@@ -144,6 +144,14 @@ STRUCT_NAME_MAP: dict[str, tuple[str, str] | tuple[str, str, tuple[str, int]]] =
     'FileRequester':  ('FileRequester',    'fr_'),
     'FontRequester':  ('FontRequester',    'fo_'),
     'ScreenModeRequester': ('ScreenModeRequester', 'sm_'),
+    # socket (bsdsocket.library)
+    'sockaddr':       ('sockaddr',          'sa_'),
+    'sockaddr_in':    ('sockaddr_in',       'sin_'),
+    'in_addr':        ('in_addr',           's_'),
+    'hostent':        ('hostent',           'h_'),
+    'servent':        ('servent',           's_'),
+    'protoent':       ('protoent',          'p_'),
+    'addrinfo':       ('addrinfo',          'ai_'),
 }
 
 # Typed list link fields - keep in sync with exec.p8 hand edits and docs NDK reference
@@ -1055,6 +1063,7 @@ LIBRARY_BANK_MAP = {
     'requester': 66, 'scroller': 67, 'sketchboard': 68,
     'slider': 69, 'space': 70, 'speedbar': 71, 'string': 72,
     'texteditor': 73, 'trackfile': 74, 'virtual': 75, 'window': 76,
+    'socket': 102, 'usergroup': 103,
 }
 
 # Note: library names (e.g. 'icon', 'exec') are NOT added to PROG8_KEYWORDS.
@@ -1090,13 +1099,14 @@ LIBRARY_BANK_MAP = {
 #   amiga*/math.p8, floats.p8  - math helpers
 #   amiga*/conv.p8, strings.p8, lists.p8, sorting.p8, compression.p8, coroutines.p8,
 #   buffers.p8, lineclip.p8, emudbg.p8 - general helpers
-AMIGA_LIBS = ["exec", "dos", "graphics", "intuition", "utility", "iffparse", "arexx", "icon", "lowlevel", "asl"]
+AMIGA_LIBS = ["exec", "dos", "graphics", "intuition", "utility", "iffparse", "arexx", "icon", "lowlevel", "asl", "socket", "usergroup"]
 
 # Some library module names clash with CPU instruction mnemonics (e.g. "asl" is
 # a 68k shift instruction), so the generated Prog8 module/block name is
 # overridden here while the library is still resolved by its real name.
 LIB_MODULE_NAME = {
     'asl': 'asllib',
+    'socket': 'sockets',
 }
 
 # ---------------------------------------------------------------------------
@@ -1502,6 +1512,11 @@ def parse_sfd_param(param_str: str) -> tuple:
             prog8_type = 'pointer' if _is_text_extent_pointer(typed) or _is_tag_item_pointer(typed) else typed
     if pname in PROG8_KEYWORDS:
         pname = f'k_{pname}'
+    # Prog8 identifiers cannot start with an underscore; strip leading underscores
+    while pname.startswith('_'):
+        pname = pname[1:]
+    if not pname:
+        pname = 'arg'
     return (prog8_type, pname)
 
 
@@ -2034,6 +2049,8 @@ LIB_HEADERS = {
     'lowlevel': ['libraries/lowlevel.h', 'devices/timer.h', 'utility/tagitem.h'],
     'asl': ['libraries/asl.h', 'utility/tagitem.h', 'graphics/text.h', 'graphics/displayinfo.h'],
     'datatypes': ['datatypes/datatypes.h', 'datatypes/datatypesclass.h', 'datatypes/pictureclass.h', 'datatypes/soundclass.h', 'datatypes/textclass.h', 'datatypes/animationclass.h', 'utility/tagitem.h', 'intuition/intuition.h', 'intuition/classes.h'],
+    'socket': ['sys/socket.h', 'netinet/in.h', 'netdb.h', 'arpa/inet.h'],
+    'usergroup': ['pwd.h'],
 }
 
 # Which struct tags belong to which library (to avoid cross-library duplication)
@@ -2055,6 +2072,7 @@ LIB_STRUCT_TAGS = {
     'icon': {'DiskObject'},
     'asl': {'FileRequester', 'FontRequester', 'ScreenModeRequester'},
     'datatypes': set(),
+    'socket': {'sockaddr', 'sockaddr_in', 'in_addr', 'hostent', 'servent', 'protoent', 'addrinfo'},
 }
 
 # Additional .i files holding a library's structs/consts that live outside its
@@ -2099,8 +2117,13 @@ def _clang_typedef_map_for_lib(ndk_path: str, lib_name: str) -> dict:
         with tempfile.NamedTemporaryFile(suffix='.c', mode='w', delete=False) as f:
             f.write(c_source)
             c_file = f.name
-        result = subprocess.run(['clang', '-Xclang', '-ast-dump=json', '-fsyntax-only',
-                                 f'-I{inc_path}', c_file],
+        clang_args = ['clang', '-Xclang', '-ast-dump=json', '-fsyntax-only',
+                      '-D__NO_NETINCLUDE_TIMEVAL',
+                      f'-I{inc_path}', c_file]
+        netinclude_path = os.path.join(ndk_path, 'SANA+RoadshowTCP-IP', 'netinclude')
+        if os.path.isdir(netinclude_path):
+            clang_args.insert(-1, f'-I{netinclude_path}')
+        result = subprocess.run(clang_args,
                                 capture_output=True, text=True, timeout=10)
         if result.returncode == 0:
             return _build_typedef_map(json.loads(result.stdout))
@@ -2135,9 +2158,14 @@ def parse_structs_from_clang(ndk_path: str, lib_name: str) -> dict | None:
             f.write(c_source)
             c_file = f.name
 
+        netinclude_path = os.path.join(ndk_path, 'SANA+RoadshowTCP-IP', 'netinclude')
+        clang_args = ['clang', '-Xclang', '-ast-dump=json', '-fsyntax-only',
+                      '-D__NO_NETINCLUDE_TIMEVAL',
+                      f'-I{inc_path}', c_file]
+        if os.path.isdir(netinclude_path):
+            clang_args.insert(-1, f'-I{netinclude_path}')
         result = subprocess.run(
-            ['clang', '-Xclang', '-ast-dump=json', '-fsyntax-only',
-             f'-I{inc_path}', c_file],
+            clang_args,
             capture_output=True, text=True, timeout=30)
 
         if result.returncode != 0:
@@ -2389,13 +2417,16 @@ def main():
     # Phase 2: Generate each lib with cross-lib typed pointers
     for lib in AMIGA_LIBS:
         arexx_alias = (lib == 'arexx')
+        socket_alias = (lib == 'socket')
         modname = LIB_MODULE_NAME.get(lib, lib)
-        lvo_lib = 'rexxsyslib' if arexx_alias else lib
+        lvo_lib = 'rexxsyslib' if arexx_alias else ('bsdsocket' if socket_alias else lib)
         lvo_p = os.path.join(ndk, 'Include_I', 'lvo', f'{lvo_lib}_lib.i')
         sfd_p = os.path.join(ndk, 'SFD', f'{lvo_lib}_lib.sfd')
-        if not os.path.exists(lvo_p) or not os.path.exists(sfd_p):
-            print(f"Warning: LVO or SFD not found for '{lib}', skipping", file=sys.stderr)
+        if not os.path.exists(sfd_p):
+            print(f"Warning: SFD not found for '{lib}', skipping", file=sys.stderr)
             continue
+        if not os.path.exists(lvo_p):
+            print(f"Note: LVO .i not found for '{lib}'; deriving offsets from SFD bias", file=sys.stderr)
         # Set typer globals for this lib before parsing SFD and generating structs
         global _CURRENT_LIB_FOR_TYPER, _GLOBAL_MAP_FOR_TYPER, _TYPEDEF_MAP_FOR_TYPER
         _CURRENT_LIB_FOR_TYPER = lib
@@ -2403,9 +2434,25 @@ def main():
         # Build typedef map for this lib from clang AST if available
         _TYPEDEF_MAP_FOR_TYPER = _clang_typedef_map_for_lib(ndk, lib)
 
-        lvos = parse_lvo(lvo_p)
         # Need to re-parse SFD with typer globals set so parse_sfd_param can type extsubs
         sfd_funcs = parse_sfd(sfd_p)
+        if os.path.exists(lvo_p):
+            lvos = parse_lvo(lvo_p)
+        else:
+            # Derive LVO offsets from SFD bias (Amiga convention: bias + 6*index)
+            bias = 30
+            for line in open(sfd_p, encoding='latin-1'):
+                m = re.match(r'==bias\s+(\d+)', line.strip())
+                if m:
+                    bias = int(m.group(1))
+                    break
+            lvos = {}
+            idx = 0
+            for name, info in sfd_funcs.items():
+                if name == '__libname':
+                    continue
+                lvos[name] = -(bias + 6 * idx)
+                idx += 1
         libname = sfd_funcs.pop('__libname', '')
         bank = LIBRARY_BANK_MAP.get(lvo_lib) if arexx_alias else LIBRARY_BANK_MAP.get(lib)
         btag = f"@bank {bank} " if bank else ""
@@ -2549,6 +2596,41 @@ def main():
         consts_text = generate_consts(consts, lib, indent='    ', header_text='constants')
         if consts_text:
             out_lines.append(consts_text)
+        # Hand-maintained constants for libs without .i files (e.g. socket)
+        EXTRA_CONSTS = {
+            'socket': [
+                'const AF_INET = 2',
+                'const SOCK_STREAM = 1',
+                'const SOCK_DGRAM = 2',
+                'const SOCK_RAW = 3',
+                'const IPPROTO_ICMP = 1',
+                'const IPPROTO_TCP = 6',
+                'const IPPROTO_UDP = 17',
+                'const SOL_SOCKET = $ffff',
+                'const SO_REUSEADDR = 4',
+                'const SO_KEEPALIVE = 8',
+                'const SO_BROADCAST = 32',
+                'const ICMP_ECHOREPLY = 0',
+                'const ICMP_DEST_UNREACH = 3',
+                'const ICMP_SOURCE_QUENCH = 4',
+                'const ICMP_REDIRECT = 5',
+                'const ICMP_ECHO = 8',
+                'const ICMP_ROUTER_ADVERTISEMENT = 9',
+                'const ICMP_ROUTER_SOLICITATION = 10',
+                'const ICMP_TIME_EXCEEDED = 11',
+                'const ICMP_PARAM_PROBLEM = 12',
+                'const ICMP_TIMESTAMP = 13',
+                'const ICMP_TIMESTAMPREPLY = 14',
+                'const ICMP_INFO_REQUEST = 15',
+                'const ICMP_INFO_REPLY = 16',
+                'const ICMP_ADDRESS_MASK_REQUEST = 17',
+                'const ICMP_ADDRESS_MASK_REPLY = 18',
+            ],
+        }
+        if lib in EXTRA_CONSTS:
+            out_lines.append("    ; ---- hand-maintained constants (no .i file available) ----")
+            for c in EXTRA_CONSTS[lib]:
+                out_lines.append(f"    {c}")
 
         out_lines.append("}")
         out_lines.append(f";; End of auto-generated {lib}_lib.sfd")

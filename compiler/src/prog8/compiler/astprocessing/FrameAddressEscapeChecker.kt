@@ -63,8 +63,10 @@ private class FrameAddressEscapeChecker(private val errors: IErrorReporter) : IA
                     errors.err("the address of local '${decl.name}' in subroutine '${declaringSub.name}' is stored$storage; a stack frame address is only valid while the subroutine is running; declare the variable @shared to keep its address valid", addressOf.position)
                 }
                 is CallEscape -> {
-                    warnedLocals.add(decl)
-                    errors.warn("the address of local '${decl.name}' in subroutine '${declaringSub.name}' escapes the subroutine (passed to a call); a stack frame address is only valid while the subroutine is running; declare the variable @shared to keep its address valid", addressOf.position)
+                    if (!decl.definingModule.isLibrary) {
+                        warnedLocals.add(decl)
+                        errors.warn("the address of local '${decl.name}' in subroutine '${declaringSub.name}' escapes the subroutine (passed to a call); a stack frame address is only valid while the subroutine is running; declare the variable @shared to keep its address valid", addressOf.position)
+                    }
                 }
                 is ReturnEscape -> {
                     warnedLocals.add(decl)

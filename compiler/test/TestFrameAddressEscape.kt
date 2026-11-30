@@ -4,6 +4,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import prog8.code.target.Amiga500Target
 import prog8.code.target.C64Target
 import prog8.code.target.Qemu68kTarget
 import prog8tests.helpers.ErrorReporterForTests
@@ -72,6 +73,22 @@ main {
         compileText(Qemu68kTarget(), optimize = false, src, outputDir, writeAssembly = false, errors = errors) shouldNotBe null
         errors.errors.size shouldBe 0
         errors.warnings.any { "the address of local 'buf' in subroutine 'start' escapes the subroutine (passed to a call)" in it } shouldBe true
+    }
+
+    test("passing a library local address to a call does not warn") {
+        val src = """
+%import textio
+%import conv
+main {
+    sub start() {
+        txt.print_l(42)
+        void conv.str_l(42)
+    }
+}
+"""
+        val errors = ErrorReporterForTests(keepMessagesAfterReporting = true)
+        compileText(Amiga500Target(), optimize = false, src, outputDir, writeAssembly = false, errors = errors) shouldNotBe null
+        errors.warnings.none { "address of local" in it } shouldBe true
     }
 
     test("error fires only once per escaping variable even with multiple uses") {

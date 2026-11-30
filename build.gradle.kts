@@ -58,7 +58,10 @@ subprojects {
     // Common sourceSets configuration
     sourceSets {
         main {
-            java.srcDir("${project.projectDir}/src")
+            java {
+                srcDir("${project.projectDir}/src")
+                exclude("testFixtures/**")
+            }
             resources.srcDir("${project.projectDir}/res")
         }
         test {
