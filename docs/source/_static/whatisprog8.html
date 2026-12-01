@@ -394,6 +394,11 @@ pointer_size = 2</code></pre>
                                 </thead>
                                 <tbody>
                                     <tr>
+                                        <th scope="row">Syntax</th>
+                                        <td>Statements need no separators or terminators; newlines are for readability. <code>;</code> starts a line comment, and symbols need no forward declarations.</td>
+                                        <td>Every statement ends with a semicolon, and headers or prototypes must come before use.</td>
+                                    </tr>
+                                    <tr>
                                         <th scope="row">Arithmetic</th>
                                         <td>Byte, word and long have fixed widths, and calculations stay in the declared type. No hidden promotions means predictable results and compact code.</td>
                                         <td>Integer promotion and implementation-defined widths can widen operations and add conversion code.</td>
