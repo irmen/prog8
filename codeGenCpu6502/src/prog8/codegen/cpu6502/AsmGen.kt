@@ -333,6 +333,8 @@ class AsmGen6502Internal (
             return asmVariableName(e)
         }
         if (e is PtArrayIndexer) {
+            // a split-word array isn't a contiguous block, callers address lsb/msb separately
+            if (e.splitWords) return null
             val idx = e.index.asConstInteger()
             if (idx != null && e.variable != null) {
                 val actualSize = when {
