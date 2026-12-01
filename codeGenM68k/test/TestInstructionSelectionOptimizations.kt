@@ -1637,7 +1637,7 @@ class TestInstructionSelectionOptimizations : FunSpec({
         val sub = lines.subroutineLines()
         sub.count { it.startsWith("move.w  var+4,") } shouldBe 1
         sub.count { it == "move.w  var+4,d0" } shouldBe 0
-        sub.count { it.endsWith(",\$00dff180") } shouldBe 1
+        sub.count { it.endsWith(",\$dff180") } shouldBe 1
         sub.any { it == "move.w  #1234,var" } shouldBe true
     }
 
@@ -1820,7 +1820,7 @@ class TestInstructionSelectionOptimizations : FunSpec({
 
     test("does not fold absolute address sources that may be hardware") {
         val lines = mutableListOf(
-            "    movea.l  \$00dff096,a2",
+            "    movea.l  \$dff096,a2",
             "    addq.l  #2,a2",
             "    move.w  (a2),d0",
             "    rts"
@@ -2307,8 +2307,8 @@ class TestInstructionSelectionOptimizations : FunSpec({
             Amiga500Target()
         )
 
-        lines.any { it == "move.w  #0,$00dff096" } shouldBe true
-        lines.any { it == "move.w  #0,$00dff180" } shouldBe true
+        lines.any { it == $$"move.w  #0,$dff096" } shouldBe true
+        lines.any { it == $$"move.w  #0,$dff180" } shouldBe true
         lines.none { it.startsWith("clr") } shouldBe true
     }
 
@@ -2321,8 +2321,8 @@ class TestInstructionSelectionOptimizations : FunSpec({
             )
         )
 
-        lines.any { it == "clr.w  $00dff096" } shouldBe true
-        lines.any { it == "clr.w  $00dff180" } shouldBe true
+        lines.any { it == $$"clr.w  $dff096" } shouldBe true
+        lines.any { it == $$"clr.w  $dff180" } shouldBe true
     }
 
     test("zero store to plain RAM keeps clr even on Amiga") {
@@ -2368,7 +2368,7 @@ class TestInstructionSelectionOptimizations : FunSpec({
         check(asmFile.exists()) { "Assembly file not written: $asmFile" }
         val lines = asmFile.readText().lines().map { it.trim() }
 
-        lines.any { it == "move.w  #0,$00dff096" } shouldBe true
+        lines.any { it == $$"move.w  #0,$dff096" } shouldBe true
         lines.none { it.startsWith("clr") } shouldBe true
     }
 
@@ -2693,5 +2693,50 @@ class TestInstructionSelectionOptimizations : FunSpec({
             Qemu68kTarget()
         )
         lines.any { it == "movea.l  #main.items+4,a0" } shouldBe true
+    }
+
+    test("AND immediate on address-register operand is staged through d0, not andi on An") {
+        val ins = IRInstructions.binaryImmediate(Opcode.AND, IRDataType.LONG, 4, -2)
+        val rawLines = generateAsm(
+            tempRoot.resolve("test-m68k-andi-addrreg"),
+            listOf(ins),
+            Qemu68kTarget(),
+            regAllocation = mapOf(VirtualRegister.int(4) to "a2")
+        )
+        val lines = rawLines.map { it.replace(Regex("\\s+"), " ") }
+        lines.none { it == "andi.l #-2,a2" } shouldBe true
+        lines.any { it == "move.l a2,d0" } shouldBe true
+        lines.any { it == "andi.l #-2,d0" } shouldBe true
+        lines.any { it == "move.l d0,a2" } shouldBe true
+    }
+
+    test("OR immediate on address-register operand is staged through d0, not ori on An") {
+        val ins = IRInstructions.binaryImmediate(Opcode.OR, IRDataType.LONG, 4, 0x40)
+        val rawLines = generateAsm(
+            tempRoot.resolve("test-m68k-ori-addrreg"),
+            listOf(ins),
+            Qemu68kTarget(),
+            regAllocation = mapOf(VirtualRegister.int(4) to "a2")
+        )
+        val lines = rawLines.map { it.replace(Regex("\\s+"), " ") }
+        lines.none { it == "ori.l #64,a2" } shouldBe true
+        lines.any { it == "move.l a2,d0" } shouldBe true
+        lines.any { it == "ori.l #64,d0" } shouldBe true
+        lines.any { it == "move.l d0,a2" } shouldBe true
+    }
+
+    test("XOR immediate on address-register operand is staged through d0, not eori on An") {
+        val ins = IRInstructions.binaryImmediate(Opcode.XOR, IRDataType.LONG, 4, -2)
+        val rawLines = generateAsm(
+            tempRoot.resolve("test-m68k-xori-addrreg"),
+            listOf(ins),
+            Qemu68kTarget(),
+            regAllocation = mapOf(VirtualRegister.int(4) to "a2")
+        )
+        val lines = rawLines.map { it.replace(Regex("\\s+"), " ") }
+        lines.none { it == "eori.l #-2,a2" } shouldBe true
+        lines.any { it == "move.l a2,d0" } shouldBe true
+        lines.any { it == "eori.l #-2,d0" } shouldBe true
+        lines.any { it == "move.l d0,a2" } shouldBe true
     }
 })

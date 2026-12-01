@@ -93,6 +93,19 @@ main {
         uword angle_x = 0
         uword angle_y = 0
         uword angle_z = 0
+
+        ; Fixed-point rotation matrix rows, filled by calc_rotation_matrix().
+        word Axx
+        word Axy
+        word Axz
+        word Ayx
+        word Ayy
+        word Ayz
+        word Azx
+        word Azy
+        word Azz
+
+        ; Projected screen coordinates, filled by project_vertices().
         word[VERTEX_COUNT] px
         word[VERTEX_COUNT] py
 
@@ -102,6 +115,13 @@ main {
             graphics.RectFill(rp, border_left, border_top, xmax, ymax)
 
             ; Build the fixed-point rotation matrix and rotate all vertices.
+            calc_rotation_matrix()
+            project_vertices()
+
+            draw_edges()
+        }
+
+        sub calc_rotation_matrix() {
             word wcosa = cos8_fixed(angle_x)
             word wsina = sin8_fixed(angle_x)
             word wcosb = cos8_fixed(angle_y)
@@ -111,16 +131,18 @@ main {
 
             word wcosa_sinb = wcosa * wsinb >> 7
             word wsina_sinb = wsina * wsinb >> 7
-            word Axx = wcosa * wcosb >> 7
-            word Axy = (wcosa_sinb * wsinc - wsina * wcosc) >> 7
-            word Axz = (wcosa_sinb * wcosc + wsina * wsinc) >> 7
-            word Ayx = wsina * wcosb >> 7
-            word Ayy = (wsina_sinb * wsinc + wcosa * wcosc) >> 7
-            word Ayz = (wsina_sinb * wcosc - wcosa * wsinc) >> 7
-            word Azx = -wsinb
-            word Azy = wcosb * wsinc >> 7
-            word Azz = wcosb * wcosc >> 7
+            Axx = wcosa * wcosb >> 7
+            Axy = (wcosa_sinb * wsinc - wsina * wcosc) >> 7
+            Axz = (wcosa_sinb * wcosc + wsina * wsinc) >> 7
+            Ayx = wsina * wcosb >> 7
+            Ayy = (wsina_sinb * wsinc + wcosa * wcosc) >> 7
+            Ayz = (wsina_sinb * wcosc - wcosa * wsinc) >> 7
+            Azx = -wsinb
+            Azy = wcosb * wsinc >> 7
+            Azz = wcosb * wcosc >> 7
+        }
 
+        sub project_vertices() {
             ubyte i
             for i in 0 to VERTEX_COUNT - 1 {
                 ; Rotate the vertex.
@@ -137,7 +159,9 @@ main {
                 px[i] = clamp(px[i], border_left, xmax)
                 py[i] = clamp(py[i], border_top, ymax)
             }
+        }
 
+        sub draw_edges() {
             ; Draw the dodecahedron skeleton with graphics.library line routines.
             graphics.SetAPen(rp, 2)   ; white edges
             ubyte e

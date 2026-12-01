@@ -27,6 +27,7 @@ internal class CodeDesugarer(val program: Program, private val target: ICompilat
     // - replace p1^^ = p2^^  by memcopy.
 
     private val globalReservedSlabs = mutableMapOf<String, MemorySlabReservation>()
+    private var swapTmpCounter = 0
 
     override fun before(program: Program): Iterable<AstModification> {
         globalReservedSlabs.clear()
@@ -1757,6 +1758,36 @@ _after:
                 // special case simple struct instance assignment via memory copy
                 val size = program.target.memorySize(sourceDt.getOrUndef(), null)
                 val structSizeNum = NumericLiteral.optimalInteger(size, assignment.position)
+                val sourceIdentifier = assignment.value as? IdentifierReference
+                if(sourceIdentifier!=null && assignment.target.identifier!=null) {
+                    // b = a  -->  memcopy(&a, &b, sizeof(struct))
+                    val source = AddressOf(sourceIdentifier.copy(), null, null, false, true, assignment.position)
+                    val target = AddressOf(assignment.target.identifier!!.copy(), null, null, false, true, assignment.position)
+                    val memcopy = FunctionCallStatement(IdentifierReference(listOf("sys", "memcopy"), assignment.position),
+                        mutableListOf(source, target, structSizeNum),
+                        false, assignment.position)
+                    return listOf(AstReplaceNode(assignment, memcopy, parent))
+                }
+                // named instance -> array element:  arr[i] = a  -->  memcopy(&a, &arr[i], sizeof(struct))
+                val namedSourceToArrayTarget = assignment.target.arrayindexed
+                if(sourceIdentifier!=null && namedSourceToArrayTarget!=null) {
+                    val target = AddressOf(namedSourceToArrayTarget.plainarrayvar!!.copy(), namedSourceToArrayTarget.indexer.copy(), null, false, true, assignment.position)
+                    val source = AddressOf(sourceIdentifier.copy(), null, null, false, true, assignment.position)
+                    val memcopy = FunctionCallStatement(IdentifierReference(listOf("sys", "memcopy"), assignment.position),
+                        mutableListOf(source, target, structSizeNum),
+                        false, assignment.position)
+                    return listOf(AstReplaceNode(assignment, memcopy, parent))
+                }
+                // named instance -> pointer deref:  ptr^^ = a  -->  memcopy(&a, ptr, sizeof(struct))
+                val namedSourceToPtrTarget = assignment.target.pointerDereference
+                if(sourceIdentifier!=null && namedSourceToPtrTarget!=null) {
+                    val targetPtr = IdentifierReference(namedSourceToPtrTarget.chain, assignment.position)
+                    val source = AddressOf(sourceIdentifier.copy(), null, null, false, true, assignment.position)
+                    val memcopy = FunctionCallStatement(IdentifierReference(listOf("sys", "memcopy"), assignment.position),
+                        mutableListOf(source, targetPtr, structSizeNum),
+                        false, assignment.position)
+                    return listOf(AstReplaceNode(assignment, memcopy, parent))
+                }
                 val deref = assignment.value as? PtrDereference
                 if(deref!=null) {
                     val sourcePtr = IdentifierReference(deref.chain, assignment.position)
@@ -1823,6 +1854,16 @@ _after:
                                     false, assignment.position)
                                 return listOf(AstReplaceNode(assignment, memcopy, parent))
                             }
+                        }
+                        // array element -> named instance:  tmp = points[i]  -->  memcopy(&points[i], &tmp, sizeof(struct))
+                        val namedTarget = assignment.target.identifier
+                        if(namedTarget!=null) {
+                            val source = AddressOf(sourceIdx.plainarrayvar!!.copy(), sourceIdx.indexer.copy(), null, false, true, assignment.position)
+                            val target = AddressOf(namedTarget.copy(), null, null, false, true, assignment.position)
+                            val memcopy = FunctionCallStatement(IdentifierReference(listOf("sys", "memcopy"), assignment.position),
+                                mutableListOf(source, target, structSizeNum),
+                                false, assignment.position)
+                            return listOf(AstReplaceNode(assignment, memcopy, parent))
                         }
                     }
                 }
@@ -1909,6 +1950,14 @@ _after:
         }
 
         if(parent is VarDecl) {
+            if(parent.datatype.isStructInstance && parent.value===array) {
+                val struct = parent.datatype.subType
+                    ?: throw FatalAstException("struct type not resolved for '${parent.name}'")
+                val initializer = StaticStructInitializer(
+                    IdentifierReference(struct.scopedNameString.split("."), array.position),
+                    array.value.toMutableList(), array.position, false)
+                return listOf(AstReplaceNode(array, initializer, parent))
+            }
             if(!parent.datatype.isArray) return noModifications
             val elemDt = parent.datatype.elementType()
             val isStructPointerElem = elemDt.isPointer && elemDt.subType!=null
@@ -1961,4 +2010,54 @@ _after:
         }
         return TypecastExpression(addr, addressDt, false, base.position)
     }
+
+    override fun after(swap: Swap, parent: Node): Iterable<AstModification> {
+        val dt1 = swap.t1.inferType(program)
+        val dt2 = swap.t2.inferType(program)
+        if (!dt1.isStructInstance || !dt2.isStructInstance || dt1 != dt2)
+            return noModifications
+
+        errors.info("swap() on struct instances copies the whole struct value (including float fields through the floating-point accumulator), which is much larger and slower than swapping pointer entries. Consider using typed pointers (^^T) and swapping those instead.", swap.position)
+
+        val structSize = program.target.memorySize(dt1.getOrUndef(), null)
+        val sizeNum = NumericLiteral.optimalInteger(structSize, swap.position)
+
+        fun addrOf(target: AssignTarget): Expression = when {
+            target.identifier != null ->
+                AddressOf(target.identifier!!.copy(), null, null, false, true, target.position)
+            target.arrayindexed != null ->
+                AddressOf(target.arrayindexed!!.plainarrayvar!!.copy(),
+                    target.arrayindexed!!.indexer.copy(), null, false, true, target.position)
+            else -> {
+                errors.err("cannot take address of swap operand", target.position)
+                AddressOf(IdentifierReference(listOf("_dummy"), target.position), null, null, false, true, target.position)
+            }
+        }
+
+        val addr1 = addrOf(swap.t1)
+        val addr2 = addrOf(swap.t2)
+        val tmpName = "swaptmp${swapTmpCounter++}"
+        val addrTmp = AddressOf(IdentifierReference(listOf(tmpName), swap.position), null, null, false, true, swap.position)
+
+        val tmpDecl = VarDecl(
+            VarDeclType.VAR, VarDeclOrigin.USERCODE, dt1.getOrUndef(), ZeropageWish.DONTCARE, SplitWish.DONTCARE,
+            null, null, tmpName, emptyList(), null, false, 0u, false, null, swap.position)
+
+        val memcopy = { src: Expression, dst: Expression ->
+            FunctionCallStatement(
+                IdentifierReference(listOf("sys", "memcopy"), swap.position),
+                mutableListOf(src.copy(), dst.copy(), sizeNum.copy()),
+                false, swap.position)
+        }
+
+        val scope = AnonymousScope(mutableListOf(
+            tmpDecl,
+            memcopy(addr2, addrTmp),
+            memcopy(addr1, addr2),
+            memcopy(addrTmp, addr1),
+        ), swap.position)
+
+        return listOf(AstReplaceNode(swap, scope, parent))
+    }
+
 }

@@ -117,6 +117,12 @@ runtime values unless its documented argument constraints say otherwise.
   offsets. See `docs/source/technical.rst` for the full convention and static
   fallback rules.
 - `memory(name, size)` reserves static memory and returns a `pointer`.
+- `const` declarations may omit the type; it is inferred from the initializer:
+  integer literals (and other expressions) default to `long`, float literals to
+  `float`, boolean literals to `bool`, and `memory()` calls to the pointer type.
+  Untyped consts are *not* narrowed to `byte`/`word` even when the value fits;
+  specify the type explicitly (e.g. `const ubyte N = 8`) when a smaller type
+  is required. `long` consts are also preserved as `long` during cleanup.
 - `str` and arrays have compile-time byte budgets. On 6502 targets the usual
   limit is 256 bytes; M68000 targets allow up to 32768 bytes. Use `memory()`
   for larger data.
@@ -136,6 +142,9 @@ registers survive calls. Long operations may clobber `R12-R15`.
 ## Syntax Pitfalls
 
 - Hex uses `$FF`, binary uses `%1010`, and casts use `expression as type`.
+- Avoid redundant casts. Cast only when required for narrowing, signedness
+  reinterpretation, or type disambiguation; for example, assign `0` directly to
+  a pointer instead of writing `0 as pointer`.
 - There is no automatic type widening in expression results: the result keeps
   the operands' type. `byte * byte`, `ubyte * ubyte`, `word * word` and
   `uword * uword` all stay in their own type and can overflow/truncate. Cast

@@ -1,79 +1,25 @@
 #!/usr/bin/env python3
 """
-IZX0 Image File Format Specification & Exporter Script
-======================================================
+IZX image format - exporter and inspection tool.
 
-Overview:
----------
-The IZX0 format is a planar image format designed for Amiga OCS/ECS/AGA hardware.
-It stores image metadata, a hardware-compatible color palette, and individually
-compressed bitplane streams using the ZX0 compression algorithm (via Salvador).
+IZX is a planar image format for Amiga OCS/ECS/AGA hardware: a 60-byte
+big-endian header, an optional ECS/AGA palette, and one ZX0-compressed stream
+per bitplane (plus an optional cookie-cut mask), so the decoded data can be
+copied straight into BitMap planes.
 
-File Layout:
-------------
-+-----------------------------------------------------------------------------+
-| Fixed Binary Header (60 Bytes, Big-Endian)                                  |
-+-----------------------------------------------------------------------------+
-| Palette Data (Variable length = palette_data_size)                          |
-|   - ECS Mode (is_aga=0): Array of UWORD ($0RGB, 2 bytes/color)              |
-|   - AGA Mode (is_aga=1): Array of ULONG (0x00RRGGBB, 4 bytes/color)         |
-|     Packed storage; expand at load time into a LoadRGB32 table (e.g. via     |
-|     the graphics.load_palette library routine), LoadRGB32 does not accept    |
-|     packed 0x00RRGGBB directly                                               |
-|   - Absent (num entries = 0): palette is supplied externally                |
-+-----------------------------------------------------------------------------+
-| Concatenated Bitplane ZX0 Streams                                           |
-|   - Plane 1 Stream (Size = plane_sizes[0])                                  |
-|   - Plane 2 Stream (Size = plane_sizes[1])                                  |
-|   - ...                                                                     |
-|   - Plane N Stream (Size = plane_sizes[N-1])                                |
-|   - Optional cookie-cut mask stream (Size = plane_sizes[8],                |
-|     1 bit per pixel, bit 1 = pixel visible)                                |
-+-----------------------------------------------------------------------------+
+The full specification lives in the Prog8 manual, docs/source/fileformats.rst
+in the Prog8 repository. Files normally use the .izx extension; the four magic
+bytes in the header remain 'IZX0'.
 
-Fixed Binary Header Memory Map (60 Bytes Total):
-------------------------------------------------
-Offset (Hex)  Offset (Dec)  Type       Description
--------------------------------------------------------------------------------
-0x00          0             4 Bytes    Magic Identifier ('IZX0')
-0x04          4             UWORD      Actual image width in pixels (scanlines are
-                                      padded to a 16-bit word boundary, so the
-                                      in-memory stride is ceil(width/16)*2 bytes)
-0x06          6             UWORD      Height in pixels (e.g., 256)
-0x08          8             SWORD      Origin X (hotspot/anchor, default 0)
-0x0A          10            SWORD      Origin Y (hotspot/anchor, default 0)
-0x0C          12            UWORD      Number of color bitplanes (1..8)
-0x0E          14            UBYTE      is_aga Flag (0 = ECS, 1 = AGA)
-0x0F          15            UBYTE      Reserved, must be 0
-0x10          16            UWORD      Number of Palette Entries (2^num_planes,
-                                      or 0 = palette supplied externally)
-0x12          18            UWORD      Palette Data Size in Bytes (0 if omitted)
-0x14          20            ULONG      Total compressed plane-stream payload size
-                                      (sum of the streams below; excludes header
-                                      and palette)
-0x18          24            ULONG[9]   Array of Compressed Sizes (color planes
-                                      in indices 0..7, optional mask in index 8;
-                                      a nonzero mask size means a mask stream
-                                      follows the color plane streams)
--------------------------------------------------------------------------------
-Total Header Size: 60 Bytes (0x3C)
+Converts images (PNG, BMP and anything else Pillow reads, plus IFF ILBM via
+ImageMagick) into IZX, and inspects or decodes existing files:
 
-Palette Entry Specifications:
------------------------------
-1. ECS Mode (is_aga = 0):
-   Each entry is a 16-bit UWORD in $0RGB format (Accurate 8-to-4 bit rounding):
-   - Bits 15-12 : Unused (0)
-   - Bits 11-8  : Red (4-bit, 0x0..0xF)
-   - Bits 7-4   : Green (4-bit, 0x0..0xF)
-   - Bits 3-0   : Blue (4-bit, 0x0..0xF)
-   Total Size = num_palette_entries * 2 bytes.
+    amiga-export-izx.py input.png output.izx [--aga] [--max-colors 32] ...
+    amiga-export-izx.py existing.izx --info
+    amiga-export-izx.py existing.izx --display
 
-2. AGA Mode (is_aga = 1):
-   Each entry is a 32-bit ULONG in 0x00RRGGBB format (compact packed storage).
-   This is NOT directly usable with graphics.library LoadRGB32, which takes an
-   expanded table (count/start header plus 3 ULONGs per color, intensity in the
-   top byte - see the graphics.load_palette library routine that performs this
-   expansion). A 256-color palette is 1024 bytes.
+Needs Pillow, the 'salvador' executable (ZX0 compressor), and the ImageMagick
+'convert' tool for IFF input.
 """
 
 import argparse
@@ -84,17 +30,16 @@ import subprocess
 import sys
 from PIL import Image
 
-try:
-    from cx16images import BAYER_4X4, BAYER_8X8, apply_ordered_dither
-except ImportError:  # script is run from another directory; add its own dir to the path
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+if __package__:
+    from .cx16images import BAYER_4X4, BAYER_8X8, apply_ordered_dither
+else:
     from cx16images import BAYER_4X4, BAYER_8X8, apply_ordered_dither
 
 
 def compress_zx0(data_bytes):
     """Compresses raw bytes using salvador executable (ZX0 format)."""
     import tempfile
-    with tempfile.NamedTemporaryFile(prefix="izx0_plane_", suffix=".raw", delete=False) as f:
+    with tempfile.NamedTemporaryFile(prefix="izx_plane_", suffix=".raw", delete=False) as f:
         temp_raw = f.name
         f.write(data_bytes)
     temp_zx0 = temp_raw + ".zx0"
@@ -341,29 +286,29 @@ def read_iff_via_convert(input_path):
     return Image.open(io.BytesIO(proc.stdout))
 
 
-def decode_izx0(input_path):
-    """Decode an IZX0 file back into a PIL image (RGB, or RGBA when a mask plane is present)."""
+def decode_izx(input_path):
+    """Decode an IZX file back into a PIL image (RGB, or RGBA when a mask plane is present)."""
     with open(input_path, "rb") as f:
         data = f.read()
     if len(data) < 60 or data[:4] != b"IZX0":
-        raise ValueError(f"not an IZX0 file: {input_path}")
+        raise ValueError(f"not an IZX file: {input_path}")
     (magic, width, height, origin_x, origin_y, num_planes, is_aga, reserved,
      num_entries, palette_size, payload_size, *plane_sizes) = struct.unpack(">4sHHhhHBBHHI9I", data[:60])
     header_size = 60
     if reserved != 0:
-        raise ValueError(f"invalid IZX0 header in {input_path}: reserved byte is {reserved:#04x}, must be 0")
+        raise ValueError(f"invalid IZX header in {input_path}: reserved byte is {reserved:#04x}, must be 0")
     has_mask = plane_sizes[8] != 0
     color_planes = num_planes
     if width < 1 or height < 1:
-        raise ValueError(f"invalid IZX0 dimensions in {input_path}: {width}x{height}")
+        raise ValueError(f"invalid IZX dimensions in {input_path}: {width}x{height}")
     # Scanlines are padded to a 16-bit word boundary.
     raw_stride = ((width + 15) // 16) * 2
     if not 1 <= num_planes <= 8 or color_planes < 1:
-        raise ValueError(f"invalid IZX0 header in {input_path}")
+        raise ValueError(f"invalid IZX header in {input_path}")
     if num_entries != (1 << color_planes) and num_entries != 0:
-        raise ValueError(f"invalid IZX0 header in {input_path}")
+        raise ValueError(f"invalid IZX header in {input_path}")
     if num_entries == 0 and palette_size != 0:
-        raise ValueError(f"invalid IZX0 header in {input_path}: palette entries is 0 but palette size is {palette_size}")
+        raise ValueError(f"invalid IZX header in {input_path}: palette entries is 0 but palette size is {palette_size}")
     if header_size + palette_size + payload_size != len(data):
         raise ValueError(f"size mismatch in {input_path}")
 
@@ -426,13 +371,13 @@ def decode_izx0(input_path):
     return img.convert("RGB")
 
 
-def show_izx0_info(input_path):
-    """Parse an existing IZX0 file and display its header/palette metadata."""
+def show_izx_info(input_path):
+    """Parse an existing IZX file and display its header/palette metadata."""
     with open(input_path, "rb") as f:
         data = f.read()
 
     if len(data) < 60:
-        print(f"Error: '{input_path}' is too small to be an IZX0 file.", file=sys.stderr)
+        print(f"Error: '{input_path}' is too small to be an IZX file.", file=sys.stderr)
         sys.exit(1)
 
     (magic, width, height, origin_x, origin_y, num_planes, is_aga, reserved,
@@ -469,7 +414,7 @@ def show_izx0_info(input_path):
     if errors:
         print(f"File: {input_path} ({len(data)} bytes)")
         print(f"Magic: {magic!r}")
-        print("Invalid IZX0 file:", file=sys.stderr)
+        print("Invalid IZX file:", file=sys.stderr)
         for e in errors:
             print(f"  - {e}", file=sys.stderr)
         sys.exit(1)
@@ -486,14 +431,9 @@ def show_izx0_info(input_path):
         print("Palette entries: 0 (omitted, palette supplied externally)")
     else:
         print(f"Palette entries: {num_entries} ({palette_size} bytes)")
-    if errors:
-        print("Invalid IZX0 file:", file=sys.stderr)
-        for e in errors:
-            print(f"  - {e}", file=sys.stderr)
-        sys.exit(1)
 
 
-def export_izx0(input_path, output_path, force_aga=False, max_colors=256, dither="none", no_palette=False,
+def export_izx(input_path, output_path, force_aga=False, max_colors=256, dither="none", no_palette=False,
                origin=(0, 0), mask_from_alpha=False):
     img = read_iff_via_convert(input_path)
     if img is None:
@@ -701,8 +641,8 @@ def export_izx0(input_path, output_path, force_aga=False, max_colors=256, dither
 
 def main():
     parser = argparse.ArgumentParser(
-        prog="amiga-export-izx0",
-        description="Convert image files (PNG/BMP/etc.) into the IZX0 planar compressed Amiga format.",
+        prog="amiga-export-izx",
+        description="Convert image files (PNG/BMP/etc.) into the IZX planar compressed Amiga format.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
 
@@ -717,7 +657,7 @@ def main():
         type=str,
         nargs="?",
         default=None,
-        help="Path for target IZX0 destination file (not needed with --info)",
+        help="Path for target IZX destination file (not needed with --info)",
     )
 
     # Optional Arguments
@@ -771,12 +711,12 @@ def main():
     parser.add_argument(
         "--info",
         action="store_true",
-        help="Show the metadata of an existing IZX0 file instead of converting",
+        help="Show the metadata of an existing IZX file instead of converting",
     )
     parser.add_argument(
         "--display",
         action="store_true",
-        help="Decode an existing IZX0 file and display it instead of converting",
+        help="Decode an existing IZX file and display it instead of converting",
     )
 
     if len(sys.argv) == 1:
@@ -788,10 +728,10 @@ def main():
     if not os.path.exists(args.input):
         parser.error(f"Input image file '{args.input}' does not exist.")
     if args.info:
-        show_izx0_info(args.input)
+        show_izx_info(args.input)
         return
     if args.display:
-        img = decode_izx0(args.input)
+        img = decode_izx(args.input)
         img = img.resize((img.size[0] * 2, img.size[1] * 2), Image.NEAREST)
         print(f"Displaying {img.size[0]}x{img.size[1]} image from '{args.input}'")
         img.show()
@@ -800,7 +740,7 @@ def main():
         parser.error("Output file is required (or use --info for metadata only).")
 
     try:
-        export_izx0(
+        export_izx(
             input_path=args.input,
             output_path=args.output,
             force_aga=args.aga,

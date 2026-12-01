@@ -43,6 +43,22 @@ class TestAssertDirective: FunSpec({
         errors.errors.size shouldBe 0
     }
 
+    test("assert with builtins at module level and variable declarations compiles fine") {
+        val text = """
+            %assert sizeof(pointer) == 2 or sizeof(pointer) == 4, "unsupported pointer size"
+            %assert len("abc") == 3
+            main {
+                sub start() {
+                    ubyte x = 1
+                    x += 1
+                }
+            }
+        """
+        val errors = ErrorReporterForTests()
+        compileText(Cx16Target(), false, text, outputDir, writeAssembly = false, errors=errors) shouldNotBe null
+        errors.errors.size shouldBe 0
+    }
+
     test("assert with false constant expression fails") {
         val text = """
             main {

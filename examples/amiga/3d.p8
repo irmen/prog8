@@ -7,11 +7,17 @@
 ; 3d spinning Dodecahedron with double buffering for smooth display
 
 main {
-    const ubyte VERTEX_COUNT = 20
-    word[VERTEX_COUNT] px
-    word[VERTEX_COUNT] py
-
     sub start() {
+        const ubyte VERTEX_COUNT = 20
+        const ubyte EDGE_COUNT = 30
+        const ubyte TEXT_Y = 240
+        const word CX = 160
+        const word CY = 128
+        const word PERSPECTIVE_DISTANCE = 192
+        const uword ROT_X_SPEED = 250
+        const uword ROT_Y_SPEED = 158
+        const uword ROT_Z_SPEED = 108
+
         ; Take over the Amiga hardware and configure a 320x256 one-bitplane display.
         ; The front buffer comes from the playfield helper (which also computes
         ; the display registers); the back buffer is the helper's second buffer.
@@ -34,7 +40,6 @@ main {
         custom.DMACON = $8280    ; SET | DMAEN | COPEN
         custom.COPJMP1 = 0
 
-        const ubyte TEXT_Y = 240
         ; Copy the generated monochrome message into the reserved bottom strip of BOTH bitplanes.
         pointer text_screen1 = playfield.bitmap.Planes[0] + (TEXT_Y * 40)
         pointer text_screen2 = playfield.back.Planes[0] + (TEXT_Y * 40)
@@ -43,7 +48,6 @@ main {
         blitter.copy_rect(textdata.text_bitmap_words, text_screen2, textdata.TEXT_WIDTH_WORDS, textdata.TEXT_HEIGHT, 0, 26, blitter.MINTERM_A_ONLY, false)
         blitter.wait()
 
-        const ubyte EDGE_COUNT = 30
         ; Integer-scaled canonical coordinates from Wikipedia's regular dodecahedron model.
         word[VERTEX_COUNT] vx = [-75, -75, -75, -75, 75, 75, 75, 75, 0, 0, 0, 0, -46, -46, 46, 46, -121, -121, 121, 121]
         word[VERTEX_COUNT] vy = [-75, -75, 75, 75, -75, -75, 75, 75, -121, -121, 121, 121, 0, 0, 0, 0, -46, 46, -46, 46]
@@ -59,28 +63,38 @@ main {
             9, 11, 14, 15, 17, 19
         ]
 
-        const word CX = 160
-        const word CY = 128
-        const word PERSPECTIVE_DISTANCE = 192
-        const uword ROT_X_SPEED = 250
-        const uword ROT_Y_SPEED = 158
-        const uword ROT_Z_SPEED = 108
-
         uword angle_x = 0
         uword angle_y = 0
         uword angle_z = 0
-        while not custom.left_button() {
 
-            ; Wait for vertical blank, then ensure blitter is done before swapping.
-            custom.waitvsync()
-            ; Flip the buffers and point the copper list at the new front.
-            playfield.flip_copper(copper.list, planeBase)
-            pointer backplane = playfield.back.Planes[0]
+        ; Fixed-point rotation matrix rows, filled by calc_rotation_matrix().
+        word Axx
+        word Axy
+        word Axz
+        word Ayx
+        word Ayy
+        word Ayz
+        word Azx
+        word Azy
+        word Azz
 
+        ; Projected screen coordinates, filled by project_vertices().
+        word[VERTEX_COUNT] px
+        word[VERTEX_COUNT] py
+
+        sub draw_frame(pointer plane) {
             ; Clear the back buffer and prepare for drawing.
-            blitter.fill_rect(backplane, 20, TEXT_Y, 0, 0)
+            blitter.fill_rect(plane, 20, TEXT_Y, 0, 0)
 
             ; Build the fixed-point rotation matrix and rotate all vertices.
+            calc_rotation_matrix()
+            project_vertices()
+
+            blitter.line_init($ffff, $8000, $ffff, 40)
+            draw_edges(plane)
+        }
+
+        sub calc_rotation_matrix() {
             word wcosa = cos8_fixed(angle_x)
             word wsina = sin8_fixed(angle_x)
             word wcosb = cos8_fixed(angle_y)
@@ -90,16 +104,18 @@ main {
 
             word wcosa_sinb = wcosa * wsinb >> 7
             word wsina_sinb = wsina * wsinb >> 7
-            word Axx = wcosa * wcosb >> 7
-            word Axy = (wcosa_sinb * wsinc - wsina * wcosc) >> 7
-            word Axz = (wcosa_sinb * wcosc + wsina * wsinc) >> 7
-            word Ayx = wsina * wcosb >> 7
-            word Ayy = (wsina_sinb * wsinc + wcosa * wcosc) >> 7
-            word Ayz = (wsina_sinb * wcosc - wcosa * wsinc) >> 7
-            word Azx = -wsinb
-            word Azy = wcosb * wsinc >> 7
-            word Azz = wcosb * wcosc >> 7
+            Axx = wcosa * wcosb >> 7
+            Axy = (wcosa_sinb * wsinc - wsina * wcosc) >> 7
+            Axz = (wcosa_sinb * wcosc + wsina * wsinc) >> 7
+            Ayx = wsina * wcosb >> 7
+            Ayy = (wsina_sinb * wsinc + wcosa * wcosc) >> 7
+            Ayz = (wsina_sinb * wcosc - wcosa * wsinc) >> 7
+            Azx = -wsinb
+            Azy = wcosb * wsinc >> 7
+            Azz = wcosb * wcosc >> 7
+        }
 
+        sub project_vertices() {
             ubyte i
             for i in 0 to VERTEX_COUNT - 1 {
                 ; Rotate the vertex.
@@ -114,16 +130,27 @@ main {
                 px[i] = clamp(px[i], 0, 319)
                 py[i] = clamp(py[i], 0, TEXT_Y - 1)
             }
+        }
 
-            blitter.line_init($ffff, $8000, $ffff, 40)
-
+        sub draw_edges(pointer plane) {
             ; Draw the dodecahedron skeleton with the hardware line blitter.
             ubyte e
             for e in 0 to EDGE_COUNT - 1 {
                 ubyte v1 = edgesFrom[e]
                 ubyte v2 = edgesTo[e]
-                blitter.line_draw(px[v1] as uword, py[v1] as uword, px[v2] as uword, py[v2] as uword, backplane, false, false)
+                blitter.line_draw(px[v1] as uword, py[v1] as uword, px[v2] as uword, py[v2] as uword, plane, false, false)
             }
+        }
+
+        while not custom.left_button() {
+
+            ; Wait for vertical blank, then ensure blitter is done before swapping.
+            custom.waitvsync()
+            ; Flip the buffers and point the copper list at the new front.
+            playfield.flip_copper(copper.list, planeBase)
+            pointer backplane = playfield.back.Planes[0]
+
+            draw_frame(backplane)
 
             angle_x += ROT_X_SPEED
             angle_y += ROT_Y_SPEED

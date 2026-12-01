@@ -19,15 +19,24 @@ internal const val SCRATCH_A1 = "a1"
 internal const val SCRATCH_FP0 = "fp0"
 internal const val SCRATCH_FP1 = "fp1"
 
+// dbra down counter of an IRLoopChunk; it holds a live value throughout the loop body.
+internal const val LOOP_COUNTER = "d7"
+
 // Allocatable (callee-saved) register pools, shared by allocator and codegen.
 internal val ALLOCATABLE_DATA_REGS = listOf("d2", "d3", "d4", "d5", "d6")
 internal val ALLOCATABLE_ADDR_REGS = listOf("a2", "a3", "a4")
 internal val ALLOCATABLE_FP_REGS = listOf("fp2", "fp3", "fp4", "fp5", "fp6", "fp7")
 
-// Single source of truth for the m68k register convention, shared by allocator and codegen.
+/**
+ * Single source of truth for the m68k register convention, shared by allocator and codegen.
+ * Codegen scratch is d0/d1/a0/a1/fp0/fp1; [LOOP_COUNTER] holds the live counter of an IRLoopChunk,
+ * so generated code changes it freely and any call may clobber it.
+ * a5 is the frame pointer, a6 the AmigaOS library base, a7 the hardware stack pointer.
+ */
 object M68kRegisterConvention {
     val CALLER_SAVED = setOf(SCRATCH_D0, SCRATCH_D1, SCRATCH_A0, SCRATCH_A1, SCRATCH_FP0, SCRATCH_FP1)
-    val RESERVED = CALLER_SAVED + setOf("d7", "a5", "a6", "a7")
+    /** Registers that must never hold a vreg; this is not the caller/callee-saved split. */
+    val RESERVED = CALLER_SAVED + setOf(LOOP_COUNTER, "a5", "a6", "a7")
     const val RETURN_INT = "d0"
     const val RETURN_FLOAT = "fp0"
     // The assembler-visible symbol for an IR label.
@@ -747,14 +756,16 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         return when (val node = program.st.lookup(name)) {
             is IRStMemVar -> {
                 val addr = node.address.toInt()
-                $$"$$${addr.toUInt().toString(16).padStart(8, '0')}"
+                val width = if (addr.toUInt() >= 0x1000000u) 8 else 6
+                $$"$$${addr.toUInt().toString(16).padStart(width, '0')}"
             }
             is IRStConstant -> {
                 if (node.memorySlabName != null)
                     constLabel(name)
                 else {
                     val addr = node.value!!.toInt()
-                    $$"$$${addr.toUInt().toString(16).padStart(8, '0')}"
+                    val width = if (addr.toUInt() >= 0x1000000u) 8 else 6
+                    $$"$$${addr.toUInt().toString(16).padStart(width, '0')}"
                 }
             }
             is IRStStructInstance, is IRStStaticVariable, is IRStMemorySlab -> fixNameSymbols(name)
@@ -1061,7 +1072,11 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         emitLine("bsr  ${fixNameSymbols("p8_sys_startup.init_system_phase2")}")
         emitLine("bsr  ${fixNameSymbols("p8b_main.p8s_start")}")
         emitLine("moveq  #0, $SCRATCH_D0", "normal return status 0")
-        emitLine("bra  ${fixNameSymbols("p8_sys_startup.cleanup_at_exit")}")
+        val exitRoutine = if (options.compTarget.name == "qemu68k")
+            "p8_sys_startup.terminate"
+        else
+            "p8_sys_startup.cleanup_at_exit"
+        emitLine("bra  ${fixNameSymbols(exitRoutine)}")
     }
 
     // === code emission ===
@@ -1248,11 +1263,11 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         val label = fixNameSymbols(loop.label!!)
         val tripMinusOne = if(loop.trip==65536) 65535 else loop.trip-1
         val needsSave = loopNestingDepth > 0
-        if(needsSave) emitLine("move.w  d7,-(sp)", "save outer loop counter")
+        if(needsSave) emitLine("move.w  $LOOP_COUNTER,-(sp)", "save outer loop counter")
         if (tripMinusOne in 0..127)
-            emitLine("moveq  #$tripMinusOne,d7")
+            emitLine("moveq  #$tripMinusOne,$LOOP_COUNTER")
         else
-            emitLine("move.w  #$tripMinusOne,d7")
+            emitLine("move.w  #$tripMinusOne,$LOOP_COUNTER")
         emitLabel(label)
         loopNestingDepth++
         for(chunk in loop.body) {
@@ -1267,9 +1282,9 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
                     val cl = chunk.label?.let { fixNameSymbols(it) }
                     if(cl!=null) emitLabel(cl)
                     invalidateD0Cache()
-                    emitLine("move.w  d7,-(sp)", "save loop counter around inline assembly")
+                    emitLine("move.w  $LOOP_COUNTER,-(sp)", "save loop counter around inline assembly")
                     emitRaw(chunk.assembly)
-                    emitLine("move.w  (sp)+,d7", "restore loop counter after inline assembly")
+                    emitLine("move.w  (sp)+,$LOOP_COUNTER", "restore loop counter after inline assembly")
                 }
                 is IRInlineBinaryChunk -> {
                     val cl = chunk.label?.let { fixNameSymbols(it) }
@@ -1279,8 +1294,8 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
             }
         }
         loopNestingDepth--
-        emitLine("dbra  d7,$label")
-        if(needsSave) emitLine("move.w  (sp)+,d7", "restore outer loop counter")
+        emitLine("dbra  $LOOP_COUNTER,$label")
+        if(needsSave) emitLine("move.w  (sp)+,$LOOP_COUNTER", "restore outer loop counter")
     }
 
     private fun translateChunk(
@@ -1340,7 +1355,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
             }
             val clobbersLoopCounter = preserveLoopCounter && mayClobberLoopCounter(insn)
             if (clobbersLoopCounter)
-                emitLine("move.w  d7,-(sp)", "save loop counter around call")
+                emitLine("move.w  $LOOP_COUNTER,-(sp)", "save loop counter around call")
             val nextInsn = if (index + 1 < chunk.instructions.size) chunk.instructions[index + 1] else null
             translateInstruction(
                 insn,
@@ -1350,7 +1365,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
             )
             previousInsn = insn
             if (clobbersLoopCounter)
-                emitLine("move.w  (sp)+,d7", "restore loop counter after call")
+                emitLine("move.w  (sp)+,$LOOP_COUNTER", "restore loop counter after call")
             index++
         }
     }
@@ -1402,6 +1417,12 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         invalidateD0Cache()
     }
 
+    /**
+     * True when [insn] may destroy [LOOP_COUNTER] while it holds a live IRLoopChunk counter.
+     * Calls and backend helper sequences (sqrt, 68000 long mul/div/mod) clobber d2-d7 with no IR
+     * call edge, so every new helper-based lowering must be listed here or it silently corrupts
+     * the enclosing loop count.
+     */
     private fun mayClobberLoopCounter(insn: IRInstruction): Boolean {
         if (insn.opcode in setOf(Opcode.CALL, Opcode.CALLI, Opcode.CALLFAR, Opcode.CALLFARVB, Opcode.SYSCALL))
             return true
@@ -1726,13 +1747,13 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
             dt.isString && init is IRVariableInitializer.Str -> {
                 val bytes = program.encoding.encodeString(init.text, init.encoding)
                 val values = bytes.map { it.toString(10) } + "0"
-                emitLine("align  2")
+                emitLine("align  ${max(2, v.align.toInt())}")
                 emitRaw("$label:")
                 emitChunkedDc("dc.b", values, v.name)
             }
             dt.isArray && init is IRVariableInitializer.Array -> {
                 if(dt.sub==BaseDataType.STRUCT_INSTANCE) {
-                    emitLine("align  2")
+                    emitLine("align  ${max(2, v.align.toInt())}")
                     emitRaw("$label:")
                     for(elt in init.elements) {
                         val sym = (elt as? IRStSymbolicReference.Symbol)?.name ?: error("expected struct instance symbol for ${v.name}")
@@ -1778,17 +1799,17 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
                     }
                     when (elemSize) {
                         1 -> {
-                            emitLine("align  2")
+                            emitLine("align  ${max(2, v.align.toInt())}")
                             emitRaw("$label:")
                             emitChunkedDc("dc.b", values, v.name)
                         }
                         2 -> {
-                            emitLine("align  2")
+                            emitLine("align  ${max(2, v.align.toInt())}")
                             emitRaw("$label:")
                             emitChunkedDc("dc.w", values, v.name)
                         }
                         4 -> {
-                            emitLine("align  $elemSize")
+                            emitLine("align  ${max(elemSize, v.align.toInt())}")
                             emitRaw("$label:")
                             emitChunkedDc("dc.l", values, v.name)
                         }
@@ -1945,12 +1966,14 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         fun layout(v: IRStStaticVariable): Triple<IRStStaticVariable, Int, Int> {
             val size = target.memorySize(v.dt, v.length?.toInt())
             // M68K alignment: 4 bytes for 32-bit types, 2 for 16-bit types, 1 for pure byte arrays/scalars.
-            val alignment = when {
+            val natural = when {
                 v.dt.isPointer || v.dt.isLong || v.dt.isFloat -> 4
                 v.dt.isWord -> 2
                 v.dt.isArray -> 2
                 else -> 1
             }
+            // Respect explicit @align64/@alignpage/@alignword tags (e.g. 64px AGA sprite buffers need quadword+).
+            val alignment = max(natural, v.align.toInt())
             return Triple(v, size, alignment)
         }
 

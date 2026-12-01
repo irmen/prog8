@@ -79,20 +79,21 @@ modules. Import them the same way as any other library::
     Disk objects, free lists and tooltypes. 
 
 ``iffparse`` (``iffparse.library``)
-    Parsing IFF files. Requires Kickstart 2.0 or newer.
+    Parsing IFF files. Requires Kickstart 2.0 or newer. Opened on demand.
 
 ``lowlevel`` (``lowlevel.library``)
     Cache control, interrupt and timer related calls. Requires Kickstart 2.0 or newer.
+    Opened on demand.
 
 ``arexx`` (``rexxsyslib.library``)
-    ARexx scripting support. Requires Kickstart 2.0 or newer.
+    ARexx scripting support. Requires Kickstart 2.0 or newer. Opened on demand.
 
 ``asyncio`` (``asyncio.library``)
-    Asynchronous file IO.
+    Asynchronous file IO. Opened on demand.
 
 ``asllib`` (``asl.library``)
     Standard requesters: file, font and screen-mode. Requires Kickstart 2.0 or newer.
-    See ``examples/amiga/aslfile.p8``.
+    Opened on demand. See ``examples/amiga/aslfile.p8``.
 
 ``diskfont`` (``diskfont.library``)
     Loading and using fonts from disk. Opened on demand.
@@ -107,7 +108,7 @@ modules. Import them the same way as any other library::
     ``SDTA_*`` / ``TDTA_*`` / ``ADTA_*`` tags.
     On OS 3.1, sound metadata includes sample length, period, volume and cycles; exact sample
     rate is not exposed by the V40 sound datatype.
-    See ``examples/amiga/datatype.p8``.
+    Opened on demand. See ``examples/amiga/datatype.p8``.
 
 **Devices and hardware**
 
@@ -129,18 +130,58 @@ modules. Import them the same way as any other library::
     default output) and close it with ``ahi.close()``. Requires a system with ahi.device
     installed (real hardware or full emulation), so it does not work under vamos.
 
+``hwinfo``
+    Hardware detection for bare-metal programs. Call ``gather()`` while the OS is
+    still running, before ``custom.grab_system()``, because some of the detected
+    information is not recoverable afterwards. ``gather()`` is idempotent and always
+    returns true after a snapshot attempt; missing sources leave their fields at
+    defaults. It fills in the module variables: ``ready``, ``cpu``
+    (``CPU`` enum), ``fpu``, ``VBR``, ``videomode`` (``VIDEO`` enum),
+    ``chipset``, ``chipRegion``, ``floppyCount`` and ``kickVersion``. Memory is
+    reported as ``MemRegion`` structs (``base`` pointer, ``long size``
+    and ``word priority``);
+    ``chipRegion[0]`` holds the single chip RAM segment, ``slowRegions`` holds
+    up to 4 entries with ``slowCount``, and
+    ``fastRegions`` up to 8 entries with ``fastCount``. Additional regions
+    beyond those limits are skipped.
+
 ``custom``
     Direct access to the custom chipset, with no library involved. Contains
     ``grab_system(replace_view)``/``restore_system()`` to take over the whole system and interrupt
     handlers for hardware banging programs (games, demos); pass true to load
     a blank NULL view first, false to leave the currently active View untouched
-    (display DMA stays on). ``compute_display()`` accepts a vertical offset
+    (display DMA stays on). Bare-metal programs can also install interrupt
+    handlers via ``set_handler(level, handler)`` / ``restore_handler(level)``
+    (levels 1-7), which installs a generic VBR-aware trampoline at the
+    autovector. Handlers must be integer-only (no FPU instructions): the
+    trampoline saves D0-D7/A0-A6 but no FPU state. ``set_level3_handler(handler)``
+    installs a handler at level 3 without enabling any source; use the
+    per-source helpers to enable what you need:
+    ``enable_irq(source)`` / ``disable_irq(source)`` / ``ack_irq(source)`` take an
+    ``INTF_*`` constant (VERTB, COPER, BLIT, PORTS, EXTER, TBE, DSKBLK,
+    SOFTINT, AUD0-3, RBF, DSKSYN, and others). These are the Amiga interrupt
+    source bitmasks from the NDK headers. ``restore_system()`` restores any
+    installed handlers automatically. A VERTB handler must call
+    ``ack_irq(INTF_VERTB)`` to acknowledge the interrupt. See
+    ``examples/amiga/vertb-demo.p8``.
+    ``compute_display()`` accepts a vertical offset
     in scanlines (positive moves the display down) and computes shadow display
     register values (``DisplayRegs``) for a bare-metal playfield without
     Intuition or View/ViewPort setup. ``view_width``/``view_height`` are the
     visible viewport; ``bitmap_width`` sets the backing bitplane row pitch.
     The caller can allocate extra bitmap rows and update plane pointers for
-    vertical scrolling. The shared ``isPAL`` boolean (set by ``grab_system()``)
+    vertical scrolling. The struct carries the registers the computed display
+    geometry depends on, including AGA's ``FMODE`` fetch mode: on AGA the
+    DDFSTRT/DDFSTOP and BPLxMOD values are derived from its 32-bit fetch.
+    Attribute registers that do not affect the geometry (``BPLCON3``,
+    ``BPLCON4``) are deliberately left out; programs that need them write the
+    registers directly or add their own copper MOVEs. Both registers are
+    write-only on AGA (reads return undefined values), so never read-modify-write
+    them: writing back a masked garbage read reintroduces stray bits such as
+    BPLCON3's SPRES sprite resolution, which makes sprites display at half
+    width in a lores playfield. Compose full register values instead, the way
+    ``set_aga_color()`` and the ``sprites`` module do.
+    The shared ``isPAL`` boolean (set by ``grab_system()``)
     reports the machine's TV standard. ``waitvsync()``,
     AGA colour register writes, and controller input routines. Canonical
     ``$00RRGGBB`` palette helpers ``load_colors()``/``set_color()``/
@@ -203,7 +244,9 @@ modules. Import them the same way as any other library::
     ``tod_alarm_set`` loads the alarm register and ``tod_alarm_enable`` masks
     the resulting interrupt (ICR bit 2, ``custom.CIAICRF_ALRM``); with the mask
     off the alarm flag can still be polled from ``CIAA_ICR``/``CIAB_ICR``,
-    since reading an ICR acknowledges it.
+    since reading an ICR acknowledges it. The alarm matches once, so a handler
+    that wants a repeating alarm must re-arm it with the next count, for
+    example ``tod_alarm_set(cia, tod_read(cia) + interval)``.
 
     The two 16-bit interval timers of each CIA are reachable through
     ``timer_start(cia, timer, reload, continuous)``, ``timer_stop(cia, timer)``,
@@ -223,12 +266,12 @@ modules. Import them the same way as any other library::
 
 ``mobs``
     Shared movable-object descriptor types for the Amiga bare-metal helpers:
-    ``mobs.Mob`` (id, x/y position, anchor offsets, width, height, collision
-    radius, state), ``mobs.Bob`` (a ``Mob`` plus bitplane depth, data and mask
-    pointers) and ``mobs.Sprite`` (a ``Mob`` plus a data pointer, with
-    AGA-specific fields still to be added). Pure data, no OS or library
-    dependencies; ``blitter`` and ``sprites`` build on top of ``Mob``. Client
-    code owns animation timing, frame selection and positions.
+    ``mobs.Mob`` (x/y position, anchor offsets, width, height and collision
+    radius), ``mobs.Bob`` (a ``Mob`` plus bitplane depth, data and mask pointers,
+    id and state) and ``mobs.Sprite`` (a ``Mob`` plus a data pointer, hardware
+    slot, id and state). Pure data, no OS or library dependencies; ``blitter``
+    and ``sprites`` build on top of ``Mob``. Client code owns animation timing,
+    frame selection and positions.
     Geometry helpers are integer-only and read the anchor and box fields:
     ``collides(a, b)`` and ``contains_point(m, px, py)`` are origin-aware AABB
     tests, each with a fast path when the origin is (0, 0).
@@ -241,6 +284,40 @@ modules. Import them the same way as any other library::
     ``((d+1)/3) & 7``), ``manhattan_distance()`` and ``chebyshev_distance()``
     replace the square root with adds/compares, and ``union_box()`` /
     ``intersection_box()`` combine two boxes into left/top/right/bottom.
+
+``sprites``
+    Bare-metal OCS/ECS hardware-sprite helpers for ``mobs.Sprite`` descriptors:
+    ``init()``, ``pos()``, ``enable()``, ``disable()``, ``hide()``,
+    ``set_priority(pairs_in_front)``, ``set_colors(pair, c1, c2, c3)``,
+    ``set_colors16(colors)`` and ``attach(odd_sprite, on)``.
+    The priority argument ranges from 0 (playfield in
+    front) to 4 (all sprite pairs in front). Pair order is fixed, so this selects
+    a leading number of pairs rather than arbitrary pairs; use the
+    ``sprites.Priority`` enum values. In single-playfield
+    mode it writes the count to BPLCON2 bits 5-3. ``disable()`` stops all sprite
+    DMA, while ``hide(sprite)`` hides one channel. ``copper.base_list()`` leaves
+    BPLCON2 unchanged; a Copper list can add a MOVE if priority should change
+    by scanline.
+    ``set_colors(pair, c1, c2, c3)`` sets the three visible 12-bit colours of a
+    4-colour pair; colour 0 stays transparent. ``set_colors16(colors)`` writes all
+    16 colours of the single shared attached-sprite bank (COLOR16-31).
+    ``attach(odd_sprite, on)`` sets the attach bit in an odd channel's control
+    word so it pairs with the preceding even channel as one 16-colour sprite;
+    ``pos()`` preserves that bit when it rewrites the control word. Call
+    ``pos()`` or ``aga_pos()`` on every displayed frame, even for a stationary
+    sprite: sprite DMA advances ``SPRxPT`` through the data list as it reads,
+    so reloading the start pointer each frame is what keeps the sprite visible.
+    A copper MOVE to ``SPRxPT`` can replace that part, but it does not update
+    POS/CTL; see the hardware-sprites chapter for the CPU, hybrid and copper
+    approaches. ``pos()`` does not validate ``Mob.height``: keep
+    ``y_pos + SPRITE_V_OFFSET + height <= 511`` and provide one data line per
+    sprite scanline.
+    Colours are 12-bit ``$0RGB`` values for OCS/ECS. On AGA the color routines select the
+    bank-0/LOCT-0 write window themselves and keep the sprite resolution set
+    with ``aga_set_resolution()``: BPLCON3 and BPLCON4 are write-only
+    registers, so the module composes their values from its own state instead
+    of reading them back, and ``aga_set_bank()`` is a full BPLCON4 write that
+    clears the BPLAM bitplane color mask.
 
 ``blitter``
     Bare-metal blitter programming, no OS calls: ``copy_rect()`` and
@@ -306,12 +383,18 @@ modules. Import them the same way as any other library::
     rebuilding; ``wait()``/``skip()`` hide the instruction encoding,
     ``attach_planes()`` emits ``BPLxPT`` slots for ``playfield.patch_copper()``,
     and ``base_list(display, depth)`` adds those slots plus the common display
-    registers from a ``custom.compute_display()`` result. It returns the base
+    registers from a ``custom.compute_display()`` result, including ``FMODE``
+    (the copper list, not a direct register write, owns the fetch mode). It
+    leaves BPLCON2 unchanged so callers own sprite/playfield priority, and it
+    does not emit BPLCON3/BPLCON4, which callers set directly when needed (for
+    example to reset AGA's SPRES sprite resolution, see the ``custom``
+    section). It returns the base
     slot index for ``playfield.patch_copper()`` or ``set_planes()``. Select the
     display mode with ``DISPLAY_*`` flags when computing the display. The helper
     assumes ``copper.init()`` has been called on a chip-RAM buffer and does not
     enable DMA. It returns ``$ffff`` for a null display, invalid depth, or when
-    the plane-pointer slots do not fit. Later register MOVE overflows increment
+    the plane-pointer slots do not fit.
+    Later register MOVE overflows increment
     ``overflows`` but do not change the returned base, so reserve space for the
     complete prefix and the caller's additions. The caller still adds DMA
     setup, colors and any extra copper instructions before ``copper.end()``.
@@ -322,17 +405,26 @@ modules. Import them the same way as any other library::
     sequence behind a single slot handle.
     Emissions beyond capacity are dropped and counted in ``overflows``.
 
-``text``
+``gfxtext``
     Bare-metal 8x8 text renderer: ``init()`` caches pitch, depth and plane
     pointers, ``char()`` draws one glyph and ``print()`` draws a string with
     LF handling and reverse video (bit 7 of the character byte). CPU-only, no
     OS calls, transparent glyph background, exact foreground color including 0.
-    Limited to the embedded 8x8 font; no clipping is performed.
+    The embedded 8x8 font (128 glyphs) is the default after each ``init()``.
+    ``set_font()`` points the renderer at a caller-owned 1024-byte table with
+    8 rows per glyph, and ``set_font(0)`` restores the built-in font.
+    ``set_glyph()`` overwrites one glyph, codepoint 0-127, in the active table
+    from an 8-byte buffer; invalid codepoints are ignored. Bit 7 selects
+    reverse video and is not part of the codepoint. Call the font routines
+    after ``init()`` because ``init()`` resets the font. The active table must
+    be writable RAM when ``set_glyph()`` is used. No clipping is performed.
 
 ``sound``
     Direct Paula audio: hardware-banging 4-channel 8-bit PCM playback with no
-    OS involved, to be used after ``custom.grab_system()``. Plays samples once,
-    looped, as 14-bit channel pairs, or as double-buffered gapless streams.
+    OS involved, to be used after ``custom.grab_system()``. Samples are
+    signed 8-bit two's-complement bytes. Plays samples once, looped, as
+    14-bit channel pairs (the high and low bytes supplied as two separate
+    signed 8-bit sample buffers), or as double-buffered gapless streams.
     All sample data must be in CHIP RAM. One-shot samples must start with a
     single zero word; after the sample ends Paula loops on that word, so the
     channel falls silent. ``is_playing`` and ``stream_ready`` poll the audio
@@ -362,9 +454,74 @@ modules. Import them the same way as any other library::
     blocking and returns 0 when the queue is empty; drain messages with
     ``imsg_poll()``/``imsg_reply()`` in animation loops. ``imsg_wait()`` blocks
     until a message arrives. The ``rastport`` and ``window`` variables expose the
-    handles for direct library calls and IDCMP message handling. See
+    handles for direct library calls and IDCMP message handling.
+    ``active_screen()`` returns the screen associated with the current window:
+    the custom screen in fullscreen mode, the Workbench screen in windowed mode,
+    or 0 when closed. The returned pointer is borrowed; use it to access the
+    screen's bitmap or viewport, but let ``easygfx.close()`` close the screen.
+    For example, after opening the display::
+
+        ^^graphics.BitMap bitmap = intuition.GetScreenBitMap(easygfx.active_screen())
+
+    See
     ``examples/amiga/penrose-triangle.p8`` for a polling loop. Kickstart 1.3
     compatible.
+
+OCS-style bare-metal displays on AGA machines
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. index:: pair: Libraries; AGA compatibility
+
+An OCS/ECS-style display (lores bitplanes, 16-pixel sprites, 12-bit colors)
+usually runs unmodified on an AGA machine: on real hardware such a program
+either never runs an AGA screen's copper list (the chipset powers up and
+resets in ECS compatibility mode, with ``FMODE`` = 0 and neutral
+``BPLCON3``/``BPLCON4``), or graphics.library builds the copper list and
+writes the AGA registers itself for every view. The problem case is a
+bare-metal program that replaces the OS copper list with its own, for
+example after ``grab_system()`` on top of a Workbench screen: the AGA-only
+registers ``FMODE`` ($dff1fc), ``BPLCON3`` ($dff106) and ``BPLCON4``
+($dff10c) then keep whatever the OS screen last wrote, and the display
+inherits the Workbench settings. Typical symptoms: a shredded or shifted
+display (leftover ``FMODE``), colors from the wrong palette slice (leftover
+BANK/LOCT window), and sprites at half width in a lores display (leftover
+sprite resolution in BPLCON3's SPRES bits), the classic "fine on an A500,
+squished on an A1200" report.
+
+The classic fix is a two-instruction copper insert described in the
+demoscene AGA documentation (Randy of COMAX, "the AGA doc" V2.5, section
+"To make a standard Amiga demo run on AGA chipset"; parts of that document
+derive from Commodore's own C-18 AGA documentation)::
+
+    dc.w $106,$c00   ; AGA sprites, palette and dual playfield reset
+    dc.w $1FC,0      ; AGA sprites and burst reset
+
+The prog8 library modules cover this for you, split by register ownership:
+
+- ``FMODE`` travels with the display geometry: ``custom.compute_display()``
+  stores it in ``DisplayRegs.fmode`` (on AGA ``$0001``, with the
+  DDFSTRT/DDFSTOP and BPLxMOD values computed for its 32-bit fetch) and
+  ``copper.base_list()`` emits the MOVE, so the copper list, not a direct
+  register write, owns the fetch mode. Do not force it to 0 on AGA unless
+  you also switch the DDF/modulo values to the ECS ones.
+- ``BPLCON3`` and ``BPLCON4`` are attribute registers, deliberately absent
+  from ``DisplayRegs`` and from ``base_list()``. The ``sprites`` module owns
+  the sprite-related bits: its color routines select the bank-0/LOCT-0 write
+  window themselves, and ``aga_set_resolution()``/``aga_set_bank()`` set the
+  sprite resolution and palette banks (see
+  ``examples/amiga/beachballs-sprites.p8`` and its 16-color and 64-pixel
+  variants). A program that does not use the sprites module can add its own
+  ``copper.move($0106, $0c00)`` line instead.
+
+.. caution::
+    ``BPLCON3`` and ``BPLCON4`` are write-only registers on AGA: reads
+    return undefined values. Never read-modify-write them; compose the full
+    register value from state you track yourself, the way
+    ``custom.set_aga_color()`` and the ``sprites`` module do. Writing back a
+    masked garbage read reintroduces stray bits such as SPRES, which shows
+    up as horizontally squished sprites. Note that several emulators return
+    0 or the last-written value for such reads, which makes the bug invisible
+    there, so test on real hardware or on an emulator that models this.
 
 Manual additions and tweaks
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -375,8 +532,8 @@ tweaks exist on top of that.
 Hand-maintained modules (not generated from the NDK)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- ``custom``, ``blitter``, ``copper``, ``playfield``, ``text``, ``sound``,
-  ``ptplayer``, ``easygfx`` - the bare-metal hardware modules.
+- ``custom``, ``blitter``, ``copper``, ``playfield``, ``gfxtext``, ``sound``,
+  ``ptplayer``, ``easygfx``, ``hwinfo`` - the bare-metal hardware modules.
 - ``audio``, ``timer``, ``trackdisk`` - thin ``audio.device`` / ``timer.device`` /
   ``trackdisk.device`` wrappers.
 - ``diskfont`` - trimmed to pre-3.0 content (up to Kickstart 2.0): the outline
@@ -402,7 +559,7 @@ These are not part of the NDK and were added by hand:
   ``SafeSetOutlinePen()`` and ``SafeSetWriteMask()``.
 - ``intuition`` - ``GetScreenViewPort()``, ``GetScreenRastPort()`` and
   ``GetScreenBitMap()`` reach the structures embedded in a ``Screen``.
-- ``arexx``, ``iffparse``, ``lowlevel``, ``asllib`` - the ``openlib()`` /
+- ``arexx``, ``iffparse``, ``asyncio``, ``lowlevel``, ``asllib`` - the ``openlib()`` /
   ``closelib()`` pairs used to open these libraries on demand.
 
 Tweaks applied by the generator
@@ -418,6 +575,62 @@ Tweaks applied by the generator
   ``RastPort`` and ``BitMap``.
 - The ``graphics`` palette loaders build their tables in fixed static scratch
   buffers instead of allocating memory per call.
+
+Bare-metal interrupt handling
+-----------------------------
+
+Programs that take over the machine with ``custom.grab_system()`` can install
+their own interrupt handlers on the 68000 autovector levels. The ``custom``
+module provides a generic, VBR-aware mechanism plus per-source helpers.
+Handlers must be integer-only (no FPU instructions): the trampoline saves
+D0-D7/A0-A6 but no FPU state.
+
+``custom.set_handler(level, handler)`` / ``custom.restore_handler(level)``
+install and remove a handler on autovector level 1-7. The trampoline derives
+the level from the status register, looks up the handler in an internal
+registry, and calls it (a Prog8 ``sub`` with no parameters and no return
+value). ``custom.restore_system()`` restores any installed handlers
+automatically.
+
+``custom.set_level3_handler(handler)`` installs a handler at level 3 without
+enabling any source. Use the per-source helpers to enable what you need:
+``custom.enable_irq(source)`` / ``custom.disable_irq(source)`` /
+``custom.ack_irq(source)``, where ``source`` is an ``INTF_*`` constant
+(VERTB, COPER, BLIT, PORTS, EXTER, TBE, DSKBLK, SOFTINT, AUD0-3, RBF,
+DSKSYN, and others). These are the Amiga interrupt source bitmasks from
+the NDK headers.
+
+Note that the Amiga multiplexes several sources onto each autovector level:
+level 3 carries VERTB, COPER and BLIT; levels 2 and 6 carry all CIA-A/CIA-B
+sources (timers, TOD alarm, serial, flag pin) behind a single enable bit.
+The ``set_level3_handler`` installs the trampoline only; enable the
+source(s) you want via ``enable_irq()``. A level-3 handler sees just the
+enabled source(s); CIA handlers must read ICR and service every pending bit,
+because reading ICR acknowledges all of them at once.
+
+For the vertical-blank interrupt, a typical setup is::
+
+    custom.set_level3_handler(&handler)
+    custom.ack_irq(custom.INTF_VERTB)
+    custom.enable_irq(custom.INTF_VERTB)
+
+and the handler must call ``custom.ack_irq(custom.INTF_VERTB)`` to
+acknowledge each interrupt. See ``examples/amiga/vertb-demo.p8``.
+
+For CIA timer interrupts, ``set_ciaa_handler`` / ``set_ciab_handler``
+install at levels 2 and 6, ``enable_ciaa`` / ``disable_ciaa`` /
+``enable_ciab`` / ``disable_ciab`` control INTENA, and
+``read_ciaa_icr`` / ``read_ciab_icr`` read (and acknowledge) the ICR.
+Reading the ICR also clears the custom chip's latched INTREQ bit
+(``PORTS`` or ``EXTER``); without that write the level request stays
+asserted and the CPU re-enters the handler forever.
+Convenience functions ``set_ciaa_timer_handler`` /
+``set_ciab_timer_handler`` / ``set_ciaa_tod_handler`` /
+``set_ciab_tod_handler`` combine install, mask, clear, and enable in one
+call. TOD alarm interrupts use the same mechanism: ``tod_alarm_set`` and
+``tod_alarm_enable`` configure the alarm, and the handler checks the
+``CIAICRF_ALRM`` bit (bit 2) of the value returned by ``read_ciaa_icr``
+or ``read_ciab_icr``. See ``examples/amiga/tod-alarm-demo.p8``.
 
 Amiga/m68k specifics in cross-target libraries
 ----------------------------------------------
@@ -453,9 +666,11 @@ additions:
   ``stack_size()``; ``die()`` shows an Intuition alert, ``exit()`` passes a
   word in D0, ``memsetw``/``memsetl`` require alignment, and
   ``set_carry``/``clear_carry`` also manage the X flag.
-- ``wavfile`` - Paula helpers convert 8-bit unsigned and 16-bit little-endian
-  samples to Paula's signed/big-endian format, and ``sound.set_freqvol()``
-  converts a sample rate to a Paula period.
+- ``wavfile`` - Paula helpers sign-flip 8-bit unsigned WAV samples and
+  byte-swap 16-bit signed little-endian samples to the signed 8-bit and
+  native big-endian layouts the playback paths use; mono and stereo variants
+  are provided, and ``sound.set_freqvol()`` converts a sample rate to a Paula
+  period. See :ref:`fileformats` for the WAV support overview.
 
 A few more cross-target modules (``compression``, ``conv``, ``coroutines``,
 ``lineclip`` and ``strings``) ship a separate m68k implementation but expose

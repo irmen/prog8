@@ -86,16 +86,39 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     internal fun assignWord(target: PtrTarget, word: Int) {
+        val directAddr = directStructInstanceFieldAddress(target.pointer)
+        if (directAddr != null) {
+            asmgen.out("  lda  #<($word) |  sta  $directAddr |  lda  #>($word) |  sta  $directAddr+1")
+            return
+        }
         val (zpPtrVar, offset) = deref(target.pointer)
         asmgen.storeIndirectWord(word, zpPtrVar, offset)
     }
 
     internal fun assignByte(target: PtrTarget, byte: Int) {
+        val directAddr = directStructInstanceFieldAddress(target.pointer)
+        if (directAddr != null) {
+            asmgen.out("  lda  #${byte.toHex()} |  sta  $directAddr")
+            return
+        }
         val (zpPtrVar, offset) = deref(target.pointer)
         asmgen.storeIndirectByte(byte, zpPtrVar, offset)
     }
 
     internal fun assignFloat(target: PtrTarget, float: Double) {
+        val directAddr = directStructInstanceFieldAddress(target.pointer)
+        if (directAddr != null) {
+            val floatConst = allocator.getFloatAsmConst(float)
+            asmgen.out("""
+                lda  #<$floatConst
+                ldy  #>$floatConst
+                sta  P8ZP_SCRATCH_W2
+                sty  P8ZP_SCRATCH_W2+1
+                lda  #<$directAddr
+                ldy  #>$directAddr
+                jsr  floats.copy_float2""")
+            return
+        }
         val (zpPtrVar, offset) = deref(target.pointer)
         asmgen.storeIndirectFloat(float, zpPtrVar, offset)
     }
@@ -273,19 +296,33 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
         if(pointer.startpointer.type.subType!=null)
             struct = pointer.startpointer.type.subType as StStruct
 
+        // a direct struct instance variable is not a pointer: load the address of its storage instead
+        fun loadStartPointer() {
+            val startpointer = pointer.startpointer
+            if(startpointer.type.isStructInstance) {
+                val label = asmgen.structInstanceLabelForIdentifier(startpointer)
+                asmgen.out("""
+                    lda  #<$label
+                    ldy  #>$label
+                    sta  P8ZP_SCRATCH_PTR
+                    sty  P8ZP_SCRATCH_PTR+1""")
+            } else
+                asmgen.assignExpressionToVariable(startpointer, "P8ZP_SCRATCH_PTR", DataType.UWORD)
+        }
+
         if(pointer.chain.isEmpty()) {
             require(pointer.derefLast)
             // just return the pointer itself
             if (allocator.isZpVar(pointer.startpointer.name))
                 return pointer.startpointer.name to 0u
             else {
-                asmgen.assignExpressionToVariable(pointer.startpointer, "P8ZP_SCRATCH_PTR", DataType.UWORD)
+                loadStartPointer()
                 return "P8ZP_SCRATCH_PTR" to 0u
             }
         } else if(pointer.chain.size==1) {
             val field = struct!!.getField(pointer.chain[0], asmgen.program.memsizer)
             if(addOffsetToPointer) {
-                asmgen.assignExpressionToVariable(pointer.startpointer, "P8ZP_SCRATCH_PTR", DataType.UWORD)
+                loadStartPointer()
                 addFieldOffsetToScratchPointer(field.second.toUInt())
                 if(pointer.derefLast || (loadPointerFieldValue && field.first.isPointer))
                     updateScratchPointer()
@@ -293,7 +330,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
             } else {
                 if (allocator.isZpVar(pointer.startpointer.name)) {
                     if(pointer.derefLast) {
-                        asmgen.assignExpressionToVariable(pointer.startpointer, "P8ZP_SCRATCH_PTR", DataType.UWORD)
+                        loadStartPointer()
                         addFieldOffsetToScratchPointer(field.second.toUInt())
                         updateScratchPointer()
                         return "P8ZP_SCRATCH_PTR" to 0u
@@ -303,7 +340,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
                 }
                 else {
                     // have to copy it to temp zp var
-                    asmgen.assignExpressionToVariable(pointer.startpointer, "P8ZP_SCRATCH_PTR", DataType.UWORD)
+                    loadStartPointer()
                     if(pointer.derefLast) {
                         addFieldOffsetToScratchPointer(field.second.toUInt())
                         updateScratchPointer()
@@ -316,7 +353,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
         }
 
         // walk pointer chain, calculate pointer address using P8ZP_SCRATCH_PTR
-        asmgen.assignExpressionToVariable(pointer.startpointer, "P8ZP_SCRATCH_PTR", DataType.UWORD)
+        loadStartPointer()
 
         // traverse deref chain
         for(deref in pointer.chain.dropLast(1)) {
@@ -345,6 +382,22 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
             } else
                 return "P8ZP_SCRATCH_PTR" to fieldinfo.second.toUByte()
         }
+    }
+
+    // Returns the absolute address (label or hex) of a direct single struct instance field access,
+    // or null if the pointer is not a direct struct instance field (or has an array index / chain).
+    internal fun directStructInstanceFieldAddress(pointer: PtPointerDeref): String? {
+        val startpointer = pointer.startpointer
+        if (!startpointer.type.isStructInstance) return null
+        if (startpointer !is PtIdentifier) return null
+        if (pointer.chain.size > 1) return null
+        val label = asmgen.structInstanceLabelForIdentifier(startpointer)
+        val fieldOffset = if (pointer.chain.isEmpty()) 0 else {
+            val struct = startpointer.type.subType as? StStruct ?: return null
+            val field = struct.getField(pointer.chain[0], asmgen.program.memsizer)
+            field.second
+        }
+        return if (fieldOffset == 0) label else "$label+$fieldOffset"
     }
 
     internal fun derefUsesScratchPointer(pointer: PtPointerDeref, addOffsetToPointer: Boolean=false): Boolean {
@@ -407,6 +460,38 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     internal fun assignPointerDerefExpression(target: AsmAssignTarget, value: PtPointerDeref) {
+        val directAddr = directStructInstanceFieldAddress(value)
+        if (directAddr != null) {
+            // optimal: absolute addressing, no zp pointer setup
+            when {
+                value.type.isByteOrBool -> {
+                    asmgen.out("  lda  $directAddr")
+                    asmgen.assignRegister(RegisterOrPair.A, target)
+                }
+                value.type.isWord || value.type.isPointer -> {
+                    if (target.register == RegisterOrPair.AX) {
+                        asmgen.out("  lda  $directAddr |  ldx  $directAddr+1")
+                        asmgen.assignRegister(RegisterOrPair.AX, target)
+                    } else if (target.register == RegisterOrPair.AY) {
+                        asmgen.out("  lda  $directAddr |  ldy  $directAddr+1")
+                        asmgen.assignRegister(RegisterOrPair.AY, target)
+                    } else if (target.register == RegisterOrPair.XY) {
+                        asmgen.out("  ldx  $directAddr |  ldy  $directAddr+1")
+                        asmgen.assignRegister(RegisterOrPair.XY, target)
+                    } else {
+                        asmgen.out("  lda  $directAddr |  ldy  $directAddr+1")
+                        asmgen.assignRegister(RegisterOrPair.AY, target)
+                    }
+                }
+                value.type.isFloat -> {
+                    asmgen.out("  lda  #<$directAddr |  ldy  #>$directAddr |  jsr  floats.MOVFM")
+                    asmgen.assignRegister(RegisterOrPair.FAC1, target)
+                    return
+                }
+                else -> { /* fall through to generic path below */ }
+            }
+            if (value.type.isByteOrBool || value.type.isWord || value.type.isPointer || value.type.isFloat) return
+        }
         val (zpPtrVar, offset) = deref(value)
         if(value.type.isByteOrBool) {
             asmgen.loadIndirectByte(zpPtrVar, offset)
@@ -2139,6 +2224,11 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
 
     private fun inplaceByteInc(target: PtrTarget, amount: Int) {
         require(amount==1 || amount==2)
+        val directAddr = directStructInstanceFieldAddress(target.pointer)
+        if (directAddr != null) {
+            repeat(amount) { asmgen.out("  inc  $directAddr") }
+            return
+        }
         val (zpPtrVar, offset) = deref(target.pointer)
         if(offset==0.toUByte() && asmgen.isTargetCpu(CpuType.CPU65C02)) {
             asmgen.out("  lda  ($zpPtrVar)")
@@ -2159,6 +2249,11 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
 
     private fun inplaceByteDec(target: PtrTarget, amount: Int) {
         require(amount==1 || amount==2)
+        val directAddr = directStructInstanceFieldAddress(target.pointer)
+        if (directAddr != null) {
+            repeat(amount) { asmgen.out("  dec  $directAddr") }
+            return
+        }
         val (zpPtrVar, offset) = deref(target.pointer)
         if(offset==0.toUByte() && asmgen.isTargetCpu(CpuType.CPU65C02)) {
             asmgen.out("  lda  ($zpPtrVar)")

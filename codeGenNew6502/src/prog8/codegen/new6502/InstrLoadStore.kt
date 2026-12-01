@@ -289,7 +289,7 @@ private fun AsmGen.scaleIndexRegIfNeeded(idxReg: Int, scale: Int) {
             // generic scale fallback: use the existing 8-bit multiply helper (A * Y -> A)
             emitLine("lda  ${regAddrLo(idxReg)}")
             emitLine("ldy  #$scale")
-            emitLine("jsr  prog8_lib.multiply_bytes")
+            emitLine("jsr  prog8_math.multiply_bytes")
             emitLine("sta  ${regAddrLo(idxReg)}")
         }
     }
@@ -360,7 +360,7 @@ private fun AsmGen.emitFloatIndexScaled(idxReg: Int, scale: Int, ptr: String) {
         else -> {
             emitLine("lda  ${regAddrLo(idxReg)}")
             emitLine("ldy  #$scale")
-            emitLine("jsr  prog8_lib.multiply_bytes")
+            emitLine("jsr  prog8_math.multiply_bytes")
             emitLine("clc")
             emitLine("adc  $ptr")
             emitLine("sta  $ptr")
@@ -1212,16 +1212,14 @@ internal fun AsmGen.copyRegisterLong(dstReg: Int, srcReg: Int) {
     emitLine("bpl  -")
 }
 
-/** the address of a [base], plus [displacement]. The displacement is only added
- *  for a Symbol base; this matches the previous behavior of ignoring any offset
- *  that came together with a fixed numeric address. */
+/** the address of a [base], plus [displacement] (when non-zero) */
 internal fun AsmGen.resolveAddress(base: AddressBase, displacement: Int = 0): String {
     return when (base) {
         is AddressBase.Symbol -> {
             val resolved = resolveSymbolRef(base.name)
             if (displacement != 0) "$resolved+$displacement" else resolved
         }
-        is AddressBase.Absolute -> base.address.value.toHex()
+        is AddressBase.Absolute -> if (displacement != 0) "${base.address.value.toHex()}+$displacement" else base.address.value.toHex()
         is AddressBase.FrameSlot -> error("stack frame slots are only supported on m68k targets, got $base")
     }
 }

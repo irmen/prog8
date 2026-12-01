@@ -26,26 +26,26 @@ main {
     sub start() {
 
         str @shared imagefile = "?" * 60
-        txt.print("name of izx0 file to load: ")
+        txt.print("name of izx file to load: ")
         void txt.input_chars(imagefile)
 
-        if not izx0.readHeader(imagefile) {
-            txt.print("error: could not read izx0 image header\n")
+        if not izx.readHeader(imagefile) {
+            txt.print("error: could not read izx image header\n")
             return
         }
-        defer izx0.closeFile()
-        if izx0.numPlanes==0 or izx0.numPlanes>8 {
+        defer izx.closeFile()
+        if izx.numPlanes==0 or izx.numPlanes>8 {
             txt.print("error: unsupported plane count (1-8)\n")
             return
         }
-        if izx0.imageWidth==0 or izx0.imageHeight==0 {
+        if izx.imageWidth==0 or izx.imageHeight==0 {
             txt.print("error: image has zero size\n")
             return
         }
 
         ; fixed 320x256 screen; the decoder clips the image to it so
         ; nothing is ever written outside the screen edges.
-        screentags[9] = izx0.numPlanes as long
+        screentags[9] = izx.numPlanes as long
         long[] @shared windowtags = [
             intuition.WA_CustomScreen, 0,       ; set later
             intuition.WA_Left,         0 ,
@@ -63,11 +63,11 @@ main {
         ; open custom screen
         ^^intuition.Screen myScreen = intuition.OpenScreenTagList(0, screentags)
         if myScreen!=0 {
-            izx0.clearPalette()
+            izx.clearPalette()
             ^^graphics.ViewPort vp = intuition.GetScreenViewPort(myScreen)
             ; AGA palettes are stored packed and need LoadRGB32 (via load_palette);
             ; ECS palettes are $0RGB words for LoadRGB4.
-            graphics.LoadRGB4(vp, izx0.palette, 32)
+            graphics.LoadRGB4(vp, izx.palette, 32)
 
             ; now open a window to be able to set mouse cursor, handle mouse clicks, keyboard presses, etc.
             windowtags[1] = myScreen
@@ -76,14 +76,14 @@ main {
             if myWindow!=0 {
 
                 ^^graphics.BitMap bm = intuition.GetScreenBitMap(myScreen)
-                if izx0.readPlanes(&bm.Planes) {
-                    if izx0.isAga != 0
-                        graphics.load_palette(vp, izx0.palette as ^^long, izx0.numColors)
+                if izx.readPlanes(&bm.Planes) {
+                    if izx.isAga != 0
+                        graphics.load_palette(vp, izx.palette as ^^long, izx.numColors)
                     else
-                        graphics.LoadRGB4(vp, izx0.palette, izx0.numColors as word)
+                        graphics.LoadRGB4(vp, izx.palette, izx.numColors as word)
                     sys.wait(200)
                 } else {
-                    txt.print("error: could not load izx0 image\n")
+                    txt.print("error: could not load izx image\n")
                 }
 
                 intuition.CloseWindow(myWindow)
@@ -94,8 +94,9 @@ main {
 }
 
 
-izx0 {
-    ; IZX0 header, palette, then compressed planes.
+izx {
+    ; IZX header, palette, then compressed planes.
+    ; Full format specification: docs/source/fileformats.rst in the Prog8 repo.
     const HEADER_SIZE = 60
     const TOTAL_COMPRESSED_SIZE_OFFSET = 20
     const MAX_PALETTE_SIZE = 256 * 4
@@ -109,8 +110,8 @@ izx0 {
     ubyte hasMask            ; plane_sizes[8] != 0: mask stream follows the color planes
     uword numColors          ; palette entries for the color planes (2^numPlanes, or 0)
 
-    pointer header = memory("izx0_header", HEADER_SIZE, 0)
-    pointer palette = memory("izx0_palette", MAX_PALETTE_SIZE, 0)
+    pointer header = memory("izx_header", HEADER_SIZE, 0)
+    pointer palette = memory("izx_palette", MAX_PALETTE_SIZE, 0)
     pointer izxFile          ; the open input file, held between readHeader() and readPlanes()
 
     sub closeFile() {
@@ -192,29 +193,43 @@ izx0 {
                         if compressedBuffer != 0 and tempPlane != 0 {
                             bytesRead = dos.Read(izxFile, compressedBuffer, compressedSize)
                             if bytesRead == compressedSize {
-                                pointer compressedPlane = compressedBuffer
-                                for plane in 0 to numPlanes - 1 {
-                                    long streamSize = peekl(header + 24 + plane * 4)
-                                    long bitplane = peekp(bitplanepointers)
-                                    ; decode one plane into the temp buffer,
-                                    ; then copy the visible rows clipped to 40 bytes
-                                    if bitplane != 0 {
-                                        compression.unZX0(compressedPlane, tempPlane)
-                                        pointer src = tempPlane
-                                        long dest = bitplane
-                                        for row in 0 to copyRows-1 {
-                                            sys.memcopy(src as long, dest, copyBytes as long)
-                                            src += srcStride
-                                            dest += SCREEN_STRIDE
+                                ; the per-stream sizes in the header must add up to the
+                                ; payload size; refuse to decode when they do not. Note
+                                ; that raw ZX0 streams carry no length field, so unZX0()
+                                ; cannot be bounded: these checks catch structurally
+                                ; broken headers, but genuinely corrupt stream data can
+                                ; still write past the temp buffer. Validate input files
+                                ; with scripts/amiga-export-izx.py --info.
+                                long streamsTotal = 0
+                                for i in 0 to numPlanes - 1
+                                    streamsTotal += peekl(header + 24 + i * 4)
+                                if hasMask != 0
+                                    streamsTotal += peekl(header + 24 + 32)
+                                if streamsTotal == compressedSize {
+                                    pointer compressedPlane = compressedBuffer
+                                    for plane in 0 to numPlanes - 1 {
+                                        long streamSize = peekl(header + 24 + plane * 4)
+                                        long bitplane = peekp(bitplanepointers)
+                                        ; decode one plane into the temp buffer,
+                                        ; then copy the visible rows clipped to 40 bytes
+                                        if bitplane != 0 {
+                                            compression.unZX0(compressedPlane, tempPlane)
+                                            pointer src = tempPlane
+                                            long dest = bitplane
+                                            for row in 0 to copyRows-1 {
+                                                sys.memcopy(src as long, dest, copyBytes as long)
+                                                src += srcStride
+                                                dest += SCREEN_STRIDE
+                                            }
                                         }
+                                        compressedPlane += streamSize
+                                        bitplanepointers++
                                     }
-                                    compressedPlane += streamSize
-                                    bitplanepointers++
+                                    ; a mask stream after the color planes is not
+                                    ; image data: skip it here (use it as the
+                                    ; blitter cookie-cut mask instead).
+                                    success = true
                                 }
-                                ; a mask stream after the color planes is not
-                                ; image data: skip it here (use it as the
-                                ; blitter cookie-cut mask instead).
-                                success = true
                             }
                             exec.FreeVec(compressedBuffer)
                             exec.FreeVec(tempPlane)

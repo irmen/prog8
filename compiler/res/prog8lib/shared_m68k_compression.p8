@@ -1,3 +1,5 @@
+%import shared_prog8_compression
+
 compression {
 
     %option ignore_unused, merge

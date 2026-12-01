@@ -118,7 +118,8 @@ class CallGraph(private val program: Program) : IAstVisitor {
     override fun visit(identifier: IdentifierReference) {
         val target = identifier.targetStatement(program.builtinFunctions)
         val definingSub = identifier.definingSubroutine
-        if(target!=null) {
+        // builtin placeholders are synthetic and have no defining block
+        if(target!=null && target !is BuiltinFunctionPlaceholder) {
             allIdentifiersAndTargets.add(identifier to target)
             if(target is Subroutine && target !== definingSub)
                 notCalledButReferenced += target

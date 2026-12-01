@@ -87,24 +87,14 @@ class SymbolTableMaker(private val program: PtProgram, private val options: Comp
                 StSub(node.name, params, node.signature.returns, node)
             }
             is PtStructDecl -> {
-                val size = if(node.isUnion) {
-                    node.fields.maxOfOrNull { field ->
-                        if(field.isArray) program.memsizer.memorySize(field.type, field.arraySize!!)
-                        else program.memsizer.memorySize(field.type, 1)
-                    } ?: 0
-                } else {
-                    node.fields.sumOf { field ->
-                        if(field.isArray) program.memsizer.memorySize(field.type, field.arraySize!!)
-                        else program.memsizer.memorySize(field.type, 1)
-                    }
-                }
-                StStruct(node.name, node.fields, size.toUInt(), node, node.isUnion)
+                StStruct(node.name, node.fields, structSize(node), node, node.isUnion)
             }
             is PtMemorySlabReservation -> {
                 val slab = StMemorySlab("memory_${node.slabName}", node.size, node.align, node)
                 scope.first().add(slab)
                 null
             }
+            is PtVariable if node.type.isStructInstance -> makeStructInstanceVariable(node, scope)
             is PtVariable -> {
                 val initialNumeric: Double?
                 val initialString: StString?
@@ -175,9 +165,94 @@ class SymbolTableMaker(private val program: PtProgram, private val options: Comp
         }
     }
 
-    private fun handleStructAllocation(node: PtFunctionCall): StStructInstance? {
+    private fun makeStructInstanceVariable(node: PtVariable, scope: ArrayDeque<StNode>): StStructInstance {
+        val struct = node.type.subType as? StStruct ?: resolveStructForVariable(node, scope)
+        val scopedStructName = if(struct.astNode!=null) (struct.astNode as PtNamedNode).scopedName else struct.scopedNameString
+        val values = when(val value = node.value) {
+            null -> emptyList()
+            is PtFunctionCall if value.builtin && value.name=="prog8_lib_structalloc" ->
+                handleStructAllocation(value, struct)?.initialValues ?: emptyList()
+            else -> throw InternalCompilerException("invalid struct instance initializer for '${node.name}'")
+        }
+        return StStructInstance(node.name, scopedStructName, values, struct.size, node)
+    }
+
+    private fun structSize(decl: PtStructDecl): UInt =
+        if(decl.isUnion) {
+            decl.fields.maxOfOrNull { field ->
+                if(field.isArray) program.memsizer.memorySize(field.type, field.arraySize!!)
+                else program.memsizer.memorySize(field.type, 1)
+            } ?: 0
+        } else {
+            decl.fields.sumOf { field ->
+                if(field.isArray) program.memsizer.memorySize(field.type, field.arraySize!!)
+                else program.memsizer.memorySize(field.type, 1)
+            }
+        }.toUInt()
+
+    private fun resolveStructForVariable(node: PtVariable, scope: ArrayDeque<StNode>): StStruct {
+        val wanted = node.type.subType?.scopedNameString ?: node.type.subTypeFromAntlr?.joinToString(".")
+            ?: throw InternalCompilerException("struct type not resolved for '${node.name}' at ${node.position}")
+
+        // matches when the candidate and the wanted name are equal after prefix stripping,
+        // or when one is the trailing part of the other (a bare 'Point' reference matches
+        // a struct registered as 'main.Point', and vice versa)
+        fun matches(candidateName: String): Boolean {
+            val candidate = SymbolNames.stripPrefixes(candidateName)
+            val ref = SymbolNames.stripPrefixes(wanted)
+            return candidate==ref || candidate.endsWith(".$ref") || ref.endsWith(".$candidate")
+        }
+
+        // enclosing scopes first, most specific one wins (shadowing semantics)
+        for(level in scope.reversed()) {
+            (level.children.values.firstOrNull { it is StStruct && matches(it.scopedNameString) })?.let { return it as StStruct }
+        }
+
+        // fall back to the rest of the program: structs that are already in the symbol table
+        // elsewhere are preferred (reuse keeps struct identity stable), AST declarations that
+        // have not been turned into symbol table nodes yet come last
+        val stCandidates = collectStStructs(scope.first()).filter { matches(it.scopedNameString) }
+        if(stCandidates.size==1)
+            return stCandidates.single()
+
+        val declsInSymbolTable = stCandidates.mapNotNull { it.astNode }.toSet()
+        val astCandidates = collectStructDecls(program).filter { it !in declsInSymbolTable && matches(it.scopedName) }.toList()
+
+        val foundNames = (stCandidates.map { SymbolNames.stripPrefixes(it.scopedNameString) } +
+                astCandidates.map { SymbolNames.stripPrefixes(it.scopedName) }).distinct()
+        when {
+            stCandidates.isEmpty() && astCandidates.size==1 -> {
+                val decl = astCandidates.single()
+                return StStruct(decl.name, decl.fields, structSize(decl), decl, decl.isUnion)
+            }
+            foundNames.isEmpty() ->
+                throw InternalCompilerException("struct type '$wanted' not found for '${node.name}' at ${node.position}")
+            else ->
+                throw InternalCompilerException(
+                    "ambiguous struct type '$wanted' for '${node.name}' at ${node.position}, matching: ${foundNames.joinToString()}")
+        }
+    }
+
+    private fun collectStStructs(root: StNode): List<StStruct> {
+        val result = mutableListOf<StStruct>()
+        fun walk(node: StNode) {
+            node.children.values.forEach {
+                if(it is StStruct) result.add(it)
+                walk(it)
+            }
+        }
+        walk(root)
+        return result
+    }
+
+    private fun collectStructDecls(node: PtNode): Sequence<PtStructDecl> = sequence {
+        if (node is PtStructDecl) yield(node)
+        node.children.forEach { yieldAll(collectStructDecls(it)) }
+    }
+
+    private fun handleStructAllocation(node: PtFunctionCall, structOverride: StStruct? = null): StStructInstance? {
         require(node.builtin)
-        val struct = node.type.subType as? StStruct ?: return null
+        val struct = structOverride ?: (node.type.subType as? StStruct ?: return null)
         val initialValues = node.args.map {
             when(it) {
                 is PtAddressOf -> StArrayElement.AddressOf(it.identifier!!.name)
