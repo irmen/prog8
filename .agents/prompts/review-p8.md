@@ -103,20 +103,49 @@ syntax feature that you could not verify against one of these sources.
      `x = if cond then a else b`. It also exists for `if_cs`, `if_cc`, `if_z`,
      `if_nz`, and compiles to very efficient code. Suggest `then` where it helps
      readability.
-   - A `for` loop whose loop variable is not used in the body should be a plain
-     `repeat` loop (it generates the most efficient code). Keep `for` when the
-     index is used; when only the element is needed, use element iteration (see
-     below).
-   - A `repeat` loop with a constant count and a small, cheap body should often
-     be `unroll` (see category 5 for the speed/size tradeoff).
+   - Loop form: pick the one that says what the loop means, cheapest first.
+     `repeat <count>` generates the most efficient code, so check every loop for
+     these rewrites: a `for` loop whose loop variable is unused in the body
+     should be `repeat` (keep `for` when the index is used);
+     `for i in 0 to len(a)-1` with `a[i]` in the body, where the index is not
+     needed for anything else, should be element iteration (`for x in a`), and
+     likewise `for c in s` for a string's characters, which also works directly
+     on a `str` parameter where `len()` is rejected; a `repeat` loop with a
+     constant count and a small, cheap body should often be `unroll` (see
+     category 5 for the speed/size tradeoff).
+   - A hand-counted loop - a `while` or `do..until` that maintains its own
+     counter, compares it against a bound and stops there - should be `for` when
+     the bound is used as a value, or `repeat` when only the count matters
+     (`repeat` takes a runtime count expression, so a variable count is fine).
+   - Range steps and directions: `for i in 155 downto 20` and
+     `for i in 155 to 20 step -1` are the same loop, so prefer `downto`, which
+     states the direction instead of hiding it in the sign of a step; flag a
+     negative `step` combined with `to` where `downto` says the same thing. A
+     step of 2 or more is a real stride with no `downto` form, and `downto`
+     accepts only a negative step, so leave both alone. A step may be a runtime
+     expression (evaluated once; a signed step takes its direction from its
+     runtime sign), so do not flag a variable step as illegal. Descending loops
+     usually generate smaller and faster assembly, so where the visit order
+     genuinely does not matter, flag an ascending loop as a candidate for
+     `downto 0` / `downto 1`.
+   - Loop termination inside the body: a loop that always runs once and exits
+     from its bottom is clearer as `do { ... } until <cond>` than as
+     `repeat { ... if <cond> break }` or `while true { ... break }`, and a
+     `do..until` whose first iteration is skipped by a leading `if` is a
+     `while`. The duplicate-test pattern - the same update and condition written
+     once before the loop and once at its end - is a `do..until` with a single
+     copy of each. `while true` is worth flagging on its own as well: the
+     compiler warns "condition is always true", and `repeat` without a count is
+     the intended endless-loop form. Use `while` or `do..until` for loops that
+     are not a counter or a sequence walk, since they cost more code than `for`
+     and `repeat`, and prefer them where the body must modify the loop variable,
+     which a `for` loop forbids.
    - If/else chains over fixed constant choices should be `when`; long lists of
      `x==1 or x==5 or x==9` should be `when` or an `in` containment check; a
      sequential index dispatch should be `on goto` / `on call` (O(1)) instead of
      a `when` with many cases or long number lists (O(n)).
    - `goto` used where a structured loop, `break`, or `continue` is clearer;
      `goto` is for deliberate jumps, not for ordinary control flow.
-   - `for i in 0 to len(a)-1` with `a[i]` in the body where `for x in a` (element
-     iteration) would say the same thing, if the index is not otherwise needed.
    - Flag tests that should use `if_cs` / `if_cc` / `if_z` / `if_nz`; `and`/`or`
      used where bitwise `&`/`|` was meant (or the reverse); casts written with
      intermediate variables instead of `as`; manual temp-variable swaps instead
@@ -173,7 +202,7 @@ syntax feature that you could not verify against one of these sources.
      `strings.length`, `copy` / `ncopy`, `append` / `nappend`, `compare` /
      `compare_nocase` / `compare_nocase_iso`, `contains`, `find` / `rfind` /
      `findstr`, `startswith` / `endswith`, `left` / `right` / `slice`, `trim` /
-     `strip` / `ltrim` / `rtrim` (plus the `lstrip`/`ltrim` family and the
+     `strip` / `ltrim` / `rtrim` (plus the `lstrip`/`rstrip` family and the
      `*ed` variants that return a new string), `upper` / `lower` and their
      `_iso` and `upperchar` / `lowerchar` forms, `pattern_match`, `split`,
      `next_token`, `hash`, and the character class tests `isdigit`, `isxdigit`,
@@ -202,9 +231,13 @@ syntax feature that you could not verify against one of these sources.
    source-level shape matters. Look for:
    - the same non-trivial subexpression evaluated repeatedly in a condition or
      loop body instead of stored once in a variable
-   - signed integer math where unsigned would do (larger and slower code; this
-     applies to byte and word values, there is no unsigned long type), and
-     `long` or `float` math in code that does not need the range or precision
+   - signed integer math where unsigned would do (larger and slower code on
+     6502 targets; this applies to byte and word values, and there is no
+     unsigned long type), and `long` or `float` math in code that does not need
+     the range or precision. Both points are 6502-specific: on M68K signed and
+     unsigned byte/word math cost the same, and `long` is the native 32-bit
+     width there (as on the virtual target), so only the unused range argues
+     against it.
    - generic pointer or struct field access where a typed pointer or a plain
      array would generate less code; `structs`/pointers are not free on 6502
    - copying or assigning a struct instance variable by value (``a = b`` where
@@ -256,8 +289,10 @@ syntax feature that you could not verify against one of these sources.
      a word array through a pointer, `peekw`, or a library routine expecting
      sequential words needs `@nosplit`; an array literal passed directly as an
      argument is sequential even if the parameter expects a split array, so
-     suggest creating a real array variable first. Skip all of this on M68K
-     targets, which never split arrays.
+     suggest creating a real array variable first. Skip all of this on M68K and
+     virtual targets, which never split arrays: a word array there is already
+     sequential, so pointer and `peekw` access needs no annotation and a
+     `@nosplit` is redundant (the compiler reports it as such).
    - A loop that performs one cheap operation many times, such as
      `repeat 1000 { cx16.VERA_DATA0 = 0 }`, can often be accelerated. On `cx16`,
      first check whether the `graphics` library or the `verafx` extension
@@ -340,7 +375,9 @@ syntax feature that you could not verify against one of these sources.
    static and zeroed once at startup); pointer vs address confusion (`&` vs
    `&&`); `@zp`/`@requirezp` overuse, but judge zero-page placement only on
    6502-family targets that actually have a zero page (`virtual` and the M68K
-   targets do not); zero-page or scratch names hardcoded instead of symbolic
+   targets do not, and on M68K `%zeropage` is ignored with an info message while
+   `@zp`/`@requirezp` is a compile error, so report the annotation itself as
+   dead there); zero-page or scratch names hardcoded instead of symbolic
    names; hardware addresses hardcoded instead of library constants; side
    effects in the right operand of `and`/`or`, which short-circuits and may
    never evaluate it; unused, contradictory, or risky `%option` directives (for
@@ -380,7 +417,8 @@ syntax feature that you could not verify against one of these sources.
      `long` is larger and much slower than two-word arithmetic, so suggest this
      only when the pair is treated as one opaque value and the rewrite
      simplifies the code, not in a hot loop that deliberately works on 16-bit
-     halves.
+     halves. On M68K the `long` is the machine's own width (a register and an
+     ALU operand away), so it is the natural type for 32-bit data there.
    - the same for a 16-bit quantity split into two `ubyte` variables, or into
      parallel high/low `ubyte` arrays used as one word table. Prefer a single
      `uword` (or `word` when signed), or `pointer` when it is an address; a
@@ -424,6 +462,24 @@ syntax feature that you could not verify against one of these sources.
      (`ubyte[rows][cols]`, initialized with a flat list)
    - hand-computed struct field offsets or sizes that should be `offsetof` or
      `sizeof`
+   - a `const` whose explicit type only repeats what the initializer already
+     implies can drop it: `const MAX = 200` infers `long` for an integer
+     literal, `float` for a float literal, `bool` for a boolean, and `uword`
+     (or `long` on 32-bit targets) for `memory()`. Keep the explicit type where
+     a specific width is intended. The inferred `long` does not by itself turn
+     an expression into a wide operation: an untyped `const X = 240` used in
+     `ubyte` arithmetic or comparison still compiles to byte-sized code, so
+     never claim a 32-bit cost from the inferred constant type alone. What the
+     inferred type does decide is type-sensitive contexts: it takes part in
+     overload selection and compatibility checks, so `result = max(cx, X)`
+     fails when `result` is `ubyte` and `X` is an untyped const, but passes
+     with `const ubyte X = 240`; and an explicitly widened context (such as
+     `(cx as long) + X`) does produce wide code. So before proposing to drop
+     an explicit type, check every use of the const for such type-sensitive
+     calls and contexts, and where width matters, check the generated code. A
+     `const` follows the same scoping as any variable declaration (block,
+     subroutine, nested sub, inner block), so do not propose hoisting a
+     subroutine-local constant unless several places genuinely need it.
    Do not repeat a finding here that categories 2, 7, 8, or 9 already cover.
 
 ## Lower focus: what to look for besides the categories
@@ -485,6 +541,36 @@ above:
 - Redundant work and measurable lost cycles are legitimate concerns
   regardless of style taste.
 
+## Target differences
+
+A suggestion that is right for one machine model can be pointless or wrong for
+another, so establish the target before flagging anything that depends on the
+machine, and name the target in the finding when it matters.
+
+- 6502 family (c64, c128, cx16, pet32): 8-bit, zero page, little-endian, split
+  word/pointer/`str` arrays, signed arithmetic costs extra instructions, and
+  `long` is a slow multi-byte type.
+- M68K family (amiga500, amiga1200, qemu68k): 32-bit, big-endian, no zero page,
+  arrays are never split, signed and unsigned byte/word math cost the same, and
+  `long` is the native width.
+- virtual: 32-bit, little-endian, no zero page, arrays are never split.
+
+The categories below carry the concrete rules. Three M68K points are easy to get
+wrong: `%zeropage` is ignored there (an info message says so) and
+`@zp`/`@requirezp` is a compile error, so report the annotation rather than
+proposing a zero-page placement; a `@nosplit` is redundant because word arrays
+are sequential already; and structs are packed without alignment padding, so a
+byte field between word fields, or an odd struct size in an array of structs,
+leaves word and long fields unaligned (the assembler runs with `-warnunaligned`
+and reports those accesses).
+
+The packing has a low-priority flip side: on M68K a `word` is sometimes the
+better choice than a `byte`, because byte arithmetic often needs an extra
+extension or masking step, while word-sized fields keep the following fields
+aligned. Raise this only when the code makes it visible (field order in a
+struct, arrays of odd-sized structs, a byte variable that needs masking in a hot
+loop); do not spend effort hunting for it.
+
 ## Deliberately not in scope
 
 - Formatting, indentation, line endings, comment wording, naming taste.
@@ -509,14 +595,16 @@ above:
   skeleton file for the full symbol list.
 - Consult `docs/source/programming.rst` (if-expression, loops, `unroll`, `when`,
   `on goto/call`, `asmsub`, `extsub`, `private`), `variables.rst` (signed/long
-  cost, array splitting, `@dirty`, `str` semantics), `structpointers.rst`
+  cost, array splitting, `@dirty`, `str` semantics, `const` and `enum`),
+  `structpointers.rst`
   (pointers, `str` parameters), `technical.rst` (calling conventions,
   endianness), `libraries.rst`, `comparing.rst`, `profiling.rst`, and
   `portingguide.rst` when in doubt. Local reference material also lives in
   `~/Documents/prog8-dev-resources`.
 - Infer the target from imports and options (`vera`, `cbm`, `%option`,
-  `%encoding`). If it stays unclear, prefer suggestions valid on all targets and
-  say which target you assumed.
+  `%encoding`, `sys.qemu`, an Amiga library module, `no_sysinit` on an Amiga
+  target). If it stays unclear, prefer suggestions valid on all targets and say
+  which target you assumed.
 - Array size limits vary by target and element type, so check them before
   suggesting a larger table or a different array type. On 6502 targets: 256
   elements for byte/bool/string arrays (255 characters for a string), 256 for
