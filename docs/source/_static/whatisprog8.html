@@ -46,9 +46,10 @@
                     <h1 id="hero-title">A modern language<br><span>for retro machines.</span></h1>
                     <p class="hero-promise">Fast programs with minimal effort.</p>
                     <p class="hero-copy">
-                        <strong>Prog8</strong> is a cross-compiler for 6502-family and M68000-family computers.
-                        Its richest built-in support is for Commodore 8-bit systems and the Amiga, while custom
-                        target files extend it to other 6502 hardware. Develop on Linux, macOS, Windows or another
+                        <strong>Prog8</strong> is a modern programming language with an optimizing cross-compiler for 6502-family and M68000-family computers.
+                        You write readable, structured, type-checked code, and the compiler turns it into compact native programs.
+                        Its richest built-in support is for Commodore 8-bit systems and the Amiga.
+                        Develop on Linux, macOS, Windows or another
                         modern desktop OS and produce a native program for the machine you choose.
                     </p>
                     <div class="hero-cta">
@@ -69,10 +70,18 @@
                             <span>cross-compile / target selection</span>
                         </div>
                         <div class="terminal-body">
+                            <p class="comment"># a complete Prog8 program</p>
+                            <p><span class="prompt">$</span> <span class="command">cat hello.p8</span></p>
+                            <p class="fileline">%import textio</p>
+                            <p class="fileline">main {</p>
+                            <p class="fileline">    sub start() {</p>
+                            <p class="fileline">        txt.print("hello world!\n")</p>
+                            <p class="fileline">    }</p>
+                            <p class="fileline">}</p>
                             <p class="comment"># Commodore 64 - 6502 family</p>
-                            <p><span class="prompt">$</span> <span class="command">prog8c -target c64 game.p8</span></p>
+                            <p><span class="prompt">$</span> <span class="command">prog8c -target c64 hello.p8</span></p>
                             <p class="comment"># Amiga 500 - Motorola 68000</p>
-                            <p><span class="prompt">$</span> <span class="command">prog8c -target amiga500 game.p8</span></p>
+                            <p><span class="prompt">$</span> <span class="command">prog8c -target amiga500 hello.p8</span></p>
                             <p class="prompt-line"><span class="prompt">$</span><span class="terminal-cursor" aria-hidden="true">█</span></p>
                         </div>
                     </div>
