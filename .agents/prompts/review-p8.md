@@ -319,6 +319,15 @@ syntax feature that you could not verify against one of these sources.
    overhead in an inner loop. Never clobber A5 (M68K frame pointer) or A6 (Amiga
    library base), and use 64tass syntax for 6502 targets, vasm mot syntax for
    M68K.
+   - Treat existing `%asm`/`asmsub` bodies as intentional until you have evidence
+     otherwise. Never propose replacing them with plain Prog8 for clarity alone.
+     The only safe replacements are thin wrappers around external routines
+     (`extsub`, see category 2) or cases where you have compared the generated
+     `.asm` and can show equivalent or better code. Do not propose replacing asm
+     in hot loops, IRQ handlers, code using zero-page indexed addressing or
+     explicit register clobbers, bank switching, or binary interfaces with
+     external dependencies. Static review cannot measure cycles: any performance
+     claim about removing asm must be marked "needs confirmation".
 7. Code structure improvements: duplicated sequences that want a new subroutine;
    one oversized sub or block mixing unrelated concerns that wants extraction
    into subs, a second block, or a separate module file; magic numbers that want
