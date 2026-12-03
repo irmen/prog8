@@ -2711,7 +2711,7 @@ $repeatLabel""")
                 if(preferZeropage) {
                     val result = zeropage.allocate(counterVar, DataType.forDt(dt), null, stmt.position, errors)
                     val address = result.fold(
-                        success = { (addr, _, _) -> addr },
+                        success = { (val addr = address) -> addr },
                         failure = { null }
                     )
                     asmInfo.extraVars.add(Triple(dt, counterVar, address))  // null: allocate normally
@@ -3496,7 +3496,9 @@ internal class SubroutineExtraAsmInfo {
     var usedFloatEvalResultVar1 = false
     var usedFloatEvalResultVar2 = false
 
-    val extraVars = mutableListOf<Triple<BaseDataType, String, UInt?>>()
+    typealias ExtraVar = Triple<BaseDataType, String, UInt?>
+
+    val extraVars = mutableListOf<ExtraVar>()
 }
 
 

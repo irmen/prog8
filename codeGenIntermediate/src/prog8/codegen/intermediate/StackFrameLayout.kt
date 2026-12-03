@@ -285,7 +285,7 @@ class StackFrameLayout(
         for (sub in program.allSubs())
             if (sub.label !in edges)
                 edges[sub.label] = mutableSetOf()
-        for ((callee, refs) in callSites) {
+        for ((val callee = key, val refs = value) in callSites) {
             for (ref in refs) {
                 val outs = edges.getOrPut(ref.caller) { mutableSetOf() }
                 if (outs.add(callee) && callee !in edges)
@@ -843,7 +843,7 @@ class StackFrameLayout(
             // a loop chunk aggregates its own body, which forEachChunk visits separately anyway
             if (chunk is IRLoopChunk) return@forEachChunk
             val used = chunk.usedRegisters()
-            for ((reg, type) in used.regsTypes)
+            for ((val reg = key, val type = value) in used.regsTypes)
                 result[reg.num] = type
             // float registers are not typed in regsTypes; all of them are floats
             for (reg in used.readRegs.keys + used.writeRegs.keys)
