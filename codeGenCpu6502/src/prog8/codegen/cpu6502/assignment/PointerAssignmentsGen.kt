@@ -391,7 +391,6 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
         if (pointer.derefLast) return null
         val startpointer = pointer.startpointer
         if (!startpointer.type.isStructInstance) return null
-        if (startpointer !is PtIdentifier) return null
         if (pointer.chain.size > 1) return null
         val label = asmgen.structInstanceLabelForIdentifier(startpointer)
         val fieldOffset = if (pointer.chain.isEmpty()) 0 else {

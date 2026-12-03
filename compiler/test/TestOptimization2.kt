@@ -486,9 +486,9 @@ main {
         val startSub = result.compilerAst.entrypoint
         val derefs = mutableListOf<PtrDereference>()
         object : IAstVisitor {
-            override fun visit(ptrDereference: PtrDereference) {
-                derefs.add(ptrDereference)
-                super.visit(ptrDereference)
+            override fun visit(deref: PtrDereference) {
+                derefs.add(deref)
+                super.visit(deref)
             }
         }.let { visitor -> startSub.accept(visitor) }
         derefs.size shouldBe 2

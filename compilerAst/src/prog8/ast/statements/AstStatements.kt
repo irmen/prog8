@@ -598,11 +598,12 @@ class StructDecl(override val name: String, val fields: Array<StructField>, val 
         if(isUnion) {
             return if(fields.any { it.name == fieldname }) 0 else null
         }
-        fields.fold(0) { offset, field ->
+        var offset = 0
+        for (field in fields) {
             if (field.name == fieldname)
                 return offset
             val numElements = if(field.isArray) field.constSize() ?: 1 else 1
-            offset + sizer.memorySize(field.type, numElements)
+            offset += sizer.memorySize(field.type, numElements)
         }
         return null
     }

@@ -2710,10 +2710,11 @@ $repeatLabel""")
             dt.isIntegerOrBool -> {
                 if(preferZeropage) {
                     val result = zeropage.allocate(counterVar, DataType.forDt(dt), null, stmt.position, errors)
-                    result.fold(
-                        success = { (address, _, _) -> asmInfo.extraVars.add(Triple(dt, counterVar, address)) },
-                        failure = { asmInfo.extraVars.add(Triple(dt, counterVar, null)) }  // allocate normally
+                    val address = result.fold(
+                        success = { (addr, _, _) -> addr },
+                        failure = { null }
                     )
+                    asmInfo.extraVars.add(Triple(dt, counterVar, address))  // null: allocate normally
                 } else {
                     asmInfo.extraVars.add(Triple(dt, counterVar, null))  // allocate normally
                 }
