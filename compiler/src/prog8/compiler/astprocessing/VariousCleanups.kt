@@ -158,12 +158,10 @@ internal class VariousCleanups(val program: Program, val errors: IErrorReporter,
     override fun after(scope: AnonymousScope, parent: Node): Iterable<AstModification> {
         return if(parent is IStatementContainer)
             listOf(AstScopeFlatten(scope, parent as IStatementContainer))
-        else {
-            if(scope.statements.any {it is VarDecl}) {
-                throw FatalAstException("there are leftover vardecls in the nested scope at ${scope.position}, they should have been moved/placed in the declaration scope (subroutine) by now")
-            }
-            noModifications
-        }
+        else
+            // the scope is attached to a non-container statement (loop, if, ...); vardecls that
+            // the desugarer introduced into it must still go to the subroutine declaration scope
+            NestedVarDeclHoisting.modifications(scope, parent, program)
     }
 
     override fun after(typecast: TypecastExpression, parent: Node): Iterable<AstModification> {
