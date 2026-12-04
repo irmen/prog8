@@ -1732,6 +1732,7 @@ Multiple return values
 Subroutines can return more than one value.
 ``asmsub`` and ``extsub`` routines return their multiple values spread across different registers,
 and can also efficiently use the CPU's status register flags for boolean returnvalues.
+This means the language doesn't need 'out' parameters, or pointers to variables, to make a routine return more than one value.
 You have to "multi assign" all return values of the subroutine call to something:
 write the assignment targets as a comma separated list, where the element's order corresponds
 to the order of the return values declared in the subroutine's signature.

@@ -324,6 +324,37 @@ The IR-level fix is preferred because it benefits every backend and removes the 
 - Benefit: one fewer instruction and register per such argument.
 - Effort: medium.
 
+### A.11 Target-gate the D6/A6 AmigaOS handling
+- Problem: two pieces of AmigaOS-specific D6 handling apply to all m68k
+  targets, including `qemu68k`, where no AmigaOS exists:
+  - `M68kSaveRules.unsavedWrites` (compilerAst,
+    `M68kSaveRules.kt`) counts *any* hand-written `jsr`/`jmp` with an `(a6)`
+    operand as an AmigaOS library call and records it as a D6 write. The rule
+    runs on every m68k target (`AstChecker.kt` gates only on `cpu.is68k`), so
+    on `qemu68k` an ordinary indirect call through A6 produces a spurious
+    "changes D6 without saving it" warning and pushes the user towards
+    pointless D6 push/pop workarounds.
+  - The allocator destroy set (`RegisterAllocator.kt`, `fixedBoundaryEffects`)
+    adds `a6`/`d6` only for `CallTarget.AmigaLibrary` call sites, which cannot
+    occur on `qemu68k` (amiga library bindings only exist on the amiga
+    targets; `CALLFAR` errors at emission, `InstrControl.kt`). That part is
+    vacuous there and needs no change.
+- Fix: pass the target (or an `amiga` flag) into `unsavedWrites` from
+  `AsmSubRegisterChecker` and skip the `(a6)` branch when the target is not
+  an amiga one. `TestM68kSaveRules` keeps its default (amiga) behavior and
+  gains non-amiga cases; the library-routine check iterates amiga and qemu68k
+  lib files, so qemu68k cases should be checked with the flag off.
+- Optional related win: make `M68kRegisterConvention.RESERVED` target-dependent
+  so `a6` joins the allocatable address pool on `qemu68k` (no OS calls exist
+  there, so nothing reloads it). On the amiga targets un-reserving `a6` is
+  also mechanically possible (d6 already lives the "allocatable but killed at
+  every OS call site" life), but hand-written asm in `asmsub` bodies may use
+  a6 for OS calls without the compiler knowing, so it would need an
+  inline-asm a6 guard like the existing A5 frame-pointer check; benefit on
+  amiga is modest because the library-base reload kills a6 at every OS call
+  anyway.
+- Effort: small for the heuristic gate; small-medium for the a6 un-reserving.
+
 ## Decisions (won't do)
 
 - 4.7 Avoid fixed A5 frame slots for simple locals - rejected. The peephole

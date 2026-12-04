@@ -395,6 +395,26 @@ requires gaps.
     is at offset 0 so no additional addition has to be computed on a pointer to reach the first field.
     Try to put the most often accessed field as the first field to potentially gain a rather substantial boost in code efficiency.
 
+.. index:: pair: Parser; Known limitations
+
+Known parser limitations
+^^^^^^^^^^^^^^^^^^^^^^^^
+Taking the address of a struct field through an indexed struct-array element, such as
+``&commands[1].name``, is not supported. This is a fundamental limitation of prog8's grammar
+and parser rather than an omission: ``&`` only accepts a variable or an array element, so a
+trailing field access cannot be expressed there. Several other, smaller parsing limitations
+of the same kind exist.
+
+A workaround that works on every target is to copy the element into a single struct instance
+variable first, and then take the address of the field on that instance::
+
+    command cmd
+    cmd = commands[1]
+    pointer p = &cmd.name
+
+The instance is a copy of the element, so write it back (``commands[1] = cmd``) if the change
+has to reach the array.
+
 
 .. _unions:
 

@@ -289,7 +289,7 @@ repeat {
                         </details>
                         <details class="syntax-detail">
                             <summary>Cleanup and multiple return values</summary>
-                            <p><code>defer</code> runs cleanup on every normal exit from a subroutine. A routine can also return several values for parallel assignment.</p>
+                            <p><code>defer</code> runs cleanup on every normal exit from a subroutine. A routine can also return several values for parallel assignment, so the language needs no 'out' parameters or pointers to return more than one value.</p>
                             <pre><code>sub read_frame() -> bool, uword {
     ubyte file = open_file()
     defer close_file(file)
