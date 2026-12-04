@@ -40,6 +40,49 @@ main {
         errors.errors[0] shouldContain "recursive"
     }
 
+    test("recursive subroutine with defer writing through a subroutine-local struct pointer field is rejected on qemu68k") {
+        val src = """
+main {
+    struct S { ^^ubyte pu }
+    sub counter(ubyte n) {
+        S s
+        defer s.pu^^ = 99
+        if n < 10 {
+            counter(n + 1)
+        }
+    }
+    sub start() {
+        counter(0)
+    }
+}
+"""
+        val errors = ErrorReporterForTests(keepMessagesAfterReporting = true)
+        compileText(Qemu68kTarget(), optimize = false, src, outputDir, writeAssembly = false, errors = errors) shouldBe null
+        errors.errors.size shouldBe 1
+        errors.errors[0] shouldContain "defer"
+        errors.errors[0] shouldContain "recursive"
+    }
+
+    test("recursive subroutine with defer writing through a block-level struct pointer field is accepted on qemu68k") {
+        val src = """
+main {
+    struct S { ^^ubyte pu }
+    S s
+    sub counter(ubyte n) {
+        defer s.pu^^ = 99
+        if n < 10 {
+            counter(n + 1)
+        }
+    }
+    sub start() {
+        counter(0)
+    }
+}
+"""
+        val errors = ErrorReporterForTests(keepMessagesAfterReporting = true)
+        compileText(Qemu68kTarget(), optimize = false, src, outputDir, writeAssembly = false, errors = errors) shouldNotBe null
+    }
+
     test("same recursive program is unaffected on a 6502 target") {
         val src = """
 main {

@@ -262,7 +262,7 @@ interface INameScope: IStatementContainer, INamedStatement {
                         return null
                     if (idx == scopedName.size - 1) {
                         // was last path element
-                        val pointer = IdentifierReference(scopedName, localSymbol.position)
+                        val pointer = IdentifierReference(localSymbol.scopedName + scopedName, localSymbol.position)
                         val ref = StructFieldRef(pointer, struct, fieldDef, localSymbol.position)
                         ref.linkParents(this as Node)
                         return ref

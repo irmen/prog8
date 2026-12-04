@@ -385,8 +385,10 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     // Returns the absolute address (label or hex) of a direct single struct instance field access,
-    // or null if the pointer is not a direct struct instance field (or has an array index / chain).
+    // or null if the pointer is not a direct struct instance field (or is a dereference, or has an
+    // array index / chain); derefLast means the field content is a pointer that must be followed.
     internal fun directStructInstanceFieldAddress(pointer: PtPointerDeref): String? {
+        if (pointer.derefLast) return null
         val startpointer = pointer.startpointer
         if (!startpointer.type.isStructInstance) return null
         if (startpointer !is PtIdentifier) return null

@@ -182,7 +182,7 @@ internal class ExpressionGen(private val codeGen: IRCodeGen) {
         // Only for scalar and pointer fields: for array (and nested struct) fields the
         // expression value is the field's address, which the generic path below handles.
         val startpointer = deref.startpointer
-        if (startpointer.type.isStructInstance && deref.chain.size == 1 && startpointer is PtIdentifier) {
+        if (startpointer.type.isStructInstance && !deref.derefLast && deref.chain.size == 1 && startpointer is PtIdentifier) {
             val struct = startpointer.type.subType as? StStruct
             if (struct != null) {
                 val field = struct.getField(deref.chain[0], codeGen.program.memsizer)

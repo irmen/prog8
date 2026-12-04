@@ -111,7 +111,7 @@ internal class AstChecker(private val program: Program,
 
         if(identifier.nameInSource.size>1) {
             val lookupModule = identifier.definingScope.lookup(identifier.nameInSource[0])
-            if(lookupModule is VarDecl && !lookupModule.datatype.isPointer) {
+            if(lookupModule is VarDecl && !lookupModule.datatype.isPointer && !lookupModule.datatype.isStructInstance) {
                 errors.err("ambiguous symbol name, block name expected but found variable", identifier.position)
             }
         }

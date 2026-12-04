@@ -263,7 +263,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
 
         if(pointerDeref!=null) {
             val startpointer = pointerDeref.startpointer
-            if (startpointer.type.isStructInstance && pointerDeref.chain.size == 1 && startpointer is PtIdentifier) {
+            if (startpointer.type.isStructInstance && !pointerDeref.derefLast && pointerDeref.chain.size == 1 && startpointer is PtIdentifier) {
                 val struct = startpointer.type.subType as? StStruct
                 if (struct != null) {
                     val field = struct.getField(pointerDeref.chain[0], codeGen.program.memsizer)
@@ -844,7 +844,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
                 }
                 pointerDeref != null -> {
                     val startpointer = pointerDeref!!.startpointer
-                    if (startpointer.type.isStructInstance && pointerDeref!!.chain.size == 1 && startpointer is PtIdentifier) {
+                    if (startpointer.type.isStructInstance && !pointerDeref!!.derefLast && pointerDeref!!.chain.size == 1 && startpointer is PtIdentifier) {
                         val struct = startpointer.type.subType as? StStruct
                         if (struct != null) {
                             val field = struct.getField(pointerDeref!!.chain[0], codeGen.program.memsizer)

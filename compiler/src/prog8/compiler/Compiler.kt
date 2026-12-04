@@ -862,10 +862,15 @@ private class DeferLocalStateChecker(
     private fun referencesSubroutineLocalState(identifier: IdentifierReference): Boolean {
         val target = identifier.targetStatement(program.builtinFunctions) ?: return false
         if(target is StructFieldRef) {
-            // struct field access through a variable; the base variable decides whether it is subroutine-local
-            val baseName = target.pointer.nameInSource.first()
-            val base = target.pointer.definingScope.lookup(listOf(baseName))
-            return isSubroutineLocalVar(resolveToVarDecl(base))
+            // struct field access through a variable; the fully qualified path prefixes down to the
+            // base variable, so try each prefix like for a deref chain
+            val chain = target.pointer.nameInSource.toMutableList()
+            while(chain.isNotEmpty()) {
+                if(isSubroutineLocalVar(resolveToVarDecl(target.pointer.definingScope.lookup(chain))))
+                    return true
+                chain.removeLastOrNull()
+            }
+            return false
         }
         return isSubroutineLocalVar(resolveToVarDecl(target))
     }

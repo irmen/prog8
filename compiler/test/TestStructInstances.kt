@@ -30,8 +30,11 @@ class TestStructInstances : FunSpec({
     val outputDir = tempdir().toPath()
 
     fun runVm(src: String, optimize: Boolean = false, sourceDir: java.nio.file.Path = outputDir, check: (VirtualMachine, Map<String, UInt>) -> Unit) {
-        val result = compileText(VMTarget(), optimize, src, sourceDir, writeAssembly = true)!!
-        val irContent = result.compilationOptions.outputDir.resolve(result.compilerAst.name + ".p8ir").readText()
+        val errors = ErrorReporterForTests()
+        val result = compileText(VMTarget(), optimize, src, sourceDir, errors = errors, writeAssembly = true)
+        withClue("compilation failed: ${errors.errors}") { result shouldNotBe null }
+        val resultNonNull = result!!
+        val irContent = resultNonNull.compilationOptions.outputDir.resolve(resultNonNull.compilerAst.name + ".p8ir").readText()
         val irProgram = IRFileReader().read(irContent)
         irProgram.st.stripAllPrefixes()
         val allocations = VmVariableAllocator(irProgram.st, irProgram.encoding, irProgram.options.compTarget).allocations
@@ -762,5 +765,163 @@ main {
         val instance = st.lookup("main.p") as? StStructInstance
         instance shouldNotBe null
         instance!!.structName shouldContain "Point"
+    }
+
+    // Regression tests for dereferencing pointer fields of direct struct instances,
+    // and for aliases to such fields.
+    test("direct struct instance: writing through a pointer field with ^^ updates the pointee") {
+        val src = """
+%option no_sysinit
+main {
+    struct S { ^^bool pb }
+    S s
+    bool @shared b
+    sub start() {
+        b = false
+        s.pb = &b
+        s.pb^^ = true
+    }
+}
+"""
+        runVm(src) { vm, allocations ->
+            vm.memory.getUB(allocations.getValue("main.b")) shouldBe 1u
+        }
+    }
+
+    test("direct struct instance: reading through a pointer field with ^^") {
+        val src = """
+%option no_sysinit
+main {
+    struct S { ^^bool pb }
+    S s
+    bool @shared b
+    bool @shared r
+    sub start() {
+        b = true
+        s.pb = &b
+        r = s.pb^^
+    }
+}
+"""
+        runVm(src) { vm, allocations ->
+            vm.memory.getUB(allocations.getValue("main.r")) shouldBe 1u
+        }
+    }
+
+    test("alias to a struct pointer field: dereferencing the alias with ^^ updates the pointee") {
+        val src = """
+%option no_sysinit
+main {
+    struct S { ^^bool pb }
+    S s
+    bool @shared b
+    ^^S sp
+    sub start() {
+        b = false
+        s.pb = &b
+        sp = &s
+        alias al = main.sp.pb
+        al^^ = true
+    }
+}
+"""
+        runVm(src) { vm, allocations ->
+            vm.memory.getUB(allocations.getValue("main.b")) shouldBe 1u
+        }
+    }
+
+    test("6502: direct struct instance pointer field write and read") {
+        val src = $$"""
+%option no_sysinit
+%launcher none
+%address $1000
+main {
+    struct S { ^^bool pb }
+    S s
+    bool b
+    &ubyte @shared rwrite = $0340
+    &ubyte @shared rread = $0341
+    sub start() {
+        b = false
+        s.pb = &b
+        s.pb^^ = true
+        rwrite = b as ubyte
+        rread = s.pb^^ as ubyte
+    }
+}
+"""
+        val machine = run6502(C64Target(), src)
+        machine.assertMemory(0x0340, 1)
+        machine.assertMemory(0x0341, 1)
+    }
+
+    test("6502: direct struct instance pointer field augmented assignment") {
+        val src = $$"""
+%option no_sysinit
+%launcher none
+%address $1000
+main {
+    struct S { ^^ubyte pu }
+    S s
+    ubyte u
+    &ubyte res = $0340
+    sub start() {
+        u = 0
+        s.pu = &u
+        s.pu^^ += 5
+        s.pu^^ += 2
+        res = u
+    }
+}
+"""
+        val machine = run6502(C64Target(), src)
+        machine.assertMemory(0x0340, 7)
+    }
+
+    test("6502: alias to a struct pointer field dereference") {
+        val src = $$"""
+%option no_sysinit
+%launcher none
+%address $1000
+main {
+    struct S { ^^bool pb }
+    S s
+    bool b
+    ^^S sp
+    &ubyte @shared r = $0340
+    sub start() {
+        b = false
+        s.pb = &b
+        sp = &s
+        alias al = main.sp.pb
+        al^^ = true
+        r = b as ubyte
+    }
+}
+"""
+        val machine = run6502(C64Target(), src)
+        machine.assertMemory(0x0340, 1)
+    }
+
+    test("alias to a struct pointer field: indexed dereference [0] works") {
+        val src = """
+%option no_sysinit
+main {
+    struct S { ^^bool pb }
+    S s
+    bool @shared b
+    ^^S sp
+    sub start() {
+        b = false
+        s.pb = &b
+        sp = &s
+        alias al = main.sp.pb
+        al[0] = true
+    }
+}
+"""
+        runVm(src) { vm, allocations ->
+            vm.memory.getUB(allocations.getValue("main.b")) shouldBe 1u
+        }
     }
 })
