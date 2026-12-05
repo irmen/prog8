@@ -16,8 +16,8 @@ main {
         intuition.SA_Top,       0,
         intuition.SA_Width,     320,
         intuition.SA_Height,    256,
-        intuition.SA_Depth,     5,
-        intuition.SA_DisplayID, graphics.DEFAULT_MONITOR_ID | graphics.LORES_KEY,
+        intuition.SA_Depth,     5,     ; updated from image plane count
+        intuition.SA_DisplayID, graphics.DEFAULT_MONITOR_ID | graphics.LORES_KEY, ; updated from EHB/HAM options
         intuition.SA_Type,      intuition.CUSTOMSCREEN,
         intuition.SA_ShowTitle, false,
         utility.TAG_DONE,     0
@@ -43,9 +43,50 @@ main {
             return
         }
 
+        bool ehb = (izx.options & izx.Options::EHB) != 0
+        bool ham = (izx.options & izx.Options::HAM) != 0
+        bool aga = (izx.options & izx.Options::AGA) != 0
+        print_metadata()
+        if ehb and ham {
+            txt.print("error: EHB and HAM are mutually exclusive\n")
+            return
+        }
+        if ehb and izx.numPlanes!=6 {
+            txt.print("error: EHB requires 6 bitplanes\n")
+            return
+        }
+        if ham and izx.numPlanes!=6 and izx.numPlanes!=8 {
+            txt.print("error: HAM requires 6 or 8 bitplanes\n")
+            return
+        }
+        if ham and izx.numPlanes==8 and not aga {
+            txt.print("error: HAM8 requires AGA option\n")
+            return
+        }
+
+        ; Always lores: ECS hires supports at most 4 planes, so >4-plane
+        ; files (EHB/HAM/64+ colors) are lores-only on OCS/ECS by design.
+        long displayId = graphics.DEFAULT_MONITOR_ID | graphics.LORES_KEY
+        if ham
+            displayId |= graphics.HAM_KEY
+        if ehb
+            displayId |= graphics.EXTRAHALFBRITE_KEY
+
+        ; only the base palette is meaningful in HAM/EHB modes
+        uword colorsToLoad = izx.numColors
+        if ham {
+            if izx.numPlanes==6
+                colorsToLoad = min(colorsToLoad, 16)
+            else
+                colorsToLoad = min(colorsToLoad, 64)
+        } else if ehb {
+            colorsToLoad = min(colorsToLoad, 32)
+        }
+
         ; fixed 320x256 screen; the decoder clips the image to it so
         ; nothing is ever written outside the screen edges.
         screentags[9] = izx.numPlanes as long
+        screentags[11] = displayId
         long[] @shared windowtags = [
             intuition.WA_CustomScreen, 0,       ; set later
             intuition.WA_Left,         0 ,
@@ -77,10 +118,10 @@ main {
 
                 ^^graphics.BitMap bm = intuition.GetScreenBitMap(myScreen)
                 if izx.readPlanes(&bm.Planes) {
-                    if izx.isAga != 0
-                        graphics.load_palette(vp, izx.palette as ^^long, izx.numColors)
+                    if aga
+                        graphics.load_palette(vp, izx.palette as ^^long, colorsToLoad)
                     else
-                        graphics.LoadRGB4(vp, izx.palette, izx.numColors as word)
+                        graphics.LoadRGB4(vp, izx.palette, colorsToLoad as word)
                     sys.wait(200)
                 } else {
                     txt.print("error: could not load izx image\n")
@@ -89,6 +130,59 @@ main {
                 intuition.CloseWindow(myWindow)
             }
             void intuition.CloseScreen(myScreen)
+        }
+
+        sub print_metadata() {
+            txt.print("IZX: ")
+            txt.print(imagefile)
+            txt.nl()
+            txt.print("  size: ")
+            txt.print_uw(izx.imageWidth)
+            txt.print(" x ")
+            txt.print_uw(izx.imageHeight)
+            txt.nl()
+            txt.print("  origin: ")
+            txt.print_w(izx.originX)
+            txt.print(",")
+            txt.print_w(izx.originY)
+            txt.nl()
+            txt.print("  planes: ")
+            txt.print_uw(izx.numPlanes)
+            if izx.hasMask!=0
+                txt.print(" + mask")
+            txt.nl()
+            txt.print("  options: $")
+            txt.print_uwhex(izx.options, false)
+            if aga txt.print(" AGA")
+            if ehb txt.print(" EHB")
+            if ham {
+                if izx.numPlanes==8
+                    txt.print(" HAM8")
+                else
+                    txt.print(" HAM")
+            }
+            txt.nl()
+            txt.print("  palette entries: ")
+            txt.print_uw(izx.numColors)
+            txt.print(" (")
+            txt.print_uw(peekw(izx.header + 18))
+            txt.print(" bytes)")
+            txt.nl()
+            txt.print("  payload: ")
+            txt.print_l(peekl(izx.header + 20))
+            txt.print(" bytes, stride ")
+            txt.print_uw((izx.imageWidth + 15) / 16 * 2)
+            txt.nl()
+            txt.print("  streams:")
+            for i in 0 to izx.numPlanes-1 {
+                txt.print(" ")
+                txt.print_l(peekl(izx.header + 24 + i*4))
+            }
+            if izx.hasMask!=0 {
+                txt.print(" + ")
+                txt.print_l(peekl(izx.header + 24 + 32))
+            }
+            txt.nl()
         }
     }
 }
@@ -106,8 +200,14 @@ izx {
     word originX
     word originY
     uword numPlanes          ; color planes (mask, if any, is a separate stream)
-    ubyte isAga
+    uword options            ; header option bits
     ubyte hasMask            ; plane_sizes[8] != 0: mask stream follows the color planes
+
+    enum Options {
+        AGA = 1,     ; palette entries are packed 0x00RRGGBB (AGA)
+        EHB = 2,     ; extra half-brite display (6 planes)
+        HAM = 4      ; hold-and-modify display (6 or 8 planes)
+    }
     uword numColors          ; palette entries for the color planes (2^numPlanes, or 0)
 
     pointer header = memory("izx_header", HEADER_SIZE, 0)
@@ -139,7 +239,7 @@ izx {
                     originX = peekw(header + 8) as word
                     originY = peekw(header + 10) as word
                     numPlanes = peekw(header + 12)
-                    isAga = @(header + 14)
+                    options = peekw(header + 14)
                     numColors = peekw(header + 16)
                     if peekl(header + 24 + 32) != 0
                         hasMask = 1

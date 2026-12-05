@@ -163,6 +163,10 @@ main {
             txt.print(">6 planes requires AGA chipset\n")
             return false
         }
+        if hires and depth>4 and custom.detect_chipset()!=custom.CHIPSET::AGA {
+            txt.print("hires with >4 planes requires AGA chipset\n")
+            return false
+        }
         if header.compression!=0 and header.compression!=1 {
             txt.print("unsupported compression\n")
             return false
