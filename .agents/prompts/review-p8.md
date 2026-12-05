@@ -274,6 +274,21 @@ syntax feature that you could not verify against one of these sources.
      improve structure and make the routines non-reentrant, so keep them in the
      narrowest block scope, and prefer nested subroutines (category 7) when the
      sharing is only between a subroutine and its own helpers.
+   - a subroutine with more than six parameters: the compiler reports
+     `subroutine has a large number of parameters, this is slow if called often`
+     (an INFO message; it skips `asmsub` routines and library code). On 6502
+     targets each parameter is a statically allocated cell that is stored or
+     reloaded on every call. Flag it where the routine is called often, and
+     suggest passing fewer, larger values (for example a struct by pointer) or
+     moving the shared state into variables in the narrowest scope that needs
+     it. Also name the nesting option from category 7: as a subroutine nested in
+     its primary caller it can read the parent's variables directly and needs no
+     parameters at all. Weigh that honestly, because it makes the data flow less
+     explicit: the routine then depends on outer or global variables without a
+     parameter list naming what it acts on. Prefer it when those variables are
+     really the parent's own state, not when the routine is an independent piece
+     with its own inputs. The message is informational, so report it only where
+     the call cost is real, not as a blanket rule.
    - IRQ handlers that do real work instead of setting a flag, or that clobber
      state they must preserve
    - large or constant data built by code at startup instead of stored as a
@@ -367,7 +382,9 @@ syntax feature that you could not verify against one of these sources.
      together, and keeps the helpers invisible to the rest of the program.
      Variables inherited from a parent sub are not true globals, so nesting is
      the preferred way to share state; reserve wider block-level sharing for
-     state that genuinely outlives a single call.
+     state that genuinely outlives a single call. A routine with more than six
+     parameters (the compiler's large-parameter-count message) is a candidate
+     too, with the data-flow caveat noted in category 5.
    Keep this modest: propose a concrete local split, not a redesign, and never a
    change that moves code between files without a clear benefit.
 8. Encapsulation: symbols that are only used inside their own block (subs,

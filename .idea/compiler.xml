@@ -2,7 +2,7 @@
 <project version="4">
   <component name="CompilerConfiguration">
     <option name="BUILD_PROCESS_HEAP_SIZE" value="3000" />
-    <bytecodeTargetLevel target="11">
+    <bytecodeTargetLevel target="17">
       <module name="prog8.codeGenExperimental" target="17" />
       <module name="prog8.codeGenExperimental.main" target="17" />
       <module name="prog8.codeGenExperimental.test" target="17" />

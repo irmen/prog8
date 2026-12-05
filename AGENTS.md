@@ -360,14 +360,14 @@ When testing generated assembly in Kotlin tests:
 
 For the amiga targets, `-emu` launches Copperline while `-emu2` launches Vamos (headless CLI). For automated/non-interactive testing, prefer `-emu2` (vamos) to avoid opening a GUI window.
 
-**CX16 output verification**: Use `x16emu -echo iso -run -prg input.prg` to echo screen output to stdout **and auto-start the program**. The `-run` flag is **critical**: without it, the program loads but doesn't execute, so you'll see no output. Pipe through `strings` or `grep` to filter: `x16emu -echo iso -run -prg input.prg 2>&1 | grep -E "(PASS|FAIL)"`.
+**CX16 output verification**: Use `x16emu -testbench -echo iso -run -prg input.prg` to echo screen output to stdout **and auto-start the program**. `-testbench` is the only headless switch: no window and no display needed (it skips video/audio stepping, so there are no VSYNC/frame IRQs and `sys.wait()`/`sys.waitvsync()`/raster effects won't work). The `-run` flag is **critical**: without it, the program loads but doesn't execute, so you'll see no output. Pipe through `strings` or `grep` to filter: `x16emu -testbench -echo iso -run -prg input.prg 2>&1 | grep -E "(PASS|FAIL)"`. For memory inspection after a run, end with `%asm {{ jmp $ffff }}` to dump RAM (`-dump CRBV`, default RB) and quit; the prog8-coder skill has the full x16emu testing-flag list.
 **IMPORTANT**: Always add `%encoding iso` at the top of your source file and call `txt.iso()` in `start()`. This prevents PETSCII→ISO charset translation errors that garble uppercase/special characters and make output unreadable:
 ```prog8
 %encoding iso
 %import textio
 main { sub start() { txt.iso(); txt.print("PASS\n") } }
 ```
-**IMPORTANT: Always use `sys.poweroff_system()` to exit the CX16 emulator cleanly!** Add `sys.poweroff_system()` at the end of your main program block - this exits x16emu automatically in most cases.
+**IMPORTANT: Always use `sys.poweroff_system()` to exit the CX16 emulator cleanly!** Add `sys.poweroff_system()` at the end of your main program block - this powers off through the SMC, which makes x16emu exit automatically. Without it a finished program returns to the BASIC prompt and the emulator keeps running.
 **Note:** The `sys` module is always available, there is no need to import it ever.
 
 **Commodore 64 (x64sc)**: `x64sc input.prg` - run an existing compiled program in the Commodore-64 emulator. Ignore any errors and warnings, because the emulator doesn't produce any output on STDOUT.

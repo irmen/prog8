@@ -35,9 +35,10 @@ skill covers `.p8` source and `.p8ir` intermediate representation for the
   final program artifact (all other output files then land beside it).
 
 For CX16 emulator programs, use `%encoding iso`, call `txt.iso()` in `start`,
-and finish with `sys.poweroff_system()`. CBM targets use PETSCII by default;
-avoid uppercase in test output unless intentional graphics. The virtual target
-uses ISO when configured with `%encoding iso` and `txt.iso()`.
+and finish with `sys.poweroff_system()` (SMC power-off, which makes x16emu exit
+instead of idling at BASIC). CBM targets use PETSCII by default; avoid uppercase
+in test output unless intentional graphics. The virtual target uses ISO when
+configured with `%encoding iso` and `txt.iso()`.
 
 On any CBM machine with PETSCII (this includes the Commander X16), files
 on disk must only consist of 'safe' characters (`a-z`, `0-9`, `.-+!%`).
@@ -221,6 +222,65 @@ Use `if_cs`, `if_cc`, `if_z`, and `if_nz` for direct CPU-flag branches.
   workflow that relies on assembling m68k code (amiga500, amiga1200, qemu68k)
   with `vasm` cannot run there; use `writeAssembly = true, assemble = false` and
   inspect the generated `.asm` text instead.
+
+### x16emu (cx16) flags for testing and debugging
+
+Full list in `~/Documents/prog8-dev-resources/x16-emulator.md`; the ones that
+matter for scripted/headless runs:
+
+- `-testbench` is the only headless mode (no SDL init at all, so no display
+  needed). The practical Prog8 route is a headless run to completion:
+  `x16emu -testbench -prg test.prg -run -echo iso` runs the program with no
+  window and puts its `txt.print` output on host stdout. The program must end
+  with `sys.poweroff_system()` to make the emulator exit (status 0); otherwise
+  it returns to the BASIC prompt and keeps running. The ROM boot screen (escape
+  sequences) is echoed first, so grep for your own marker instead of reading
+  the first lines.
+- Without `-run`, `-testbench` instead exposes a line protocol on stdin/stdout
+  for ROM-level unit tests (see `~/Projects/cx16/x16-rom/test/unit/testutil.py`):
+  it prints `RDY`, then accepts `RUN nnnn`, `RQM nnnn` (read memory), `RQA`/`RQX`/
+  `RQY`/`RST`/`RSP` (read registers), `STM nnnn vv`, `FLM aaaa bbbb vv`, `STA`/
+  `STX`/`STY`/`SST`/`SSP nn`, `RAM nn`, `ROM nn` (4 hex digits for 16-bit, 2 for
+  8-bit). `-prg file.prg` loads the program first; `RUN` the entry address from
+  the PRG's BASIC stub (e.g. `0817` for a typical Prog8 cx16 program, not the
+  `$0801` load address). `RUN` returns through the `$FFFD` trap, which prints
+  `RDY` again. A normal Prog8 program never gets there: when `start` ends it
+  pushes `sys.reset_system` and resets the machine, so use the protocol only for
+  pre-run memory setup, or for hand-written 6502 test code.
+- Under `-testbench`, an `stp` instruction (inline asm `%asm {{ stp }}`) prints
+  `STP` on stdout and execution continues. Use it as a checkpoint marker your
+  test runner can wait for; with `-debug` it breaks into the debugger instead.
+- Headless skips video and audio stepping, so there are no VSYNC/frame IRQs.
+  `sys.waitvsync()`, `sys.wait()`, raster IRQs and frame-based graphics do not
+  work under `-testbench`; use it for logic, memory and text-output tests.
+- `-echo iso` (or `raw`, or bare `-echo` for cooked) mirrors every KERNAL/BASIC
+  `CHROUT` to host stdout, so `txt.print` output can be grepped from a shell.
+  Also settable at runtime with `emudbg.EMU_ECHO_MODE` (`3` = ISO).
+- `-debug [addr]` enables the F12 debugger with an optional initial breakpoint.
+- `-memorystats stats.txt` writes per-address read/write counts on exit (hotspot
+  profiling); `-log KSV` logs keyboard/speed/video I/O; `-trace [addr]` prints an
+  instruction trace (only in a build compiled with `TRACE`); `-rockwell`
+  silences the warning for Rockwell instructions (SMB/RMB/BBR/BBS) in hand-written
+  asm.
+- `-wuninit` warns on reads of uninitialized memory; `-zeroram` makes startup RAM
+  deterministic (default is random) - use it for reproducible runs; `-fsroot
+  <dir>` roots HostFS (device 8) at a directory for file-I/O tests.
+- To inspect RAM after a Prog8 run, end the program with `%asm {{ jmp $ffff }}`:
+  PC reaching `$FFFF` makes x16emu write a system dump and quit. `-dump CRBV`
+  selects the contents (default `RB` = RAM + banked RAM, 40 KiB + `-ram` size);
+  write `0` to `$9FB4` (`emudbg.EMU_SAVE_ON_EXIT`) to exit without the dump.
+- `-warp` runs a windowed session as fast as possible (headless `-testbench` is
+  already unthrottled); `-mhz 1..40` pins the CPU clock for benchmarking (pair
+  with `%import emudbg` and `emudbg.cpu_cycles()`); `-sound none` disables audio;
+  `-gif out.gif` / `-wav out.wav` record the screen/audio of a windowed run (they
+  are fed from video/audio frames, so they capture nothing under `-testbench`).
+
+For test output that does not depend on `-echo`: `%import emudbg` and use
+`emudbg.console_write(string)` / `emudbg.console_chrout(ubyte)` /
+`emudbg.console_nl()` (they write to host stdout via `$9FBB`), or
+`emudbg.console_value1/2(value)` which print `User debug 1/2: $xx`. These are
+guarded by `emudbg.is_emulator()`, so they are harmless on real hardware. Keep
+strings ISO-encoded (`%encoding iso`) and use `console_nl()`, not `'\n'`.
 
 
 ## Searching
