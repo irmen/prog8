@@ -141,9 +141,14 @@ syntax feature that you could not verify against one of these sources.
      and `repeat`, and prefer them where the body must modify the loop variable,
      which a `for` loop forbids.
    - If/else chains over fixed constant choices should be `when`; long lists of
-     `x==1 or x==5 or x==9` should be `when` or an `in` containment check; a
-     sequential index dispatch should be `on goto` / `on call` (O(1)) instead of
-     a `when` with many cases or long number lists (O(n)).
+     `x==1 or x==5 or x==9` should be `when` or a containment check written as
+     `if x in [1, 5, 9]` (an inline literal's elements must be compile-time
+     constants; values only known at runtime go in an array variable instead).
+     Containment is also the form to use when the tested values live in a
+     runtime array or a range (`x in 10 to 100`), which `when` cannot express.
+     Both scan the values linearly, so a sequential index dispatch should be
+     `on goto` / `on call` (O(1)) instead of a `when` with many cases or long
+     number lists (O(n)).
    - `goto` used where a structured loop, `break`, or `continue` is clearer;
      `goto` is for deliberate jumps, not for ordinary control flow.
    - Flag tests that should use `if_cs` / `if_cc` / `if_z` / `if_nz`; `and`/`or`

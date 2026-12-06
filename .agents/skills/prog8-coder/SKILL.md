@@ -180,6 +180,13 @@ Never hardcode array bounds in `for` loops: use `len(array)-1` (or
 `sizeof(thing)-1` where `len()` doesn't apply) as the upper bound instead of
 a magic number, so the loop stays correct if the size changes.
 Use `if_cs`, `if_cc`, `if_z`, and `if_nz` for direct CPU-flag branches.
+The containment check `if x in [1, 5, 9]` tests membership in a constant
+array literal (its elements must be compile-time constants; longer literals
+are rewritten to a runtime array scan). The operand may also be an array
+variable whose values are only known at runtime, a range
+(`if x in 10 to 100`), or a string. Use it instead of long
+`x==1 or x==5 or x==9` lists; it scans the values linearly, and unlike
+`when` it also works with runtime arrays and ranges.
 
 ## Subroutines and Assembly
 
