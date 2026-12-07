@@ -235,14 +235,26 @@ variable whose values are only known at runtime, a range
 Full list in `~/Documents/prog8-dev-resources/x16-emulator.md`; the ones that
 matter for scripted/headless runs:
 
+**Always bound an emulator run.** Every x16emu invocation must either have a
+host timeout (`timeout 120 x16emu ...`) or a guaranteed self-termination path.
+Otherwise the emulator can sit forever at the BASIC `READY` prompt and the
+agent blocks waiting for nothing to happen. Known termination mechanisms:
+- the program ends with `sys.poweroff_system()` (SMC power-off, exit status 0);
+- from BASIC, the `POWEROFF` command powers the machine off as well;
+- `%asm {{ jmp $ffff }}` makes the emulator write a system dump and quit
+  (see the `-dump` bullet below; set `$9FB4` to 0 to exit without the dump).
+
+For unattended runs use both: a `timeout` on the shell command as a safety net
+AND a program that terminates itself.
+
 - `-testbench` is the only headless mode (no SDL init at all, so no display
   needed). The practical Prog8 route is a headless run to completion:
-  `x16emu -testbench -prg test.prg -run -echo iso` runs the program with no
-  window and puts its `txt.print` output on host stdout. The program must end
-  with `sys.poweroff_system()` to make the emulator exit (status 0); otherwise
-  it returns to the BASIC prompt and keeps running. The ROM boot screen (escape
-  sequences) is echoed first, so grep for your own marker instead of reading
-  the first lines.
+  `timeout 120 x16emu -testbench -prg test.prg -run -echo iso` runs the program
+  with no window and puts its `txt.print` output on host stdout. The program
+  must end with `sys.poweroff_system()` to make the emulator exit (status 0);
+  otherwise it returns to the BASIC prompt and keeps running. The ROM boot
+  screen (escape sequences) is echoed first, so grep for your own marker
+  instead of reading the first lines.
 - Without `-run`, `-testbench` instead exposes a line protocol on stdin/stdout
   for ROM-level unit tests (see `~/Projects/cx16/x16-rom/test/unit/testutil.py`):
   it prints `RDY`, then accepts `RUN nnnn`, `RQM nnnn` (read memory), `RQA`/`RQX`/
@@ -288,6 +300,28 @@ For test output that does not depend on `-echo`: `%import emudbg` and use
 `emudbg.console_value1/2(value)` which print `User debug 1/2: $xx`. These are
 guarded by `emudbg.is_emulator()`, so they are harmless on real hardware. Keep
 strings ISO-encoded (`%encoding iso`) and use `console_nl()`, not `'\n'`.
+
+### VICE (c64/c128/pet) test runs
+
+VICE has no `POWEROFF` command, so the same bounding rule applies: always wrap
+the invocation in `timeout` AND give the emulator a way to end:
+
+- `-limitcycles N` quits after N cycles with exit status 1 ("cycle limit
+  reached"). Use it for programs that may never return to BASIC.
+- To exit cleanly (status 0) when a program ends at the BASIC prompt:
+  `-initbreak ready -moncommands cmds.txt` with `quit` in `cmds.txt`. The
+  breakpoint fires at the FIRST `READY`, so do not combine it with
+  `-autostart` (it stops before the program runs); use `-limitcycles` there.
+- Headless: `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy x64sc -warp
+  -sounddev dummy ...` runs with no window.
+- Evidence: `-exitscreenshot out.png` saves the final screen on exit (works
+  with dummy video). At a monitor break, the command file can dump memory
+  first, e.g. `save "screen.bin" 0 0400 07e7` for screen RAM, then `quit`.
+- There is no `-echo` equivalent: VICE does not mirror CHROUT to stdout.
+  Capture results from memory dumps/screenshots, or have the program write to
+  a filesystem device (`-devicebackend8 1 -fs8 <dir>`).
+- `-autostart file.prg` loads and runs a program; `-keybuf 'RUN\n'` injects
+  keyboard input; `-nativemonitor` drives the monitor from stdin.
 
 
 ## Searching
