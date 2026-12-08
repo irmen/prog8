@@ -659,6 +659,15 @@ internal class IfElseAsmGen(private val program: PtProgram,
         }
     }
 
+    // lsb/msb symbols for a split-word array element with a constant index, or null
+    private fun splitWordArrayElementOperands(expr: PtExpression): Pair<String, String>? {
+        val arrayIdx = asmgen.unwrapCasts(expr) as? PtArrayIndexer ?: return null
+        if (!arrayIdx.splitWords || arrayIdx.variable == null) return null
+        val constIndex = arrayIdx.index.asConstInteger() ?: return null
+        val varname = asmgen.asmVariableName(arrayIdx.variable!!)
+        return Pair("${varname}_lsb+$constIndex", "${varname}_msb+$constIndex")
+    }
+
     private fun wordLessValue(left: PtExpression, right: PtExpression, signed: Boolean, jump: PtJump?, stmt: PtIfElse) {
         fun code(valueLsb: String, valueMsb: String) {
             if(signed) {
@@ -770,6 +779,12 @@ internal class IfElseAsmGen(private val program: PtProgram,
                     asmgen.out(afterIfLabel)
                 }
             }
+        }
+
+        val splitOperands = splitWordArrayElementOperands(right)
+        if (splitOperands != null) {
+            asmgen.assignExpressionToRegister(left, RegisterOrPair.AY, signed)
+            return code(splitOperands.first, splitOperands.second)
         }
 
         val varR = asmgen.tryGetStaticAddress(right, 2)
@@ -900,6 +915,12 @@ internal class IfElseAsmGen(private val program: PtProgram,
                     asmgen.out(afterIfLabel)
                 }
             }
+        }
+
+        val splitOperands = splitWordArrayElementOperands(right)
+        if (splitOperands != null) {
+            asmgen.assignExpressionToRegister(left, RegisterOrPair.AY, signed)
+            return code(splitOperands.first, splitOperands.second)
         }
 
         val varR = asmgen.tryGetStaticAddress(right, 2)
@@ -1824,6 +1845,11 @@ internal class IfElseAsmGen(private val program: PtProgram,
         if (constValue != null) {
             block("#<${constValue}", "#>${constValue}")
         } else {
+            val splitOperands = splitWordArrayElementOperands(expr)
+            if (splitOperands != null) {
+                block(splitOperands.first, splitOperands.second)
+                return
+            }
             val e = asmgen.unwrapCasts(expr)
             when (e) {
                 is PtIdentifier -> {

@@ -269,6 +269,14 @@ Be aware that the server only parses the source; it does not run the compiler's 
 type checking or code generation. Features that rely on that deeper information, such as
 semantically accurate diagnostics, are not available yet and will be improved over time.
 
+**Commander X16 source debugging:** The community
+`BitMagic X16 Prog8 extension <https://marketplace.visualstudio.com/items?itemName=Yazwh0.bitmagic-x16prog8>`_
+adds Prog8-line breakpoints, stepping, a call stack and typed variable views in
+the BitMagic emulator. It is also available on
+`Open VSX <https://open-vsx.org/extension/Yazwh0/bitmagic-x16prog8>`_ for editors
+that use that registry, such as VSCodium. The extension requires Java 17 or later
+and 64tass.
+
 .. index:: pair: Tools; CTags
 
 **CTags:** for editors that support them, such as Vim, there is an effort by a member of the community to provide "ctags" files for Prog8.

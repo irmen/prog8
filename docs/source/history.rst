@@ -261,7 +261,7 @@ Major breaking changes that require code modifications when upgrading:
     - **Breaking changes** — ``-nostdlib`` removed; ``bankmanager`` renamed to ``bankselector``; ``swap`` is now a statement.
 
 
-**v14.0** - beta releases from September 2026
+**v14.0** - released December 2026 (beta releases from September-October 2026)
     - **Motorola 68000/68020 (m68k) support** - a new, IR-based backend adds native compilation for the 68000 CPU family.
     - **New compilation targets** — ``amiga500`` (68000), ``amiga1200`` (68020 with optional FPU), and ``qemu68k`` (Qemu m68k simulator).
     - **Experimental IR-based 6502 code generator option renamed** from ``-expericodegen`` to ``-newcodegen``.

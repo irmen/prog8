@@ -333,6 +333,8 @@ class AsmGen6502Internal (
             return asmVariableName(e)
         }
         if (e is PtArrayIndexer) {
+            // a split-word array isn't a contiguous block, callers address lsb/msb separately
+            if (e.splitWords) return null
             val idx = e.index.asConstInteger()
             if (idx != null && e.variable != null) {
                 val actualSize = when {
@@ -2708,10 +2710,11 @@ $repeatLabel""")
             dt.isIntegerOrBool -> {
                 if(preferZeropage) {
                     val result = zeropage.allocate(counterVar, DataType.forDt(dt), null, stmt.position, errors)
-                    result.fold(
-                        success = { (address, _, _) -> asmInfo.extraVars.add(Triple(dt, counterVar, address)) },
-                        failure = { asmInfo.extraVars.add(Triple(dt, counterVar, null)) }  // allocate normally
+                    val address = result.fold(
+                        success = { (val addr = address) -> addr },
+                        failure = { null }
                     )
+                    asmInfo.extraVars.add(Triple(dt, counterVar, address))  // null: allocate normally
                 } else {
                     asmInfo.extraVars.add(Triple(dt, counterVar, null))  // allocate normally
                 }
@@ -3493,7 +3496,9 @@ internal class SubroutineExtraAsmInfo {
     var usedFloatEvalResultVar1 = false
     var usedFloatEvalResultVar2 = false
 
-    val extraVars = mutableListOf<Triple<BaseDataType, String, UInt?>>()
+    typealias ExtraVar = Triple<BaseDataType, String, UInt?>
+
+    val extraVars = mutableListOf<ExtraVar>()
 }
 
 

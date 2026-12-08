@@ -70,7 +70,7 @@ internal class CompilerDaemon(private val socketPath: Path, private val quiet: B
                 val selected = selector.selectedKeys()
                 val it = selected.iterator()
                 if (it.hasNext()) {
-                    it.next()
+                    val _ = it.next()
                     it.remove()
                     val client = server.accept()
                     if (client != null) {

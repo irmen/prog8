@@ -133,8 +133,8 @@ proc_CLI = 172
         pointer[] bases = [
             &sys.RexxSysBase, &sys.IFFParseBase, &sys.AsyncIOBase, &sys.LowLevelBase,
             &sys.AslBase, &sys.DataTypesBase, &sys.DiskfontBase, &sys.AHIBase,
-            &sys.TimerBase, &sys.UtilityBase, &sys.IconBase, &sys.IntuitionBase,
-            &sys.GfxBase, &sys.DOSBase
+            &sys.TimerBase, &sys.UtilityBase, &sys.SocketBase, &sys.UserGroupBase,
+            &sys.IconBase, &sys.IntuitionBase, &sys.GfxBase, &sys.DOSBase
         ]
         for baseptr in bases {
             long baseval = peekl(baseptr)

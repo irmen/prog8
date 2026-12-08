@@ -3,7 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 
 plugins {
-    kotlin("jvm") version "2.4.21"
+    kotlin("jvm") version "2.5.0"
 }
 
 allprojects {
@@ -58,7 +58,10 @@ subprojects {
     // Common sourceSets configuration
     sourceSets {
         main {
-            java.srcDir("${project.projectDir}/src")
+            java {
+                srcDir("${project.projectDir}/src")
+                exclude("testFixtures/**")
+            }
             resources.srcDir("${project.projectDir}/res")
         }
         test {

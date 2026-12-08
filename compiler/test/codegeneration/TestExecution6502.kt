@@ -829,6 +829,55 @@ class TestExecution6502 : FunSpec({
         }
     }
 
+    test("on..goto with array selector temp in loop dispatches correctly") {
+        // regression for issue 255: the desugar temp for the selector is hoisted out of the loop
+        // body, the array element is read exactly once, and dispatch still lands on the right label
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+
+            main {
+                ubyte[4] @shared @nozp modes
+                &word out = $0400
+                &word check = $0402
+                &ubyte poweroff = $f203
+                word result
+                sub start() {
+                    modes[0] = 2
+                    modes[1] = 1
+                    modes[2] = 1
+                    for ubyte i in 0 to 2 {
+                        on modes[i] goto (zero, one, two)
+                        zero:
+                            result = $0000
+                            goto next
+                        one:
+                            result = $0011
+                            goto next
+                        two:
+                            result = $0022
+                        next:
+                            check += result
+                            cx16.r0++
+                    }
+                    out = result
+                    poweroff = 1
+                }
+            }
+        """.trimIndent()
+
+        for (optimize in listOf(false, true)) {
+            val compileResult = compileText(Cx16Target(), optimize, src, outputDir)
+            val machine = compileResult!!.simulate()
+            machine.assertMemory(0x400, 0x11)   // last dispatch: modes[2] = 1 -> one
+            machine.assertMemory(0x401, 0x00)
+            // every iteration must land on the right label: 0x22 + 0x11 + 0x11
+            machine.assertMemory(0x402, 0x44)
+            machine.assertMemory(0x403, 0x00)
+        }
+    }
+
     test("constant address plus byte index uses absolute indexed access") {
         val src = $$"""
             %option no_sysinit

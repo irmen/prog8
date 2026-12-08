@@ -42,7 +42,7 @@ modules. Import them the same way as any other library::
     on Kickstart 1.3 its base is unavailable. (``exec`` needs no opening at all: ExecBase always
     lives at 4.w and is available as ``sys.SysBase``.) The remaining libraries below -
     ``iffparse``, ``lowlevel``, ``arexx``, ``asyncio``, ``asllib``, ``datatypes`` (amiga1200
-    only, kickstart 3.0+) and ``diskfont`` - must be opened on demand by calling their
+    only, kickstart 3.0+), ``diskfont``, ``sockets`` and ``usergroup`` - must be opened on demand by calling their
     ``openlib()`` subroutine, and closed again with ``closelib()``. You do not have to call
     ``closelib()`` yourself: the startup code closes every library that was actually opened
     (including the on-demand ones) automatically when the program exits. Calling ``closelib()``
@@ -98,6 +98,17 @@ modules. Import them the same way as any other library::
 ``diskfont`` (``diskfont.library``)
     Loading and using fonts from disk. Opened on demand.
 
+``sockets`` (``bsdsocket.library``)
+    BSD sockets: TCP/UDP networking, DNS lookup, address conversion. Provided by a TCP/IP
+    stack (Roadshow, AmiTCP, Miami) on real hardware, or by the emulator's own
+    ``bsdsocket.library`` (Copperline HostSocket board, FS-UAE). Opened on demand via
+    ``exec.OpenLibrary("bsdsocket.library", 0)``. Includes structs ``sockaddr``,
+    ``sockaddr_in``, ``in_addr``, ``hostent``, ``servent``, ``protoent`` and ``addrinfo``.
+
+``usergroup`` (``usergroup.library``)
+    Unix-style user/group identity and authentication: uid/gid, passwd/group databases,
+    ``crypt``, ``umask``, sessions, utmp/lastlog. Used by network servers and daemons.
+    Provided by a TCP/IP stack. Opened on demand.
 ``datatypes`` (``datatypes.library``, **amiga1200 only**, AmigaOS 3.1 / V40)
     Essentials subset for loading and inspecting media (images, sounds, text) via DataType
     objects: object lifecycle and attribute queries (``GetDTAttrsA``),
@@ -559,7 +570,7 @@ These are not part of the NDK and were added by hand:
   ``SafeSetOutlinePen()`` and ``SafeSetWriteMask()``.
 - ``intuition`` - ``GetScreenViewPort()``, ``GetScreenRastPort()`` and
   ``GetScreenBitMap()`` reach the structures embedded in a ``Screen``.
-- ``arexx``, ``iffparse``, ``asyncio``, ``lowlevel``, ``asllib`` - the ``openlib()`` /
+- ``arexx``, ``iffparse``, ``asyncio``, ``lowlevel``, ``asllib``, ``sockets``, ``usergroup`` - the ``openlib()`` /
   ``closelib()`` pairs used to open these libraries on demand.
 
 Tweaks applied by the generator

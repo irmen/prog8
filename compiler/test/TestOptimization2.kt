@@ -13,6 +13,7 @@ import prog8.ast.expressions.*
 import prog8.ast.statements.*
 import prog8.ast.walk.IAstVisitor
 import prog8.code.ast.*
+import prog8.code.core.BaseDataType
 import prog8.code.target.*
 import prog8.intermediate.IRFileReader
 import prog8.vm.VmRunner
@@ -39,6 +40,48 @@ main {
     }
 }"""
         compileText(C64Target(), false, src, outputDir, writeAssembly = true) shouldNotBe null
+    }
+
+    test("boolean comparison against a boolean literal is simplified to the boolean (or its inverse)") {
+        val src="""
+main {
+    sub start() {
+        bool @shared b
+        bool @shared c
+        b = true
+        c = b == true
+        c = b != false
+        c = b == false
+        c = b != true
+        if b == true {
+            c = false
+        }
+        if b != false {
+            c = false
+        }
+        if b == false {
+            c = false
+        }
+        if b != true {
+            c = false
+        }
+    }
+}"""
+        for (optimize in listOf(false, true)) {
+            val result = compileText(Cx16Target(), optimize, src, outputDir, writeAssembly = false)!!
+            val comparisons = mutableListOf<BinaryExpression>()
+            object : IAstVisitor {
+                override fun visit(expr: BinaryExpression) {
+                    if(expr.operator in arrayOf("==", "!=")) {
+                        val right = expr.right as? NumericLiteral
+                        if(right!=null && right.type==BaseDataType.BOOL)
+                            comparisons.add(expr)
+                    }
+                    super.visit(expr)
+                }
+            }.let { result.compilerAst.entrypoint.accept(it) }
+            comparisons.shouldBeEmpty()
+        }
     }
 
     test("correct unused block removal for virtual target") {
@@ -443,9 +486,9 @@ main {
         val startSub = result.compilerAst.entrypoint
         val derefs = mutableListOf<PtrDereference>()
         object : IAstVisitor {
-            override fun visit(ptrDereference: PtrDereference) {
-                derefs.add(ptrDereference)
-                super.visit(ptrDereference)
+            override fun visit(deref: PtrDereference) {
+                derefs.add(deref)
+                super.visit(deref)
             }
         }.let { visitor -> startSub.accept(visitor) }
         derefs.size shouldBe 2

@@ -283,12 +283,13 @@ class StackFrameLayout(
     ): Set<String> {
         val edges = mutableMapOf<String, MutableSet<String>>()
         for (sub in program.allSubs())
-            edges.getOrPut(sub.label) { mutableSetOf() }
-        for ((callee, refs) in callSites) {
+            if (sub.label !in edges)
+                edges[sub.label] = mutableSetOf()
+        for ((val callee = key, val refs = value) in callSites) {
             for (ref in refs) {
                 val outs = edges.getOrPut(ref.caller) { mutableSetOf() }
-                if (outs.add(callee))
-                    edges.getOrPut(callee) { mutableSetOf() }
+                if (outs.add(callee) && callee !in edges)
+                    edges[callee] = mutableSetOf()
             }
         }
         // an indirect call could dispatch to any subroutine whose address is taken
@@ -842,11 +843,12 @@ class StackFrameLayout(
             // a loop chunk aggregates its own body, which forEachChunk visits separately anyway
             if (chunk is IRLoopChunk) return@forEachChunk
             val used = chunk.usedRegisters()
-            for ((reg, type) in used.regsTypes)
+            for ((val reg = key, val type = value) in used.regsTypes)
                 result[reg.num] = type
             // float registers are not typed in regsTypes; all of them are floats
             for (reg in used.readRegs.keys + used.writeRegs.keys)
-                result.getOrPut(reg.num) { IRDataType.FLOAT }
+                if (reg.num !in result)
+                    result[reg.num] = IRDataType.FLOAT
         }
         return result
     }

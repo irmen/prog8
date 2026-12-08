@@ -158,12 +158,10 @@ internal class VariousCleanups(val program: Program, val errors: IErrorReporter,
     override fun after(scope: AnonymousScope, parent: Node): Iterable<AstModification> {
         return if(parent is IStatementContainer)
             listOf(AstScopeFlatten(scope, parent as IStatementContainer))
-        else {
-            if(scope.statements.any {it is VarDecl}) {
-                throw FatalAstException("there are leftover vardecls in the nested scope at ${scope.position}, they should have been moved/placed in the declaration scope (subroutine) by now")
-            }
-            noModifications
-        }
+        else
+            // the scope is attached to a non-container statement (loop, if, ...); vardecls that
+            // the desugarer introduced into it must still go to the subroutine declaration scope
+            NestedVarDeclHoisting.modifications(scope, parent, program)
     }
 
     override fun after(typecast: TypecastExpression, parent: Node): Iterable<AstModification> {
@@ -379,13 +377,17 @@ internal class VariousCleanups(val program: Program, val errors: IErrorReporter,
             // optimize boolean constant comparisons
             val leftDt = expr.left.inferType(program).getOrUndef()
             val rightDt = expr.right.inferType(program).getOrUndef()
-            if(expr.operator=="==") {
+            if(expr.operator=="==" || expr.operator=="!=") {
                 if(rightDt.isBool && leftDt.isBool) {
                     val rightConstBool = rightConstVal?.asBooleanValue
-                    if(rightConstBool==true) {
-                        return listOf(AstReplaceNode(expr, expr.left, parent))
+                    if(rightConstBool!=null) {
+                        val keepLeft = if(expr.operator=="==") rightConstBool else !rightConstBool
+                        val replacement = if(keepLeft) expr.left else invertCondition(expr.left, program)
+                        return listOf(AstReplaceNode(expr, replacement, parent))
                     }
                 }
+            }
+            if(expr.operator=="==") {
                 if (rightConstVal?.number == 1.0) {
                     if (rightDt != leftDt && !(leftDt.isPointer && rightDt.base == options.compTarget.pointerBaseType)) {
                         val dt = if(leftDt.isPointer) options.compTarget.pointerBaseType else leftDt.base
@@ -406,12 +408,6 @@ internal class VariousCleanups(val program: Program, val errors: IErrorReporter,
                 }
             }
             if (expr.operator=="!=") {
-                if(rightDt.isBool && leftDt.isBool) {
-                    val rightConstBool = rightConstVal?.asBooleanValue
-                    if(rightConstBool==false) {
-                        listOf(AstReplaceNode(expr, expr.left, parent))
-                    }
-                }
                 if (rightConstVal?.number == 1.0) {
                     if(rightDt!=leftDt && !(leftDt.isPointer && rightDt.base == options.compTarget.pointerBaseType)) {
                         val dt = if(leftDt.isPointer) options.compTarget.pointerBaseType else leftDt.base

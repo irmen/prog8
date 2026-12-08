@@ -503,9 +503,9 @@ class Prog8TextDocumentService: TextDocumentService {
                         "hwinfo", "icon", "iffparse",
                         "intuition", "lineclip", "lists", "lowlevel", "math", "mobs", "monogfx",
                         "palette", "petgfx", "petsnd", "playfield", "prog8_lib", "prog8_math",
-                        "psg", "ptplayer", "serial", "sorting", "sound",
+                        "psg", "ptplayer", "serial", "sockets", "sorting", "sound",
                         "sprites", "strings", "syslib", "test_stack", "textio",
-                        "timer", "trackdisk", "utility", "vera", "vera_gfx", "vera_palette",
+                        "timer", "trackdisk", "usergroup", "utility", "vera", "vera_gfx", "vera_palette",
                         "vera_psg", "vera_sprites", "vera_text", "verafx", "wavfile"
                     )
                     

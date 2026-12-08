@@ -35,9 +35,10 @@ skill covers `.p8` source and `.p8ir` intermediate representation for the
   final program artifact (all other output files then land beside it).
 
 For CX16 emulator programs, use `%encoding iso`, call `txt.iso()` in `start`,
-and finish with `sys.poweroff_system()`. CBM targets use PETSCII by default;
-avoid uppercase in test output unless intentional graphics. The virtual target
-uses ISO when configured with `%encoding iso` and `txt.iso()`.
+and finish with `sys.poweroff_system()` (SMC power-off, which makes x16emu exit
+instead of idling at BASIC). CBM targets use PETSCII by default; avoid uppercase
+in test output unless intentional graphics. The virtual target uses ISO when
+configured with `%encoding iso` and `txt.iso()`.
 
 On any CBM machine with PETSCII (this includes the Commander X16), files
 on disk must only consist of 'safe' characters (`a-z`, `0-9`, `.-+!%`).
@@ -179,6 +180,13 @@ Never hardcode array bounds in `for` loops: use `len(array)-1` (or
 `sizeof(thing)-1` where `len()` doesn't apply) as the upper bound instead of
 a magic number, so the loop stays correct if the size changes.
 Use `if_cs`, `if_cc`, `if_z`, and `if_nz` for direct CPU-flag branches.
+The containment check `if x in [1, 5, 9]` tests membership in a constant
+array literal (its elements must be compile-time constants; longer literals
+are rewritten to a runtime array scan). The operand may also be an array
+variable whose values are only known at runtime, a range
+(`if x in 10 to 100`), or a string. Use it instead of long
+`x==1 or x==5 or x==9` lists; it scans the values linearly, and unlike
+`when` it also works with runtime arrays and ranges.
 
 ## Subroutines and Assembly
 
@@ -221,6 +229,99 @@ Use `if_cs`, `if_cc`, `if_z`, and `if_nz` for direct CPU-flag branches.
   workflow that relies on assembling m68k code (amiga500, amiga1200, qemu68k)
   with `vasm` cannot run there; use `writeAssembly = true, assemble = false` and
   inspect the generated `.asm` text instead.
+
+### x16emu (cx16) flags for testing and debugging
+
+Full list in `~/Documents/prog8-dev-resources/x16-emulator.md`; the ones that
+matter for scripted/headless runs:
+
+**Always bound an emulator run.** Every x16emu invocation must either have a
+host timeout (`timeout 120 x16emu ...`) or a guaranteed self-termination path.
+Otherwise the emulator can sit forever at the BASIC `READY` prompt and the
+agent blocks waiting for nothing to happen. Known termination mechanisms:
+- the program ends with `sys.poweroff_system()` (SMC power-off, exit status 0);
+- from BASIC, the `POWEROFF` command powers the machine off as well;
+- `%asm {{ jmp $ffff }}` makes the emulator write a system dump and quit
+  (see the `-dump` bullet below; set `$9FB4` to 0 to exit without the dump).
+
+For unattended runs use both: a `timeout` on the shell command as a safety net
+AND a program that terminates itself.
+
+- `-testbench` is the only headless mode (no SDL init at all, so no display
+  needed). The practical Prog8 route is a headless run to completion:
+  `timeout 120 x16emu -testbench -prg test.prg -run -echo iso` runs the program
+  with no window and puts its `txt.print` output on host stdout. The program
+  must end with `sys.poweroff_system()` to make the emulator exit (status 0);
+  otherwise it returns to the BASIC prompt and keeps running. The ROM boot
+  screen (escape sequences) is echoed first, so grep for your own marker
+  instead of reading the first lines.
+- Without `-run`, `-testbench` instead exposes a line protocol on stdin/stdout
+  for ROM-level unit tests (see `~/Projects/cx16/x16-rom/test/unit/testutil.py`):
+  it prints `RDY`, then accepts `RUN nnnn`, `RQM nnnn` (read memory), `RQA`/`RQX`/
+  `RQY`/`RST`/`RSP` (read registers), `STM nnnn vv`, `FLM aaaa bbbb vv`, `STA`/
+  `STX`/`STY`/`SST`/`SSP nn`, `RAM nn`, `ROM nn` (4 hex digits for 16-bit, 2 for
+  8-bit). `-prg file.prg` loads the program first; `RUN` the entry address from
+  the PRG's BASIC stub (e.g. `0817` for a typical Prog8 cx16 program, not the
+  `$0801` load address). `RUN` returns through the `$FFFD` trap, which prints
+  `RDY` again. A normal Prog8 program never gets there: when `start` ends it
+  pushes `sys.reset_system` and resets the machine, so use the protocol only for
+  pre-run memory setup, or for hand-written 6502 test code.
+- Under `-testbench`, an `stp` instruction (inline asm `%asm {{ stp }}`) prints
+  `STP` on stdout and execution continues. Use it as a checkpoint marker your
+  test runner can wait for; with `-debug` it breaks into the debugger instead.
+- Headless skips video and audio stepping, so there are no VSYNC/frame IRQs.
+  `sys.waitvsync()`, `sys.wait()`, raster IRQs and frame-based graphics do not
+  work under `-testbench`; use it for logic, memory and text-output tests.
+- `-echo iso` (or `raw`, or bare `-echo` for cooked) mirrors every KERNAL/BASIC
+  `CHROUT` to host stdout, so `txt.print` output can be grepped from a shell.
+  Also settable at runtime with `emudbg.EMU_ECHO_MODE` (`3` = ISO).
+- `-debug [addr]` enables the F12 debugger with an optional initial breakpoint.
+- `-memorystats stats.txt` writes per-address read/write counts on exit (hotspot
+  profiling); `-log KSV` logs keyboard/speed/video I/O; `-trace [addr]` prints an
+  instruction trace (only in a build compiled with `TRACE`); `-rockwell`
+  silences the warning for Rockwell instructions (SMB/RMB/BBR/BBS) in hand-written
+  asm.
+- `-wuninit` warns on reads of uninitialized memory; `-zeroram` makes startup RAM
+  deterministic (default is random) - use it for reproducible runs; `-fsroot
+  <dir>` roots HostFS (device 8) at a directory for file-I/O tests.
+- To inspect RAM after a Prog8 run, end the program with `%asm {{ jmp $ffff }}`:
+  PC reaching `$FFFF` makes x16emu write a system dump and quit. `-dump CRBV`
+  selects the contents (default `RB` = RAM + banked RAM, 40 KiB + `-ram` size);
+  write `0` to `$9FB4` (`emudbg.EMU_SAVE_ON_EXIT`) to exit without the dump.
+- `-warp` runs a windowed session as fast as possible (headless `-testbench` is
+  already unthrottled); `-mhz 1..40` pins the CPU clock for benchmarking (pair
+  with `%import emudbg` and `emudbg.cpu_cycles()`); `-sound none` disables audio;
+  `-gif out.gif` / `-wav out.wav` record the screen/audio of a windowed run (they
+  are fed from video/audio frames, so they capture nothing under `-testbench`).
+
+For test output that does not depend on `-echo`: `%import emudbg` and use
+`emudbg.console_write(string)` / `emudbg.console_chrout(ubyte)` /
+`emudbg.console_nl()` (they write to host stdout via `$9FBB`), or
+`emudbg.console_value1/2(value)` which print `User debug 1/2: $xx`. These are
+guarded by `emudbg.is_emulator()`, so they are harmless on real hardware. Keep
+strings ISO-encoded (`%encoding iso`) and use `console_nl()`, not `'\n'`.
+
+### VICE (c64/c128/pet) test runs
+
+VICE has no `POWEROFF` command, so the same bounding rule applies: always wrap
+the invocation in `timeout` AND give the emulator a way to end:
+
+- `-limitcycles N` quits after N cycles with exit status 1 ("cycle limit
+  reached"). Use it for programs that may never return to BASIC.
+- To exit cleanly (status 0) when a program ends at the BASIC prompt:
+  `-initbreak ready -moncommands cmds.txt` with `quit` in `cmds.txt`. The
+  breakpoint fires at the FIRST `READY`, so do not combine it with
+  `-autostart` (it stops before the program runs); use `-limitcycles` there.
+- Headless: `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy x64sc -warp
+  -sounddev dummy ...` runs with no window.
+- Evidence: `-exitscreenshot out.png` saves the final screen on exit (works
+  with dummy video). At a monitor break, the command file can dump memory
+  first, e.g. `save "screen.bin" 0 0400 07e7` for screen RAM, then `quit`.
+- There is no `-echo` equivalent: VICE does not mirror CHROUT to stdout.
+  Capture results from memory dumps/screenshots, or have the program write to
+  a filesystem device (`-devicebackend8 1 -fs8 <dir>`).
+- `-autostart file.prg` loads and runs a program; `-keybuf 'RUN\n'` injects
+  keyboard input; `-nativemonitor` drives the monitor from stdin.
 
 
 ## Searching

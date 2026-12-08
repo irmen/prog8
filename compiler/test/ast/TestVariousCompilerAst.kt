@@ -1827,6 +1827,95 @@ main {
         compileText(VMTarget(), optimize=false, src, outputDir, writeAssembly=false) shouldNotBe null
     }
 
+    test("on..goto with array-indexed selector inside for-loop body (issue 255)") {
+        // the desugarer of `on mode[index] goto` introduces an auto temp to avoid evaluating the
+        // array access multiple times; that temp vardecl must be hoisted to the subroutine scope,
+        // not left in the loop body (which is not an IStatementContainer)
+        val src="""
+main {
+    ubyte @requirezp index
+    ubyte[16] mode
+    word result
+
+    sub start() {
+        for index in 0 to cx16.r3L {
+            on mode[index] goto (first, second, third)
+            first:
+                result = cx16.r0s
+                goto done
+            second:
+                result = cx16.r1s
+                goto done
+            third:
+                result = cx16.r2s
+            done:
+                cx16.r4s = result
+        }
+    }
+}"""
+
+        val result = compileText(Cx16Target(), optimize=false, src, outputDir, writeAssembly=false).shouldNotBeNull()
+        compileText(C64Target(), optimize=false, src, outputDir, writeAssembly=false) shouldNotBe null
+        val start = result.compilerAst.entrypoint  // the main.start subroutine itself
+        start.statements.any { it is VarDecl && it.name.startsWith("auto_heap_value") } shouldBe true
+        val loop = start.statements.filterIsInstance<ForLoop>().single()
+        loop.body.statements.none { it is VarDecl } shouldBe true
+    }
+
+    test("on..goto with complex selector inside if body hoists its temp to the subroutine") {
+        // pre-existing latent gap: any genuinely complex on..goto selector (not just array-indexed)
+        // allocates a temp; inside a nested scope that temp used to trip the leftover-vardecl check
+        val src="""
+main {
+    ubyte[8] mode
+    word result
+    sub start() {
+        if_cs {
+            on mode[3]+1 goto (first, second)
+            first:
+                result = 1
+                goto done
+            second:
+                result = 2
+            done:
+                result += 100
+        }
+    }
+}"""
+
+        val result = compileText(Cx16Target(), optimize=false, src, outputDir, writeAssembly=false).shouldNotBeNull()
+        compileText(VMTarget(), optimize=false, src, outputDir, writeAssembly=false) shouldNotBe null
+        val start = result.compilerAst.entrypoint  // the main.start subroutine itself
+        start.statements.any { it is VarDecl && it.name.startsWith("auto_heap_value") } shouldBe true
+        val branch = start.statements.filterIsInstance<ConditionalBranch>().single()
+        branch.truepart.statements.none { it is VarDecl } shouldBe true
+    }
+
+    test("struct field write through pointer temp inside for-loop body is hoisted") {
+        // same class of bug: the dot-expression assignment desugarer emits an AnonymousScope
+        // containing its address temp vardecl; inside a loop body that temp must move up too
+        val src="""
+main {
+    struct Point {
+        uword x
+        ubyte y
+    }
+    sub start() {
+        pointer buffer = $2200
+        for ubyte i in 0 to 3 {
+            (buffer as ^^Point).x = i
+        }
+    }
+}"""
+
+        val result = compileText(Cx16Target(), optimize=false, src, outputDir, writeAssembly=false).shouldNotBeNull()
+        compileText(C64Target(), optimize=false, src, outputDir, writeAssembly=false) shouldNotBe null
+        val start = result.compilerAst.entrypoint  // the main.start subroutine itself
+        start.statements.any { it is VarDecl && it.name.startsWith("auto_heap_value") } shouldBe true
+        val loop = start.statements.filterIsInstance<ForLoop>().single()
+        loop.body.statements.none { it is VarDecl } shouldBe true
+    }
+
     test("breakpoint after expression") {
         val src="""
 main {

@@ -670,5 +670,32 @@ main {
         val addressLines = assembly.lines().filter { it.contains("adc") || it.contains("sta") || it.contains("lda") }
         addressLines.any { it.contains("p8v_wordarray") && !it.contains("_lsb") && !it.contains("_msb") } shouldBe false
     }
+
+    test("split array comparison in if-condition uses lsb/msb symbols") {
+        val text = """
+%import textio
+main {
+    uword [4] wordarray = [10, 20, 30, 40]
+    uword @shared count = 5
+
+    sub start() {
+        if count < wordarray[2] {
+            txt.print("less\n")
+        }
+    }
+}"""
+        val result = compileText(Cx16Target(), false, text, outputDir, writeAssembly = true)!!
+        val assemblyFile = result.compilationOptions.outputDir.resolve(result.compilerAst.name + ".asm")
+        val assembly = assemblyFile.readText()
+
+        // Verify comparison uses _lsb/_msb symbols for the split array element
+        assembly.shouldContainInOrder("p8b_main.p8v_wordarray_lsb+2")
+        assembly.shouldContainInOrder("p8b_main.p8v_wordarray_msb+2")
+
+        // Verify that the base (contiguous) array symbol is NOT used in the comparison
+        val comparisonLines = assembly.lines().filter { it.contains("cmp") || it.contains("sbc") }
+        comparisonLines.any { it.contains("p8v_wordarray") && !it.contains("_lsb") && !it.contains("_msb") } shouldBe false
+    }
+
 })
 

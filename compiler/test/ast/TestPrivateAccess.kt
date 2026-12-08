@@ -28,6 +28,120 @@ class TestPrivateAccess : FunSpec({
         errors.errors[0] shouldContain "cannot access private variable 'M.x' from outside its block"
     }
 
+    test("cannot index private array from outside its block") {
+        val text = """
+            M {
+                private ubyte[1] secrets
+            }
+            main {
+                sub start() {
+                    ubyte v = M.secrets[0]
+                }
+            }
+        """.trimIndent()
+        val errors = ErrorReporterForTests(keepMessagesAfterReporting = true)
+        compileText(VMTarget(), true, text, outputDir, errors = errors) shouldBe null
+        errors.errors.size shouldBe 1
+        errors.errors[0] shouldContain "cannot access private variable 'M.secrets' from outside its block"
+    }
+
+    test("cannot dereference private pointer from outside its block") {
+        val text = """
+            M {
+                public ubyte[4] buf
+                private ^^ubyte p = &&buf
+            }
+            main {
+                sub start() {
+                    ubyte v = M.p^^
+                }
+            }
+        """.trimIndent()
+        val errors = ErrorReporterForTests(keepMessagesAfterReporting = true)
+        compileText(VMTarget(), true, text, outputDir, errors = errors) shouldBe null
+        errors.errors.size shouldBe 1
+        errors.errors[0] shouldContain "cannot access private variable 'M.p' from outside its block"
+    }
+
+    test("cannot index and dereference private pointer from outside its block") {
+        val text = """
+            M {
+                public ubyte[4] buf
+                private ^^ubyte p = &&buf
+            }
+            main {
+                sub start() {
+                    ubyte v = M.p[0]^^
+                }
+            }
+        """.trimIndent()
+        val errors = ErrorReporterForTests(keepMessagesAfterReporting = true)
+        compileText(VMTarget(), true, text, outputDir, errors = errors) shouldBe null
+        errors.errors.size shouldBe 1
+        errors.errors[0] shouldContain "cannot access private variable 'M.p' from outside its block"
+    }
+
+    test("cannot access field of private struct instance from outside its block") {
+        val text = """
+            M {
+                public struct S { ubyte f }
+                private S instance
+                public sub setup() { instance.f = 1 }
+            }
+            main {
+                sub start() {
+                    M.setup()
+                    ubyte v = M.instance.f
+                }
+            }
+        """.trimIndent()
+        val errors = ErrorReporterForTests(keepMessagesAfterReporting = true)
+        compileText(VMTarget(), true, text, outputDir, errors = errors) shouldBe null
+        errors.errors.size shouldBe 1
+        errors.errors[0] shouldContain "cannot access private variable 'M.instance.f' from outside its block"
+    }
+
+    test("cannot index array field of private struct instance from outside its block") {
+        val text = """
+            M {
+                public struct S { ubyte[2] arr }
+                private S inst
+                public sub setup() { inst.arr[0] = 1 }
+            }
+            main {
+                sub start() {
+                    M.setup()
+                    ubyte v = M.inst.arr[0]
+                }
+            }
+        """.trimIndent()
+        val errors = ErrorReporterForTests(keepMessagesAfterReporting = true)
+        compileText(VMTarget(), true, text, outputDir, errors = errors) shouldBe null
+        errors.errors.size shouldBe 1
+        errors.errors[0] shouldContain "cannot access private variable 'M.inst.arr' from outside its block"
+    }
+
+    test("cannot access field through private struct pointer from outside its block") {
+        val text = """
+            M {
+                public struct S { ubyte f }
+                public S spub
+                private ^^S p
+                public sub setup() { p = &&spub }
+            }
+            main {
+                sub start() {
+                    M.setup()
+                    ubyte v = M.p.f
+                }
+            }
+        """.trimIndent()
+        val errors = ErrorReporterForTests(keepMessagesAfterReporting = true)
+        compileText(VMTarget(), true, text, outputDir, errors = errors) shouldBe null
+        errors.errors.size shouldBe 1
+        errors.errors[0] shouldContain "cannot access private variable 'M.p.f' from outside its block"
+    }
+
     test("cannot access private subroutine from outside its block") {
         val text = """
             M {

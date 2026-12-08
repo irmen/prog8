@@ -237,13 +237,17 @@ class ExpressionSimplifier(private val program: Program, private val errors: IEr
         }
 
         // optimize boolean constant comparisons
-        if(expr.operator=="==") {
+        if(expr.operator=="==" || expr.operator=="!=") {
             if(rightDt.isBool && leftDt.isBool) {
                 val rightConstBool = rightVal?.asBooleanValue
-                if(rightConstBool==true) {
-                    return listOf(AstReplaceNode(expr, expr.left, parent))
+                if(rightConstBool!=null) {
+                    val keepLeft = if(expr.operator=="==") rightConstBool else !rightConstBool
+                    val replacement = if(keepLeft) expr.left else invertCondition(expr.left, program)
+                    return listOf(AstReplaceNode(expr, replacement, parent))
                 }
             }
+        }
+        if(expr.operator=="==") {
             if (rightVal?.number == 1.0) {
                 if (rightDt != leftDt && !(leftDt.isPointer && rightDt.isUnsignedWord)) {
                     val dt = when {
@@ -270,12 +274,6 @@ class ExpressionSimplifier(private val program: Program, private val errors: IEr
             }
         }
         if (expr.operator=="!=") {
-            if(rightDt.isBool && leftDt.isBool) {
-                val rightConstBool = rightVal?.asBooleanValue
-                if(rightConstBool==false) {
-                    listOf(AstReplaceNode(expr, expr.left, parent))
-                }
-            }
             if (rightVal?.number == 1.0) {
                 if(rightDt!=leftDt && !(leftDt.isPointer && rightDt.isUnsignedWord)) {
                     val dt = when {

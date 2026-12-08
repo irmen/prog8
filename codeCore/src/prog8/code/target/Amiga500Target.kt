@@ -64,6 +64,11 @@ class Amiga500Target: ICompilationTarget,
             // from here, non-standard libraries are listed
             100 to "AsyncIO",
             101 to "AHI",        // ahi.device base (amiga1200 target only, 68020+, used by the low-level ahi.* LVOs)
+            102 to "Socket",     // bsdsocket.library base (TCP/IP stack: Roadshow/AmiTCP/Miami); opened on demand
+            103 to "UserGroup",  // usergroup.library base; opened on demand
+            104 to "AmiSSLMaster", // amisslmaster.library (AmiSSL v5+); opened on demand
+            105 to "AmiSSL",      // amissl.library; opened on demand
+            106 to "AmiSSLExt",   // amisslext.library (OS3 split API); opened on demand
         )
     }
 

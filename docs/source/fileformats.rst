@@ -164,23 +164,43 @@ Offset  Type      Meaning
 0x08    sword     origin X (hotspot, usually 0)
 0x0A    sword     origin Y (hotspot, usually 0)
 0x0C    uword     number of colour bitplanes, 1 to 8
-0x0E    ubyte     is_aga: 0 = ECS, 1 = AGA
-0x0F    ubyte     reserved, must be 0
+0x0E    uword     options bit field (see below)
 0x10    uword     palette entries (2^planes, or 0 = external)
 0x12    uword     palette size in bytes (0 if omitted)
 0x14    ulong     total compressed payload size
 0x18    ulong[9]  compressed size per plane; index 8 = mask
 ======  ========  ===========================================
 
+The options field has these bits:
+
+======  ======  ==========================================================
+Bit     Value   Meaning
+======  ======  ==========================================================
+0       $0001   ``AGA``: palette entries are packed ``0x00RRGGBB``
+1       $0002   ``EHB``: display with extra half-brite (6 planes)
+2       $0004   ``HAM``: display in hold-and-modify (6 or 8 planes)
+======  ======  ==========================================================
+
+``EHB`` and ``HAM`` are mutually exclusive. ``HAM`` with 8 planes requires
+``AGA``. In ``HAM``/``EHB`` mode only the base palette is meaningful
+(16 colours for HAM6, 32 for EHB, 64 for HAM8); the remaining entries are
+ignored by the display.
+
+There are no hires or interlace option bits: the displaying system may
+choose the display configuration as it sees fit. Note that more than 4
+planes without ``AGA`` is lores-only on ECS/OCS (hires display needs AGA);
+the converter warns about such files, and the readers enforce a
+displayable mode.
+
 The palette follows the header:
 
-* **ECS mode** (``is_aga`` = 0): an array of uwords in ``$0RGB`` format, four
-  bits per channel. The exporter converts 8-bit channels with
+* **ECS mode** (``AGA`` clear): an array of uwords in ``$0RGB`` format,
+  four bits per channel. The exporter converts 8-bit channels with
   ``(value * 15 + 135) >> 8``.
-* **AGA mode** (``is_aga`` = 1): an array of ulongs in packed ``0x00RRGGBB``
-  format, one per colour. This is *not* the 32-bit table ``LoadRGB32``
-  expects; convert it before loading (on ECS the corresponding call is
-  ``LoadRGB4``).
+* **AGA mode** (``AGA`` set): an array of ulongs in packed
+  ``0x00RRGGBB`` format, one per colour. This is *not* the 32-bit table
+  ``LoadRGB32`` expects; convert it before loading (on ECS the corresponding
+  call is ``LoadRGB4``).
 
 The colour plane streams follow the palette, concatenated in plane order.
 Each stream decompresses to a plane whose rows are padded to a 16-bit word
@@ -196,12 +216,19 @@ The exporter sorts the palette by luminance and moves black to index 0, which
 matches the usual Amiga convention that pen 0 is transparent.
 
 Tool and example: ``scripts/amiga-export-izx.py`` converts PNG/BMP and IFF
-ILBM input to IZX. Options: ``--aga`` (forced for more than 5 planes),
+ILBM/PBM input to IZX. IFF is decoded natively by the script (no external
+tools): plain indexed ILBM and PBM are reconstructed into the normal
+quantize path, while EHB/HAM ILBM keeps its raw bitplanes and base palette so
+it exports as IZX with the ``EHB``/``HAM`` options set. ``--ehb`` encodes any
+input as Extra Half-Brite (6 planes, 32 base colors plus halves, computed
+natively), and ``--ham`` encodes HAM6 via the external ``abc2`` tool
+(HAM8 output is not generated, only passed through). Options: ``--aga``
+(forced for more than 5 planes),
 ``--max-colors``, ``--dither none|fs|ordered4|ordered8``, ``--no-palette``,
 ``--origin X Y``, ``--mask-from-alpha``, ``--info`` and ``--display``. It needs
-the ``salvador`` executable for ZX0 compression, and ImageMagick ``convert`` to
-read IFF input. ``examples/amiga/izxreader.p8`` loads a file into a 320x256
-screen, clipping anything larger and skipping the mask.
+the ``salvador`` executable for ZX0 compression. ``examples/amiga/izxreader.p8``
+loads a file into a 320x256 screen, clipping anything larger and skipping the
+mask.
 
 IFF (Amiga only)
 """"""""""""""""

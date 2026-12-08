@@ -28,7 +28,7 @@
                     <a href="#v14">New in V14</a>
                     <a href="#workflow">Workflow</a>
                     <a href="#editors">Editors</a>
-                    <a href="#clankers">Clankers</a>
+                    <a href="#agents">Agents</a>
                     <a href="#community">Community</a>
                 </nav>
             </div>
@@ -46,9 +46,10 @@
                     <h1 id="hero-title">A modern language<br><span>for retro machines.</span></h1>
                     <p class="hero-promise">Fast programs with minimal effort.</p>
                     <p class="hero-copy">
-                        <strong>Prog8</strong> is a cross-compiler for 6502-family and M68000-family computers.
-                        Its richest built-in support is for Commodore 8-bit systems and the Amiga, while custom
-                        target files extend it to other 6502 hardware. Develop on Linux, macOS, Windows or another
+                        <strong>Prog8</strong> is a modern programming language with an optimizing cross-compiler for 6502-family and M68000-family computers.
+                        You write readable, structured, type-checked code, and the compiler turns it into compact native programs.
+                        Its richest built-in support is for Commodore 8-bit systems and the Amiga.
+                        Develop on Linux, macOS, Windows or another
                         modern desktop OS and produce a native program for the machine you choose.
                     </p>
                     <div class="hero-cta">
@@ -69,10 +70,18 @@
                             <span>cross-compile / target selection</span>
                         </div>
                         <div class="terminal-body">
+                            <p class="comment"># a complete Prog8 program</p>
+                            <p><span class="prompt">$</span> <span class="command">cat hello.p8</span></p>
+                            <p class="fileline">%import textio</p>
+                            <p class="fileline">main {</p>
+                            <p class="fileline">    sub start() {</p>
+                            <p class="fileline">        txt.print("hello world!\n")</p>
+                            <p class="fileline">    }</p>
+                            <p class="fileline">}</p>
                             <p class="comment"># Commodore 64 - 6502 family</p>
-                            <p><span class="prompt">$</span> <span class="command">prog8c -target c64 game.p8</span></p>
+                            <p><span class="prompt">$</span> <span class="command">prog8c -target c64 hello.p8</span></p>
                             <p class="comment"># Amiga 500 - Motorola 68000</p>
-                            <p><span class="prompt">$</span> <span class="command">prog8c -target amiga500 game.p8</span></p>
+                            <p><span class="prompt">$</span> <span class="command">prog8c -target amiga500 hello.p8</span></p>
                             <p class="prompt-line"><span class="prompt">$</span><span class="terminal-cursor" aria-hidden="true">█</span></p>
                         </div>
                     </div>
@@ -280,7 +289,7 @@ repeat {
                         </details>
                         <details class="syntax-detail">
                             <summary>Cleanup and multiple return values</summary>
-                            <p><code>defer</code> runs cleanup on every normal exit from a subroutine. A routine can also return several values for parallel assignment.</p>
+                            <p><code>defer</code> runs cleanup on every normal exit from a subroutine. A routine can also return several values for parallel assignment, so the language needs no 'out' parameters or pointers to return more than one value.</p>
                             <pre><code>sub read_frame() -> bool, uword {
     ubyte file = open_file()
     defer close_file(file)
@@ -384,6 +393,11 @@ pointer_size = 2</code></pre>
                                     </tr>
                                 </thead>
                                 <tbody>
+                                    <tr>
+                                        <th scope="row">Syntax</th>
+                                        <td>Statements need no separators or terminators; newlines are for readability. <code>;</code> starts a line comment, and symbols need no forward declarations.</td>
+                                        <td>Every statement ends with a semicolon, and headers or prototypes must come before use.</td>
+                                    </tr>
                                     <tr>
                                         <th scope="row">Arithmetic</th>
                                         <td>Byte, word and long have fixed widths, and calculations stay in the declared type. No hidden promotions means predictable results and compact code.</td>
@@ -624,14 +638,14 @@ pointer_size = 2</code></pre>
             </div>
         </section>
 
-        <section class="section section--compact" id="clankers" aria-labelledby="clankers-title">
+        <section class="section section--compact" id="agents" aria-labelledby="agents-title">
             <div class="wrap">
                 <div class="section-heading">
-                    <p class="section-kicker">09 / Clankers 🤖</p>
-                    <h2 id="clankers-title">Coding agents that know Prog8.</h2>
+                    <p class="section-kicker">09 / Agents</p>
+                    <h2 id="agents-title">Coding agents that know Prog8.</h2>
                     <p>The repository ships agent skills and a review prompt, so an AI assistant can follow the language instead of guessing.</p>
                 </div>
-                <div class="clankers-panel">
+                <div class="agents-panel">
                     <div>
                         <h3>Language and assembly skills</h3>
                         <p><code>prog8-coder</code> covers syntax, data types, standard library guidance and common pitfalls. For inline assembly, <code>asm6502-coder</code> and <code>m68k-coder</code> add 64tass and vasm syntax, register conventions and calling rules.</p>
@@ -642,7 +656,7 @@ pointer_size = 2</code></pre>
                     </div>
                 </div>
                 <p class="target-footnote">Read <a href="https://prog8.readthedocs.io/en/latest/introduction.html#aiassist">AI assisted development</a> in the manual, or browse the <a href="https://github.com/irmen/prog8/tree/master/.agents/skills">agent skills</a> and <a href="https://github.com/irmen/prog8/blob/master/.agents/prompts/review-p8.md">review prompt</a>.</p>
-                <p class="clankers-note">Please use generative AI responsibly.</p>
+                <p class="agents-note">Please use generative AI responsibly.</p>
             </div>
         </section>
 

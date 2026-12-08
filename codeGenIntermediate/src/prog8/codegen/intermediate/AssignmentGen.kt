@@ -263,7 +263,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
 
         if(pointerDeref!=null) {
             val startpointer = pointerDeref.startpointer
-            if (startpointer.type.isStructInstance && pointerDeref.chain.size == 1 && startpointer is PtIdentifier) {
+            if (startpointer.type.isStructInstance && !pointerDeref.derefLast && pointerDeref.chain.size == 1) {
                 val struct = startpointer.type.subType as? StStruct
                 if (struct != null) {
                     val field = struct.getField(pointerDeref.chain[0], codeGen.program.memsizer)
@@ -272,7 +272,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
                         val memAddress = exprGen.structInstanceMemAddress(startpointer.name)
                         val instanceLabel = if (memAddress != null) null else exprGen.structInstanceLabel(startpointer.name)
                         val fieldOffset = field.second
-                        val memRef = if (memAddress != null) IRMemory.direct(memAddress, fieldOffset.toInt()) else IRMemory.direct(instanceLabel!!, fieldOffset)
+                        val memRef = if (memAddress != null) IRMemory.direct(memAddress, fieldOffset) else IRMemory.direct(instanceLabel!!, fieldOffset)
                         if (!field.first.isFloat && (augAssign.operator == "+=" || augAssign.operator == "-=") &&
                                 (value.asConstInteger() == 1 || value.asConstInteger() == 2)) {
                             val fieldVmDt = codeGen.irType(field.first)
@@ -844,7 +844,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
                 }
                 pointerDeref != null -> {
                     val startpointer = pointerDeref!!.startpointer
-                    if (startpointer.type.isStructInstance && pointerDeref!!.chain.size == 1 && startpointer is PtIdentifier) {
+                    if (startpointer.type.isStructInstance && !pointerDeref!!.derefLast && pointerDeref!!.chain.size == 1) {
                         val struct = startpointer.type.subType as? StStruct
                         if (struct != null) {
                             val field = struct.getField(pointerDeref!!.chain[0], codeGen.program.memsizer)
