@@ -97,6 +97,7 @@
       <item>str</item>
       <item>struct</item>
       <item>ubyte</item>
+      <item>union</item>
       <item>uword</item>
       <item>void</item>
       <item>word</item>
