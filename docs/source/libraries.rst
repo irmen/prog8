@@ -951,8 +951,25 @@ Provides definitions for the ROM/Kernal subroutines and utility routines dealing
 
 ``parse (stringvalue)``
     Parses the string value as floating point number.
-    Warning: this routine may stop working on the Commander X16 when a new ROM version is released,
-    because it uses an internal BASIC routine. Then it will require a fix.
+    Like BASIC's ``VAL``, parsing stops at the first character that is not part of the number, so
+    ``"12a34"`` gives 12.0, and an empty string gives 0.0.
+
+    .. warning::
+        On the Commander X16 this routine calls the Kernal's ``VAL_1`` entry, which parses through
+        BASIC's ``FIN``/``CHRGET`` code. It therefore requires ROM R47 or newer and the BASIC zero page
+        (``$E1-$E2`` and ``$E7-$F3``) to be intact, and every call permanently consumes ``length+1`` bytes of
+        BASIC's string heap (``FRETOP``) and writes the string copy there. Outside BASIC nothing ever
+        releases that memory again, so repeated calls walk the heap down into the program's own RAM and
+        corrupt it at a drifting address, until the heap reaches ``STREND`` and the ROM switches to BASIC's
+        error handler. A 255 character string also takes the ROM's "string too long" error path.
+        Until the library provides a pure replacement, use the stand-alone parser in
+        ``examples/cx16/floatparse.p8`` for programs that parse strings more than once.
+
+        And as with any routine that uses an internal BASIC routine: it may also stop working when a
+        new ROM version is released. Then it will require a fix.
+
+    On the C64 this routine calls BASIC's ``FREADSTR`` instead, which likewise requires the BASIC zero
+    page (``CHRGET``/``TXTPTR``) to be intact.
 
 ``pow (base, power)``
     Raises the base to the given power.

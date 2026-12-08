@@ -91,6 +91,7 @@
       <item>bool</item>
       <item>byte</item>
       <item>const</item>
+      <item>enum</item>
       <item>float</item>
       <item>long</item>
       <item>pointer</item>
