@@ -147,7 +147,7 @@ contexts:
     - match: (\b\w+\.)
       scope: entity.name.namespace.prog8
   storage:
-    - match: (\b(ubyte|byte|word|uword|long|float|str|bool|pointer|struct|enum)\b)
+    - match: (\b(ubyte|byte|word|uword|long|float|str|bool|pointer|struct|union|enum)\b)
       scope: storage.type.prog8
     - match: (\^\^(ubyte|byte|word|uword|long|float|str|bool|pointer)\b)
       scope: storage.type.prog8
