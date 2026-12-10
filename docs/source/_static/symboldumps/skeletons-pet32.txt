@@ -1,5 +1,6 @@
 
-Prog8 compiler v14.0 by Irmen de Jong (irmen@razorvine.net)
+Prog8 compiler v14.1-SNAPSHOT by Irmen de Jong (irmen@razorvine.net)
+Prerelease version from git commit 984a0b74 in branch master
 This software is licensed under the GNU GPL 3.0, see https://www.gnu.org/licenses/gpl.html
 
 Compiling program import-all-pet32.p8
@@ -327,6 +328,7 @@ floats  {
     maxf  (float f1, float f2) -> float
     minf  (float f1, float f2) -> float
     mod  (float value, float divisor) -> float
+    parse  (str value) -> float
     pow  (float base @FAC2, float power @FAC1) -> float @FAC1
     print  (float value @FAC1) clobbers (A,X,Y)
     rad  (float angle @FAC1) -> float @FAC1

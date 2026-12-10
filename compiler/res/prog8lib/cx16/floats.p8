@@ -24,7 +24,6 @@ extsub $fe00 = AYINT() clobbers(A,X,Y)          ; fac1-> signed word in 'facmo' 
 extsub $fe03 = GIVAYF(ubyte lo @ Y, ubyte hi @ A) clobbers(A,X,Y)
 
 extsub $fe06 = FOUT() clobbers(X) -> str @ AY             ; fac1 -> string, address returned in AY
-extsub $fe09 = VAL_1(str string @XY, ubyte length @A) clobbers(A,X,Y) -> float @FAC1      ; convert ASCII string in XY and length in A, to floating point in FAC1. WARNING: only implemented in ROM 47+ (absent on older ROMs). Safer to use floats.parse() instead.
 
 ; GETADR: fac1 -> unsigned word in Y/A (might throw ILLEGAL QUANTITY) (result also in $14/15)
 ; (tip: use GETADRAY to get A/Y output; lo/hi switched to normal little endian order)
@@ -183,35 +182,6 @@ asmsub  FREADUY (ubyte value @Y) {
         jmp  GIVAYF
     }}
 }
-
-asmsub parse(str value @AY) -> float @FAC1 {
-    ; -- Parse a string value of a number to float in FAC1.
-    ;    Requires kernal R47 or newer! (depends on val_1 working)
-    %asm {{
-        ldx  VAL_1
-        cpx  #$4c       ; is there an implementation in VAL_1? (test for JMP)
-        bne  _borked    ; no, print error message
-        pha             ; yes, count the length and call rom VAL_1.
-        phy
-        jsr  prog8_lib.strlen
-        tya
-        ply
-        plx
-        jmp  VAL_1
-_borked
-        ldy  #0
--       lda  _msg,y
-        beq  +
-        jsr  cbm.CHROUT
-        iny
-        bne  -
-+       jmp  sys.exit
-
-_msg    .text 13,"?rom 47+ required for val1",13,0
-        ; !notreached!
-    }}
-}
-
 
 sub rnd() -> float {
     %asm {{

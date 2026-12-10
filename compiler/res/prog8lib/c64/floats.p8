@@ -42,7 +42,6 @@ extsub $b391 = GIVAYF(ubyte lo @ Y, ubyte hi @ A) clobbers(A,X,Y)
 
 extsub $b3a2 = FREADUY(ubyte value @ Y) clobbers(A,X,Y)     ; 8 bit unsigned Y -> float in fac1
 extsub $bc3c = FREADSA(byte value @ A) clobbers(A,X,Y)      ; 8 bit signed A -> float in fac1
-extsub $b7b5 = FREADSTR(ubyte length @ A) clobbers(A,X,Y)   ; str -> fac1, $22/23 must point to string, A=string length.  Also see parse()
 extsub $aabc = FPRINTLN() clobbers(A,X,Y)                   ; print string of fac1, on one line (= with newline) destroys fac1.  (consider FOUT + STROUT as well)
 extsub $bddd = FOUT() clobbers(X) -> uword @ AY             ; fac1 -> string, address returned in AY ($0100)
 
@@ -205,16 +204,6 @@ sub rnd() -> float {
         lda  #1
         jsr  FREADSA
         jmp  RND		; rng into fac1
-    }}
-}
-
-asmsub parse(str value @AY) -> float @FAC1 {
-    %asm {{
-        sta  $22
-        sty  $23
-        jsr  prog8_lib.strlen
-        tya
-        jmp  FREADSTR
     }}
 }
 

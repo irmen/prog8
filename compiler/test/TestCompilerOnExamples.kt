@@ -166,6 +166,7 @@ class TestCompilerOnExamplesC64: FunSpec({
             ExampleSizes("vera64-kefrenbars", c64SizeOptimized=2627, c64SizeUnoptimized=6129),
             ExampleSizes("turtle-gfx", c64SizeOptimized=2701, c64SizeUnoptimized=2812),
             ExampleSizes("wizzine", c64SizeOptimized=1055, c64SizeUnoptimized=2649),
+            ExampleSizes("floatparse/floatparse_c64", c64SizeOptimized=11679, c64SizeUnoptimized=11759),
             // boingball, cube3d, tehtriz are in BothC64andCx16
         ),
         listOf(false, true)
@@ -229,7 +230,7 @@ class TestCompilerOnExamplesCx16: FunSpec({
             ExampleSizes("cxlogo", cx16SizeOptimized=599, cx16SizeUnoptimized=2639),
             ExampleSizes("diskspeed", cx16SizeOptimized=6111, cx16SizeUnoptimized=9843),
             ExampleSizes("fileseek", cx16SizeOptimized=2462, cx16SizeUnoptimized=4294),
-            ExampleSizes("floatparse", cx16SizeOptimized=13949, cx16SizeUnoptimized=14903),
+            ExampleSizes("floatparse/floatparse_cx16", cx16SizeOptimized=12584, cx16SizeUnoptimized=13311),
             ExampleSizes("interpolation", cx16SizeOptimized=3606, cx16SizeUnoptimized=6247),
             ExampleSizes("kefrenbars", cx16SizeOptimized=2273, cx16SizeUnoptimized=5764),
             ExampleSizes("keyboardhandler", cx16SizeOptimized=412, cx16SizeUnoptimized=717),

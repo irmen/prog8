@@ -1,5 +1,6 @@
 
-Prog8 compiler v14.0 by Irmen de Jong (irmen@razorvine.net)
+Prog8 compiler v14.1-SNAPSHOT by Irmen de Jong (irmen@razorvine.net)
+Prerelease version from git commit 984a0b74 in branch master
 This software is licensed under the GNU GPL 3.0, see https://www.gnu.org/licenses/gpl.html
 
 Compiling program import-all-cx16.p8
@@ -425,7 +426,6 @@ floats  {
     SIN  () clobbers (A,X,Y) = $fe42
     SQR  () clobbers (A,X,Y) = $fe30
     TAN  () clobbers (A,X,Y) = $fe45
-    VAL_1  (str string @XY, ubyte length @A) clobbers (A,X,Y) -> float @FAC1 = $fe09
     ZEROFC  () clobbers (A,X,Y) = $fe72
     atan  (float value @FAC1) -> float @FAC1
     atan2  (float y, float x) -> float
@@ -446,7 +446,7 @@ floats  {
     minf  (float f1, float f2) -> float
     mod  (float value, float divisor) -> float
     normalize  (float value @FAC1) -> float @FAC1
-    parse  (str value @AY) -> float @FAC1
+    parse  (str value) -> float
     pow  (float base @FAC2, float power @FAC1) -> float @FAC1
     print  (float value @FAC1) clobbers (A,X,Y)
     rad  (float angle @FAC1) -> float @FAC1

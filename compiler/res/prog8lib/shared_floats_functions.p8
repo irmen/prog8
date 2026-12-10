@@ -395,4 +395,184 @@ sub interpolate(float v, float inputMin, float inputMax, float outputMin, float 
 +           rts
         }}
     }
+
+    private const ubyte MAX_DIGITS = 9      ; MFLPT5 holds 9 significant digits exactly (integers below 2^32)
+    private const ubyte NO_DIGIT = 255
+
+    ; powers of ten by binary exponent: 10^1, 10^2, 10^4, 10^8, 10^16, 10^32
+    private float[6] pow10_table = [10.0, 100.0, 10000.0, 1.0e8, 1.0e16, 1.0e32]
+
+    sub parse(str value) -> float {
+        ; -- Parse a string value of a number to float, using the FP math entries only.
+        ;    Keeps 9 significant digits (the rest only moves the decimal point), overflow saturates
+        ;    to +-MAX_FLOAT and underflow gives 0.0. Spaces are skipped, and parsing stops at the first
+        ;    other invalid character (so "12a34" gives 12.0).
+        float mantissa
+        word decimal_exp     ; tracks decimal point position
+        ubyte digits         ; significant digits accumulated in mantissa, at most MAX_DIGITS
+        ubyte round_digit    ; first digit dropped by the MAX_DIGITS cap
+        ubyte ch
+        bool negative
+
+        mantissa = 0.0
+        decimal_exp = 0
+        digits = 0
+        round_digit = NO_DIGIT
+
+        ; 1-2. Combined: Skip whitespace, parse sign
+        repeat {
+            when @(value) {
+                0 -> return 0.0  ; empty string
+                '-' -> negative=true
+                '+', ' ' -> { /* skip */ }
+                else -> break
+            }
+            value++
+        }
+
+        ; Skip leading zeros
+        while @(value) == '0' {
+            value++
+        }
+
+        ; 3-5. Combined: Parse integer part, decimal part, and explicit exponent
+        repeat {
+            ch = @(value)
+            if is_digit(ch) {
+                if digits < MAX_DIGITS {
+                    add_digit(ch)
+                    digits++
+                } else {
+                    decimal_exp++
+                    if round_digit == NO_DIGIT
+                        round_digit = ch - '0'
+                }
+            } else if ch == '.' {
+                value++
+                ; Handle leading zeros after decimal (only when mantissa is still 0)
+                if mantissa == 0 {
+                    while @(value) == '0' {
+                        decimal_exp--
+                        value++
+                    }
+                }
+                ; Read decimal digits
+                repeat {
+                    ch = @(value)
+                    if is_digit(ch) {
+                        if digits < MAX_DIGITS {
+                            add_digit(ch)
+                            digits++
+                            decimal_exp--
+                        } else if round_digit == NO_DIGIT {
+                            round_digit = ch - '0'
+                        }
+                    } else {
+                        break
+                    }
+                    value++
+                }
+                continue  ; Continue main loop
+            } else if ch == 'e' or ch == 'E' {
+                ; Handle explicit exponent (saturates at 9999, which is out of range either way)
+                value++
+                bool exp_neg = false
+                word exp_val = 0
+                repeat {
+                    ch = @(value)
+                    when ch {
+                        0 -> break
+                        '+', ' ' -> { /* skip */ }
+                        '-' -> exp_neg=true
+                        else -> {
+                            if is_digit(ch) {
+                                if exp_val < 1000 {
+                                    exp_val *= 10
+                                    exp_val += ch - '0'
+                                }
+                            } else {
+                                break
+                            }
+                        }
+                    }
+                    value++
+                }
+                if exp_neg
+                    decimal_exp -= exp_val
+                else
+                    decimal_exp += exp_val
+                break  ; Done parsing
+            } else if ch != ' ' {
+                break  ; Invalid character
+            }
+            value++
+        }
+
+        ; 6. Handle zero
+        if mantissa == 0
+            return 0.0
+
+        if round_digit != NO_DIGIT and round_digit >= 5
+            mantissa += 1.0
+
+        ; value < 10^magnitude, and the MFLPT5 range is about 2.9e-39 .. 1.7e38
+        word magnitude = decimal_exp + digits
+        if magnitude > 39
+            mantissa = sys.MAX_FLOAT
+        else if magnitude <= -39
+            return 0.0
+        else if magnitude >= 38 {
+            ; MUL10, not FMULT: the ROM's FMULT raises overflow on in-range products
+            mantissa = pow10_scale(mantissa, decimal_exp - 1)
+            if mantissa > 1.7014118345e37
+                mantissa = sys.MAX_FLOAT
+            else
+                mul10_var(&mantissa)
+        } else if decimal_exp != 0
+            mantissa = pow10_scale(mantissa, decimal_exp)
+
+        if negative
+            mantissa = -mantissa
+
+        return mantissa
+
+        inline sub is_digit(ubyte c) -> bool {
+            return c >= '0' and c <= '9'
+        }
+
+        sub pow10_scale(float x, word exponent) -> float {
+            ; x * 10^exponent, one multiply or divide per set bit of |exponent| (at most 6)
+            uword bits = abs(exponent) as uword
+            ubyte i = 0
+            while bits != 0 {
+                if (bits & 1) != 0 {
+                    if exponent < 0
+                        x /= pow10_table[i]
+                    else
+                        x *= pow10_table[i]
+                }
+                bits >>= 1
+                i++
+            }
+            return x
+        }
+
+        sub add_digit(ubyte digit) {
+            mul10_var(&mantissa)
+            mantissa += (digit - '0') as float
+        }
+
+        asmsub mul10_var(uword addr @AY) clobbers(A,X,Y) {
+            ; fac1 = mantissa at addr * 10, stored back at addr
+            %asm {{
+                sta  P8ZP_SCRATCH_W1
+                sty  P8ZP_SCRATCH_W1+1
+                jsr  floats.MOVFM
+                jsr  floats.MUL10
+                ldx  P8ZP_SCRATCH_W1
+                ldy  P8ZP_SCRATCH_W1+1
+                jmp  floats.MOVMF
+            }}
+        }
+    }
 }

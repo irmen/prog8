@@ -951,28 +951,21 @@ Provides definitions for the ROM/Kernal subroutines and utility routines dealing
 
 ``parse (stringvalue)``
     Parses the string value as floating point number.
-    Like BASIC's ``VAL``, parsing stops at the first character that is not part of the number, so
-    ``"12a34"`` gives 12.0, and an empty string gives 0.0.
+    Like BASIC's ``VAL``, spaces are skipped and parsing stops at the first character that is not part of
+    the number, so ``"12a34"`` gives 12.0, and an empty string gives 0.0.
 
-    .. warning::
-        On the Commander X16 this routine calls the Kernal's ``VAL_1`` entry, which parses through
-        BASIC's ``FIN``/``CHRGET`` code. It therefore requires ROM R47 or newer and the BASIC zero page
-        (``$E1-$E2`` and ``$E7-$F3``) to be intact, and every call permanently consumes ``length+1`` bytes of
-        BASIC's string heap (``FRETOP``) and writes the string copy there. Outside BASIC nothing ever
-        releases that memory again, so repeated calls walk the heap down into the program's own RAM and
-        corrupt it at a drifting address, until the heap reaches ``STREND`` and the ROM switches to BASIC's
-        error handler. A 255 character string also takes the ROM's "string too long" error path.
-        Until the library provides a pure replacement, use the stand-alone parser ``parse()`` in
-        ``examples/cx16/floatparse.p8`` for programs that parse strings more than once. It uses only the
-        FP math entries: no ``VAL_1``, no BASIC zero page and no string heap. It keeps 9 significant digits
-        (further digits only move the decimal point), saturates overflow to +-``MAX_FLOAT`` and returns
-        0.0 for underflow, instead of ending in BASIC's error handler.
+    The result keeps 9 significant digits: further digits only move the decimal point. A value above the
+    largest float saturates to +-``MAX_FLOAT``, and a value below the smallest float gives 0.0. No error is
+    raised in either case.
 
-        And as with any routine that uses an internal BASIC routine: it may also stop working when a
-        new ROM version is released. Then it will require a fix.
+    This routine is available on the Commander X16, the Commodore 64 and the PET 32. The three targets share
+    one implementation in the ``floats`` library code. It only uses the floating point routines of the
+    machine and the zero page variables the compiler allocates for it. It does not use BASIC's ``VAL`` or
+    ``FREADSTR``, nor the string heap, and it needs no particular ROM version.
 
-    On the C64 this routine calls BASIC's ``FREADSTR`` instead, which likewise requires the BASIC zero
-    page (``CHRGET``/``TXTPTR``) to be intact.
+    On the Amiga and QEMU 68k targets this is a native routine that uses the 68881/68882 FPU (the FPU
+    requirement is described in the compiling chapter). On the virtual target the host's number conversion
+    is used, so the digit count and the edge cases can differ from the 6502 targets.
 
 ``pow (base, power)``
     Raises the base to the given power.

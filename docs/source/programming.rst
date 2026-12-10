@@ -578,11 +578,8 @@ Directives
       to perform a system reset. (A ``system_reset`` subroutine is available in the syslib to help you do this)
     - style ``floatsafe`` -- like the previous one but also reserves the addresses that
       are required to perform floating point operations (from the BASIC Kernal). No clean exit is possible.
-      On the Commander X16 this only covers the math package's zero page area: ``floats.parse()`` goes
-      through BASIC's ``VAL_1`` and additionally uses ``$E1-$E2`` and ``$E7-$F3``, which are still part of this
-      style's free pool (they're only handed out after ``$22-$7F`` is used up). Don't call ``floats.parse()``
-      from a program that has zero page variables allocated there, see the warning in the ``floats``
-      library reference.
+      ``floats.parse()`` uses the zero page variables that the compiler allocates for it, like any other routine,
+      and the floating point work area as usual. It does not use BASIC's string heap.
     - style ``basicsafe`` -- the most restricted mode; only use the handful 'free' addresses in the ZP, and don't
       touch change anything else. This allows full use of BASIC and Kernal ROM routines including default IRQs
       during normal system operation.
