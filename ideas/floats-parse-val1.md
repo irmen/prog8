@@ -1,7 +1,7 @@
 # Design doc: floats.parse() and the ROM VAL_1 workspace side effect
 
-Status: proposal, no code changed yet; the user manual has been updated (section 5.3)
-Date: 2026-12-09
+Status: section 5.4 (pure parser) implemented in `examples/cx16/floatparse.p8` as `parse()`, not yet in the library; sections 5.1, 5.2 and 5.3 unchanged (5.3 user manual and todo entries updated)
+Date: 2026-12-09 (5.4 implementation status: 2026-12-10)
 References:
 
 - prog8 issue: <https://github.com/irmen/prog8/issues/259> ("floats.parse(str num) consumes memory in low ram with every call")
@@ -309,10 +309,19 @@ User manual (`docs/source`), done:
 
 The durable fix is a pure software string->float parser that only uses documented FP
 entry points (FMULT/FADD/FDIV/NEGOP etc.), with no ROM, zero page or heap dependency and
-no R47 requirement. A working implementation with exponent support already exists in
-`examples/cx16/floatparse.p8`. Cost is a few hundred bytes of code plus float constants.
-This should replace the VAL_1-based `floats.parse()` once validated, keeping the
-heap-redirecting wrapper only as an interim measure or not at all.
+no R47 requirement. Implemented as `parse()` in `examples/cx16/floatparse.p8`, with the
+range check, the digit cap and the power-of-ten table described below. The library
+`floats.parse()` still uses VAL_1; it should be replaced by this routine once it has been
+validated on hardware, and the heap-redirecting wrapper (5.1) is then not needed at all.
+
+Measured in x16emu (`-testbench`, cycle counter, 8 MHz). On the 8-input benchmark in the
+example (123.456, -0.001, 3.14159265358979, 1.5e20, 1e-38, 2147483647, 0.5, "  123  ") the
+pure parser is 2.6x faster than `floats.parse()` overall (9960 vs 26300 cycles per parse).
+That number is dominated by 1e-38 (ROM 102600 cycles, parser 11300) and the 15-digit input
+(ROM 54900, parser 16300). Per input the parser is 0.75x to 9x the ROM's speed. For typical
+short numbers it is about even: over 12, 3.5, -0.25, 100, 1234.5, 0.001, 42, 3.14159 the parser
+is about 1.1x overall and 0.8x on plain integers and short decimals, because each digit costs
+six FP library calls and a single scaling step costs a general FMULT/FDIVT.
 
 The issue reporter also suggests a parser ("parse_num"), but it is a narrow subset
 tailored to their tokenizer and not a general VAL replacement:
@@ -325,31 +334,35 @@ tailored to their tokenizer and not a general VAL replacement:
 | bare fraction (".5") | no, returns 0.0 | yes | yes |
 | exponent (e/E, signed) | no; "1.5e20" silently parses as 152.0 | yes | yes |
 | invalid characters | silently skipped ("12a34" -> 1234.0) | stops at first invalid char, like VAL's prefix semantics ("12a34" -> 12.0) | prefix semantics |
-| underflow to zero | incidental | explicit | yes |
-| overflow guard | none | exponent bookkeeping wraps silently ("1e130" -> wrong small value); scaling loop inherits the FP package's error path | error path |
-| tests | a few manual round-trips | ~200-case suite + cross-check against floats.parse() | - |
+| underflow to zero | incidental | explicit (below 10^-39 directly, else in the scaling) | yes |
+| overflow guard | none | magnitude checked before scaling, saturates to +-MAX_FLOAT | error path |
+| tests | a few manual round-trips | 246 unit tests, 310-input range sweep against floats.parse(), benchmark | - |
 
-floatparse.p8's own remaining gaps before it can replace the library routine:
+Status of the gaps that the first version of this section listed for `floatparse.p8`:
 
-- **overflow guard (required, like VAL_1):** the FP package already detects exponent
-  overflow and underflow inside the scaling routines - `MUL10`/`fmult` jumps to BASIC's
-  error vector with `errov` on overflow and zeroes the result on underflow, and
-  `DIV10`/`bfdivt` routes overflow to `overr` and underflow to `zerofc`. `FIN`/`VAL_1`
-  rely on exactly this and never check magnitudes themselves. `floatparse.p8` calls the
-  same routines, so its scaling loop already has ROM-grade detection; the hole is
-  upstream: the parser's exponent bookkeeping wraps silently before any scaling happens
-  (`exp_val` is a byte, so "1e300" becomes 44; `decimal_exp` is a signed byte, so
-  "1e130" wraps negative). The parser must validate the exponent while parsing - widen
-  the counters to a word or bail as soon as they leave the MFLPT5 range (roughly
-  +/-39 for a normalized mantissa) - and report the overflow at the prog8 level before
-  the first MUL10/DIV10. Reaching the FP package's error path is not acceptable in a
-  prog8 program: BASIC's error handler prints "?OVERFLOW ERROR" and jumps to the READY
-  loop. The same early bound also covers digit accumulation, since more than ~39
-  significant digits would trip `fmult` mid-parse;
+- **overflow guard (required, like VAL_1): done.** The exponent is a word that saturates
+  at 9999, and the decimal magnitude (`decimal_exp + digits`) is checked before any scaling.
+  Above 10^39 the result is +-MAX_FLOAT, below 10^-39 it is 0.0, and the top decade is
+  scaled by 10^(e-1) with a compare against 1.7014118345e37 before the last x10. The
+  policy is saturation (strtod-like), not an error: BASIC's error handler is never reached.
+- **digit cap: done.** At most 9 significant digits are accumulated (exact in MFLPT5). Further
+  integer digits add to the decimal exponent, further fraction digits are dropped, and the
+  first dropped digit rounds the mantissa.
+- **power-of-ten table: done.** 10^1, 10^2, 10^4, 10^8, 10^16, 10^32 by binary decomposition
+  of the exponent, at most 6 multiplies or divisions. The 10^16 and 10^32 entries are not
+  exact (about 1 ulp), which is within the test tolerance.
+- **ROM FMULT overflow (new finding, not in the first version):** `bfmultt` (`math/fmult.s`)
+  raises `errov` when the two biased exponents sum to 384 or more, before normalisation, so a
+  product whose mantissa product is below 0.5 can fail even though the true value fits
+  (for example 9.999999e21 x 1e16 = 9.999999e37 fails). Two rules follow. Intermediate products
+  of the table scaling must stay below about 1.7e37 (they are at most the final value, because
+  all factors are at least 1). The last x10 must be `MUL10`, which handles the top decade
+  correctly. `mantissa *= 10.0` in prog8 compiles to MUL10 anyway, but the parser calls it
+  explicitly. Replacing the MUL10 call with `mantissa * pow10_table[0]` reproduces the overflow
+  error in the test suite.
 - no diagnostics on invalid input (prefix semantics only, matching VAL);
-- cost: one MUL10/DIV10 per exponent step and MOVFM/MOVAF/FADDT per digit, so it is
-  slower and larger than the reporter's single-FDIV approach (which is fine for its
-  restricted format but not general).
+- size: the parser is a few hundred bytes plus six table constants. The example binary is
+  13.9 KB because it also contains the test suite and the benchmark.
 
 Two further notes on the algorithm:
 
@@ -371,16 +384,13 @@ recommended.)
 floatparse.p8 caps digit accumulation: both push every digit through mul10+add, so an
 input whose *value* is perfectly representable but that is written with more than ~39
 significant digits trips the FP package's overflow path mid-parse (fmult's exponent
-check). VAL_1 exhibits exactly the same behaviour. The fix is to stop accumulating
-after ~9-10 significant digits - MFLPT5 keeps about 9 anyway - and merely count the
-remaining digits toward the decimal point position, optionally rounding by the first
-dropped digit. This simultaneously bounds the accumulation cost regardless of input
-length. The scaling loop can be sped up the same way: instead of one MUL10/DIV10 per
-exponent step (up to ~39 steps each way; FIN has the same per-step cost, so this is not
-a regression against the ROM), use a small table of powers of ten with binary
-exponentiation - at most ~6 multiplies or divisions. 10^1 through 10^13 are exactly
-representable in MFLPT5 (5^k < 2^32 up to k=13), so table constants up to 10^8 or 10^13
-introduce no extra rounding.
+check). VAL_1 exhibits exactly the same behaviour. The fix, now implemented in `parse()`,
+stops accumulating after 9 significant digits (MFLPT5 keeps about 9 anyway), counts the
+remaining integer digits toward the decimal point position, and rounds by the first dropped
+digit. This bounds the accumulation cost regardless of input length. The scaling loop uses
+a table of powers of ten with binary exponentiation, at most 6 multiplies or divisions
+instead of one MUL10/DIV10 per exponent step (up to ~39 steps). 10^1 through 10^8 are exact
+in MFLPT5; 10^16 and 10^32 are not, see the list above.
 
 ## 6. Alternatives considered
 
@@ -404,10 +414,11 @@ introduce no extra rounding.
 2. Verify parse results for representative inputs ("12", "-3.5", "3.14", "1.5e20",
    ".5", "", long strings up to 254 chars) round-trip through `floats.tostr`.
 3. Premature-overflow regression: inputs with more than ~39 significant digits whose
-   value is representable (e.g. "0." followed by 44 digits) must parse to the correct
-   value after the digit-cap fix, instead of tripping the FP package's overflow error
-   the way VAL_1 does; cross-checks against `floats.parse()` must expect that
-   difference on such inputs.
+   value is representable must parse to the correct value. Done in `floatparse.p8`
+   (e.g. 30-digit and 39-digit inputs, and the 130-zero exponent case). The cross-check
+   against `floats.parse()` is limited to inputs in range, because VAL_1 raises an error
+   on the cases that `parse()` saturates. The range sweep (every decade 1e-38 to 1e38)
+   is in the same file.
 4. ZP: compile with a `@zp` variable and confirm the allocator handles the `$D4-$FE`
    conflict as chosen in 5.2 (never places it there under option 2/3, or warns under
    option 1).
@@ -426,7 +437,6 @@ introduce no extra rounding.
   through BASIC (`FREADSTR` at $B7B5 on C64); the same class of audit should be done for
   them, including their ZP pools (the C64 FLOATSAFE pool currently still includes the
   CHRGET/TXTPTR region $73-$8F).
-- Parser promotion (5.4): the overflow guard is required (see 5.4); still to decide is
-  only how it reports: an error flag / status return, saturation to +/-FLT_MAX, or
-  routing to the ROM error handler the way VAL_1 does (not recommended for prog8
-  programs).
+- Parser promotion (5.4): decided: overflow saturates to +/-MAX_FLOAT and underflow gives
+  0.0, with no error flag and no ROM error handler. Open for the library version: whether to
+  add an error flag or status return for callers who need to detect overflow.

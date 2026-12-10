@@ -962,8 +962,11 @@ Provides definitions for the ROM/Kernal subroutines and utility routines dealing
         releases that memory again, so repeated calls walk the heap down into the program's own RAM and
         corrupt it at a drifting address, until the heap reaches ``STREND`` and the ROM switches to BASIC's
         error handler. A 255 character string also takes the ROM's "string too long" error path.
-        Until the library provides a pure replacement, use the stand-alone parser in
-        ``examples/cx16/floatparse.p8`` for programs that parse strings more than once.
+        Until the library provides a pure replacement, use the stand-alone parser ``parse()`` in
+        ``examples/cx16/floatparse.p8`` for programs that parse strings more than once. It uses only the
+        FP math entries: no ``VAL_1``, no BASIC zero page and no string heap. It keeps 9 significant digits
+        (further digits only move the decimal point), saturates overflow to +-``MAX_FLOAT`` and returns
+        0.0 for underflow, instead of ending in BASIC's error handler.
 
         And as with any routine that uses an internal BASIC routine: it may also stop working when a
         new ROM version is released. Then it will require a fix.

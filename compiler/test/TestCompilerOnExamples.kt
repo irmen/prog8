@@ -229,7 +229,7 @@ class TestCompilerOnExamplesCx16: FunSpec({
             ExampleSizes("cxlogo", cx16SizeOptimized=599, cx16SizeUnoptimized=2639),
             ExampleSizes("diskspeed", cx16SizeOptimized=6111, cx16SizeUnoptimized=9843),
             ExampleSizes("fileseek", cx16SizeOptimized=2462, cx16SizeUnoptimized=4294),
-            ExampleSizes("floatparse", cx16SizeOptimized=8303, cx16SizeUnoptimized=9158),
+            ExampleSizes("floatparse", cx16SizeOptimized=13949, cx16SizeUnoptimized=14903),
             ExampleSizes("interpolation", cx16SizeOptimized=3606, cx16SizeUnoptimized=6247),
             ExampleSizes("kefrenbars", cx16SizeOptimized=2273, cx16SizeUnoptimized=5764),
             ExampleSizes("keyboardhandler", cx16SizeOptimized=412, cx16SizeUnoptimized=717),
