@@ -144,7 +144,7 @@ main {
     }
 
     test("boolean literal with pointer dereference in condition -noopt") {
-        // Test the original bug pattern from floatparse.p8
+        // Regression: pointer dereference in a condition next to a boolean literal, with -noopt
         val text = """
 main {
     sub start() {
