@@ -53,6 +53,7 @@ Optimizations
 ^^^^^^^^^^^^^
 - new6502 codegen: use virtual-register liveness or write tracking to remove the retained register-file store when an immediate value is forwarded directly into all arguments of a call.
 - new6502 codegen: implement equivalent optimization ideas as the m68k codegen gained since the register allocator got merged
+- new6502 (IR-based 6502) codegen: correctness/ABI gaps found in the December 2026 ``--newcodegen`` field report (https://github.com/irmen/prog8/issues/260): static sub/asm addresses in data can crash unused-code removal, and ``%jmptable``/``%output library`` do not produce the documented 6502 jump-table ABI (targets pruned, stubs collapsed). Reproducible on master. See ``ideas/new6502-better-codegen.md`` for the analysis, fix sketch, tests, and guard-rail options.
 - Port more benchmarks from https://thred.github.io/c-bench-64/  to prog8 and see how it stacks up. (see benchmark-c/ directory)
 - Compilation speed: try to join multiple modifications in 1 result in the AST processors instead of returning it straight away every time
 - the remaining 6502-specific AST optimizations can't be removed: the old 6502 codegen is still the default backend (``-newcodegen`` is opt-in), so it still depends on them. Revisit once the IR-based 6502 codegen becomes the default.
