@@ -349,11 +349,11 @@ main {
 
 main {
     sub start() {
-        str name = "xyz" * 3
-        bool[3] boolarray   = [true] * 3
-        ubyte[3] bytearray  = [42] * 3
-        uword[3] wordarray  = [5555] * 3
-        float[3] floatarray = [123.45] * 3
+        str @shared name = "xyz" * 3
+        bool[3] @shared boolarray   = [true] * 3
+        ubyte[3] @shared bytearray  = [42] * 3
+        uword[3] @shared wordarray  = [5555] * 3
+        float[3] @shared floatarray = [123.45] * 3
     }
 }"""
         val result = compileText(C64Target(), false, src, outputDir, writeAssembly = true)!!
@@ -376,9 +376,9 @@ main {
 
 main {
     sub start() {
-        ubyte[3] bytearray2 = 10 to 12
-        uword[3] wordarray2 = 5000 to 5002
-        float[3] floatarray2 = 100 to 102
+        ubyte[3] @shared bytearray2 = 10 to 12
+        uword[3] @shared wordarray2 = 5000 to 5002
+        float[3] @shared floatarray2 = 100 to 102
     }
 }"""
         val result = compileText(C64Target(), false, src, outputDir, writeAssembly = true)!!
@@ -630,11 +630,11 @@ main {
         // Tests that peekw(array as uword + offset) correctly uses _lsb/_msb symbols
         val text = """
 main {
-    uword [4] wordarray
+    uword[4] @shared wordarray
 
     sub start() {
         ubyte @shared offset = 2
-        uword val = peekw(wordarray as uword + offset)
+        uword @shared val = peekw(wordarray as uword + offset)
     }
 }"""
         val result = compileText(Cx16Target(), false, text, outputDir, writeAssembly = true)!!
@@ -653,10 +653,10 @@ main {
         // Tests that peekw(array as uword + constant) correctly uses _lsb/_msb symbols
         val text = """
 main {
-    uword [4] wordarray
+    uword[4] @shared wordarray
 
     sub start() {
-        uword val = peekw(wordarray as uword + 2)
+        uword @shared val = peekw(wordarray as uword + 2)
     }
 }"""
         val result = compileText(Cx16Target(), false, text, outputDir, writeAssembly = true)!!

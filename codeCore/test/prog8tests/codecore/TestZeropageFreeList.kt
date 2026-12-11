@@ -527,6 +527,11 @@ class TestZeropageFreeList: FunSpec({
             zp.free.size shouldBeLessThan kernalsafeZp.free.size
         }
 
+        test("FLOATSAFE - C64 excludes CHRGET/TXTPTR range") {
+            val zp = C64Zeropage(createOptions(C64Target(), ZeropageType.FLOATSAFE, floats = true))
+            zp.free.none { it in 0x73u..0x8au }.shouldBeTrue()
+        }
+
         test("FULL - maximum free locations minus IRQ") {
             val options = createOptions(C64Target(), ZeropageType.FULL)
             val zp = C64Zeropage(options)

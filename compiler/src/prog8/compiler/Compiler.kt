@@ -111,7 +111,7 @@ fun compileProgram(args: CompilerArguments): CompilationResult? {
 
         val totalTime = measureTime {
             val libraryDirs = if(compTarget.libraryPath!=null) listOf(compTarget.libraryPath.toString()) else emptyList()
-            val (parseresult, parseDuration) = measureTimedValue {
+            val (value, duration) = measureTimedValue {
                  parseMainModule(
                     args.filepath,
                     args.errors,
@@ -126,7 +126,7 @@ fun compileProgram(args: CompilerArguments): CompilationResult? {
                  )
             }
 
-            val (program, options, imported) = parseresult
+            val [program, options, imported] = value
             compilationOptions = options
 
             with(compilationOptions) {
@@ -200,6 +200,8 @@ fun compileProgram(args: CompilerArguments): CompilationResult? {
                         args.errors,
                         BuiltinFunctionsFacade(BuiltinFunctions),
                     )
+                } else {
+                    removeUnusedCode(program, args.errors, compilationOptions)
                 }
             }
 
@@ -230,7 +232,7 @@ fun compileProgram(args: CompilerArguments): CompilationResult? {
                     println("*********** COMPILER AST END *************\n")
                 }
 
-                val (intermediateAst, simplifiedAstDuration2) = measureTimedValue {
+                val (value, duration) = measureTimedValue {
                     val intermediateAst = SimplifiedAstMaker(program, args.errors, compilationOptions).transform()
                     val stMaker = SymbolTableMaker(intermediateAst, compilationOptions)
                     symbolTable = stMaker.make()
@@ -284,14 +286,14 @@ fun compileProgram(args: CompilerArguments): CompilationResult? {
                     args.errors.report()
                     intermediateAst
                 }
-                simplifiedAstDuration = simplifiedAstDuration2
+                simplifiedAstDuration = duration
 
-                writeBankedCallsFile(intermediateAst, symbolTable!!, compilationOptions, args.errors)
+                writeBankedCallsFile(value, symbolTable!!, compilationOptions, args.errors)
 
                 createAssemblyDuration = measureTime {
-                    val (result, phases) = CompilationTimings.collect(args.showTimings) {
+                    val [result, phases] = CompilationTimings.collect(args.showTimings) {
                         createAssemblyAndAssemble(
-                            intermediateAst,
+                            value,
                             symbolTable,
                             args.errors,
                             compilationOptions,
@@ -312,7 +314,7 @@ fun compileProgram(args: CompilerArguments): CompilationResult? {
                 if (irInstructionCount < 0) {
                     return null
                 }
-                ast = intermediateAst
+                ast = value
             } else {
                 if (args.printAst1) {
                     println("\n*********** COMPILER AST *************")
@@ -329,15 +331,15 @@ fun compileProgram(args: CompilerArguments): CompilationResult? {
 
             if(!args.quietAll && args.showTimings) {
                 println("\n**** TIMINGS ****")
-                println("source parsing   : ${parseDuration.toString(DurationUnit.SECONDS, 3)}")
+                println("source parsing   : ${duration.toString(DurationUnit.SECONDS, 3)}")
                 println("ast processing   : ${processDuration.toString(DurationUnit.SECONDS, 3)}")
                 println("ast optimizing   : ${optimizeDuration.toString(DurationUnit.SECONDS, 3)}")
                 println("ast postprocess  : ${postprocessDuration.toString(DurationUnit.SECONDS, 3)}")
                 println("code prepare     : ${simplifiedAstDuration.toString(DurationUnit.SECONDS, 3)}")
                 println("code generation  : ${createAssemblyDuration.toString(DurationUnit.SECONDS, 3)}")
-                for ((label, phaseDuration) in codegenPhases)
+                for ([label, phaseDuration] in codegenPhases)
                     println("  ${label.padEnd(15)}: ${phaseDuration.toString(DurationUnit.SECONDS, 3)}")
-                val totalDuration = parseDuration + processDuration + optimizeDuration + postprocessDuration + simplifiedAstDuration + createAssemblyDuration
+                val totalDuration = duration + processDuration + optimizeDuration + postprocessDuration + simplifiedAstDuration + createAssemblyDuration
                 println("          total  : ${totalDuration.toString(DurationUnit.SECONDS, 3)}")
             }
         }
@@ -666,21 +668,23 @@ private fun processAst(program: Program, errors: IErrorReporter, compilerOptions
     errors.report()
 }
 
-private fun optimizeAst(program: Program, compilerOptions: CompilationOptions, errors: IErrorReporter, functions: IBuiltinFunctions) {
-    fun removeUnusedCode(program: Program, errors: IErrorReporter, compilerOptions: CompilationOptions) {
-        val remover = UnusedCodeRemover(program, errors, compilerOptions)
-        remover.visit(program)
-        for(numCycles in 0..2000) {
-            if (errors.noErrors() && remover.applyModifications() > 0)
-                remover.visit(program)
-            else
-                break
+private fun removeUnusedCode(program: Program, errors: IErrorReporter, compilerOptions: CompilationOptions) {
+    if(!errors.noErrors())
+        return
+    val remover = UnusedCodeRemover(program, errors, compilerOptions)
+    remover.visit(program)
+    for(numCycles in 0..2000) {
+        if (errors.noErrors() && remover.applyModifications() > 0)
+            remover.visit(program)
+        else
+            break
 
-            if(numCycles==2000)
-                throw InternalCompilerException("removeUnusedCode() is looping endlessly")
-        }
+        if(numCycles==2000)
+            throw InternalCompilerException("removeUnusedCode() is looping endlessly")
     }
+}
 
+private fun optimizeAst(program: Program, compilerOptions: CompilationOptions, errors: IErrorReporter, functions: IBuiltinFunctions) {
     removeUnusedCode(program, errors, compilerOptions)
     program.constantFold(errors, compilerOptions)
 
@@ -808,7 +812,7 @@ private class DeferInReentrantSubroutineChecker(
     // the defer bodies are only judged after the whole program was walked: whether a subroutine can
     // be re-entered depends on address-taking that may appear anywhere (also after the defer itself)
     fun checkCollectedDefers() {
-        for ((subroutine, defer) in collectedDefers) {
+        for ([subroutine, defer] in collectedDefers) {
             if (!isPotentiallyReentrant(subroutine))
                 continue
             val localStateChecker = DeferLocalStateChecker(program, subroutine)

@@ -277,7 +277,7 @@ One or more .p8 module files
     Useful for debugging or doing quick syntax checks.
 
 ``-noopt``
-    Don't perform any code optimizations.
+    Don't perform any code optimizations, except removing unused code (subroutines, variables, blocks and modules).
     Useful for debugging or faster compilation cycles.
 
 ``-o <file>``

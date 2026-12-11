@@ -112,8 +112,8 @@ class TestCallgraph: FunSpec({
         val sourcecode = """
             main {
                 sub start() {
-                    uword x1 = &empty
-                    uword x2 = &empty
+                    uword @shared x1 = &empty
+                    uword @shared x2 = &empty
                     empty()
                 }
                 sub empty() {
@@ -297,7 +297,7 @@ main {
     }
 
     test("also remove subroutines with names matching IR asm instruction") {
-        var src="""
+        val src="""
 main {
     sub start() {
     }

@@ -1241,9 +1241,9 @@ main {
         uword[128] YY
         ubyte[] ARRAY = [1, 5, 2]
         repeat {
-            bool pixel_side1 = pget(2, YY[2]+1) in ARRAY
-            bool pixel_side2 = pget(2, 2) in ARRAY
-            ubyte[] array2 = [1,2,3]
+            bool @shared pixel_side1 = pget(2, YY[2]+1) in ARRAY
+            bool @shared pixel_side2 = pget(2, 2) in ARRAY
+            ubyte[] @shared array2 = [1,2,3]
         }
     }
 }"""

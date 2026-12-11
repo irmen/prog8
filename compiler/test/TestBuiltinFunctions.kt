@@ -68,8 +68,8 @@ class TestBuiltinFunctions: FunSpec({
         val src="""
 main {
     sub start() {
-        uword[] array = [1,2,3]
-        str name = "hello"
+        uword[] @shared array = [1,2,3]
+        str @shared name = "hello"
         cx16.r0L = len(array)
         cx16.r1L = len(name)
         cx16.r2L = sizeof(array)

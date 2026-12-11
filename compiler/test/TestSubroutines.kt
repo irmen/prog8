@@ -65,7 +65,7 @@ main {
     }
 
     sub func(str thing) {
-        uword t2 = thing as uword
+        uword @shared t2 = thing as uword
         asmfunc(thing)
     }
 }"""
@@ -120,7 +120,7 @@ main {
                 }
 
                 sub func(str thing) {
-                    uword t2 = thing as uword
+                    uword @shared t2 = thing as uword
                     asmfunc(thing)
                 }
                 

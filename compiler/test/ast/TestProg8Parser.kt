@@ -960,7 +960,7 @@ class TestProg8Parser: FunSpec( {
         )
         stmts.size shouldBe 15
         expectedResults.size shouldBe stmts.size-2
-        for((idx, pp) in stmts.drop(2).zip(expectedResults).withIndex()) {
+        for([idx, pp] in stmts.drop(2).zip(expectedResults).withIndex()) {
             val assign = pp.first as Assignment
             val expected = pp.second
             withClue("#${idx+1}: should${if(expected) "" else "n't"} be augmentable: $assign") {
@@ -974,7 +974,7 @@ class TestProg8Parser: FunSpec( {
         val text="""
             main {
                 sub start() {
-                    str string = "\x00\xff\u0041"
+                    str @shared string = "\x00\xff\u0041"
                     ubyte @shared zero = '\x00'
                     ubyte @shared ff = '\xff'
                     ubyte @shared letter = '\u0041'

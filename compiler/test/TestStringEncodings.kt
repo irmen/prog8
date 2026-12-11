@@ -358,8 +358,8 @@ class TestStringEncodings: FunSpec({
     test("module level no default encoding thus petscii") {
         val source="""
             main {
-                str string1 = "default"
-                str string2 = petscii:"petscii"
+                str @shared string1 = "default"
+                str @shared string2 = petscii:"petscii"
             
                 ubyte @shared char1 = 'd'
                 ubyte @shared char2 = petscii:'p'
@@ -386,8 +386,8 @@ class TestStringEncodings: FunSpec({
         val source="""
             %encoding iso
             main {
-                str string1 = "default"
-                str string2 = petscii:"petscii"
+                str @shared string1 = "default"
+                str @shared string2 = petscii:"petscii"
             
                 ubyte @shared char1 = 'd'
                 ubyte @shared char2 = petscii:'p'

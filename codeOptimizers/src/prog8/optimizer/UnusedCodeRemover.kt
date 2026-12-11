@@ -146,7 +146,7 @@ class UnusedCodeRemover(private val program: Program,
             val forceOutput = "force_output" in block.options()
             if (!forceOutput && decl.origin==VarDeclOrigin.USERCODE && !decl.sharedWithAsm) {
                 val usages = callgraph.usages(decl)
-                val (writes, reads) = usages
+                val [writes, reads] = usages
                     .partition {
                         it is InlineAssembly
                                 || it.parent is AssignTarget
@@ -258,13 +258,15 @@ class UnusedCodeRemover(private val program: Program,
     }
 
     override fun after(assignment: Assignment, parent: Node): Iterable<AstModification> {
-        if(assignment.target isSameAs assignment.value && !assignment.target.hasSideEffects(options.compTarget) && !assignment.value.hasSideEffects(options.compTarget))
+        if(options.optimize && assignment.target isSameAs assignment.value && !assignment.target.hasSideEffects(options.compTarget) && !assignment.value.hasSideEffects(options.compTarget))
             return listOf(AstRemove(assignment, parent as IStatementContainer))
         return noModifications
     }
 
     private fun deduplicateAssignments(statements: List<Statement>, scope: IStatementContainer): List<AstModification> {
         // removes 'duplicate' assignments that assign the same target directly after another, unless it is a function call
+        if(!options.optimize)
+            return noModifications
         val linesToRemove = mutableListOf<Assignment>()
         val modifications = mutableListOf<AstModification>()
 

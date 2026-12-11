@@ -212,9 +212,9 @@ main {
         val src="""
 main {
     sub start() {
-        ubyte v0
-        ubyte v1
-        ubyte v2
+        ubyte @shared v0
+        ubyte @shared v1
+        ubyte @shared v2
         ubyte v3
         v0 = v1 = v2 = 99
         for v3 in 10 to 20 {

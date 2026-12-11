@@ -277,7 +277,7 @@ class TestCompilerOnRanges: FunSpec({
             C64Target(), false, """
             main {
                 sub start() {
-                    ubyte[] array = 100 to 50 step -2
+                    ubyte[] @shared array = 100 to 50 step -2
                     ubyte xx
                     for xx in 100 to 50 step -2 {
                     }

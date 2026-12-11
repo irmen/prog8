@@ -57,7 +57,7 @@ main {
     }
 }
 """
-        val (lines, ir) = compile(src)
+        val [lines, ir] = compile(src)
         // clean locals grouped first: arr at -4..-1, b at -6..-5, a at -7 -> frame size 8
         lines.any { it == "link  a5,#-8" } shouldBe true
         lines.count { it == "unlk  a5" } shouldBe 1
@@ -88,7 +88,7 @@ main {
     ubyte g
 }
 """
-        val (lines, ir) = compile(src)
+        val [lines, ir] = compile(src)
         val withpSub = IRFileReader().read(ir).allSubs().first { it.label.endsWith("p8s_withp") }
         val withpAsm = subAssembly(lines, "p8b_main.p8s_withp")
         withpSub.hasFrame shouldBe true
@@ -130,7 +130,7 @@ main {
     ubyte g
 }
 """
-        val (lines, ir) = compile(src)
+        val [lines, ir] = compile(src)
         // no byte slot reservations; byte pushes use a single move.b predecrement
         lines.count { it == "subq.l  #2,sp" } shouldBe 0
         lines.any { it == "lea  12(sp),sp" } shouldBe true     // 12 bytes: the addq form maxes out at 8
@@ -163,7 +163,7 @@ main {
     }
 }
 """
-        val (lines, ir) = compile(src)
+        val [lines, ir] = compile(src)
         lines.any { it == "link  a5,#-2" } shouldBe true
         lines.none { "p8v_a:" in it } shouldBe true
         ir.contains("FRAMESIZE=\"2\"") shouldBe true
@@ -172,6 +172,7 @@ main {
     test("known-zero pass removes redundant zero stores but keeps resets") {
         val src = """
 main {
+    ubyte @shared sink
     sub leaf() {
         ubyte a
         ubyte b
@@ -180,13 +181,14 @@ main {
         a = 0
         a = 2
         a = 0
+        sink = b
     }
     sub start() {
         leaf()
     }
 }
 """
-        val (_, ir) = compile(src)
+        val [_, ir] = compile(src)
         val leafCode = ir.substringAfter("<SUB NAME=\"p8b_main.p8s_leaf\"")
             .substringBefore("</SUB>")
         // The prologue clear covers both bytes. The first two a=0 stores are redundant even
@@ -216,7 +218,7 @@ main {
     }
 }
 """
-        val (lines, ir) = compile(src)
+        val [lines, ir] = compile(src)
         val leafIr = subIr(ir, "p8b_main.p8s_leaf")
         leafIr shouldContain "loadr."
         leafIr.contains("[p8b_main.p8s_leaf.p8v_value]") shouldBe false
@@ -235,7 +237,7 @@ main {
     }
 }
 """
-        val (lines, ir) = compile(src)
+        val [lines, ir] = compile(src)
         val indexedIr = subIr(ir, "p8b_main.p8s_indexed")
         indexedIr.contains("[p8b_main.p8s_indexed.p8v_index]") shouldBe false
         lines.any { it.contains("8(a5)") } shouldBe true
@@ -263,7 +265,7 @@ main {
     }
 }
 """
-        val (lines, ir) = compile(src)
+        val [lines, ir] = compile(src)
         val callerIr = subIr(ir, "p8b_main.p8s_caller")
         callerIr.contains("[frame:-1]") shouldBe true
         callerIr.contains("loadr.") shouldBe false
@@ -286,7 +288,7 @@ main {
     }
 }
 """
-        val (lines, ir) = compile(src)
+        val [lines, ir] = compile(src)
         val rec = subAssembly(lines, "p8b_main.p8s_rec")
         rec.any { it.startsWith("link ") } shouldBe true
         rec.any { it == "unlk  a5" } shouldBe true
@@ -316,7 +318,7 @@ main {
     ubyte @shared g
 }
 """
-        val (lines, _) = compile(src)
+        val [lines, _] = compile(src)
         val ping = subAssembly(lines, "p8b_main.p8s_ping")
         val pong = subAssembly(lines, "p8b_main.p8s_pong")
         ping.any { it.startsWith("link ") } shouldBe true
@@ -340,7 +342,7 @@ main {
     ubyte @shared g
 }
 """
-        val (lines, _) = compile(src)
+        val [lines, _] = compile(src)
         // t1/t2 are dispatch-table targets: they could be re-entered through the indirect call
         lines.any { it.startsWith("link ") } shouldBe false
     }
@@ -361,7 +363,7 @@ main {
     }
 }
 """
-        val (lines, _) = compile(src)
+        val [lines, _] = compile(src)
         // the defer handler is emitted at block scope and reads the parent local, so that local
         // keeps static storage (§11 option 2)
         lines.any { "p8s_leaf.p8v_a:" in it } shouldBe true
@@ -383,7 +385,7 @@ main {
     }
 }
 """
-        val (lines, _) = compile(src)
+        val [lines, _] = compile(src)
         // x is address-taken: keeps its static storage; p (a pointer scalar) gets framed
         lines.any { "p8v_x:" in it } shouldBe true
         lines.any { it == "link  a5,#-4" } shouldBe true
@@ -393,18 +395,20 @@ main {
     test("@shared local keeps static storage even without an escaping address") {
         val src = """
 main {
+    ubyte @shared sink
     sub leaf() {
         ubyte @shared sharedx
         ubyte normal
         sharedx = 1
         normal = sharedx
+        sink = normal
     }
     sub start() {
         leaf()
     }
 }
 """
-        val (lines, ir) = compile(src)
+        val [lines, ir] = compile(src)
         // sharedx is not address-taken and no inline assembly mentions it, yet the @shared
         // tag pins it to program-static storage; normal is still framed
         lines.any { "p8v_sharedx:" in it } shouldBe true
@@ -430,7 +434,7 @@ main {
     }
 }
 """
-        val (lines, _) = compile(src)
+        val [lines, _] = compile(src)
         // the defer body reads the parent local from a block-scope handler, so that local keeps
         // static storage; the subroutine itself may still get a frame for its per-activation
         // defer mask, but the defer-referenced variable must never move
@@ -444,13 +448,14 @@ main {
         ubyte small
         ubyte[17000] big
         small = 1
+        big[0] = small
     }
     sub start() {
         leaf()
     }
 }
 """
-        val (lines, _) = compile(src)
+        val [lines, _] = compile(src)
         lines.any { it == "link  a5,#-2" } shouldBe true   // only `small` is framed
         lines.any { "p8v_big" in it } shouldBe true        // big array remains static
     }
@@ -476,7 +481,7 @@ main {
     ubyte @shared g
 }
 """
-        val (lines, ir) = compile(src)
+        val [lines, ir] = compile(src)
         val callerAsm = subAssembly(lines, "p8b_main.p8s_caller")
         callerAsm.any { it.startsWith("link ") } shouldBe true
         // no outgoing branch to another subroutine is left inside the frame
@@ -509,7 +514,7 @@ main {
     }
 }
 """
-        val (lines, ir) = compile(src)
+        val [lines, ir] = compile(src)
         val jumperAsm = subAssembly(lines, "p8b_main.p8s_jumper")
         jumperAsm.any { it.startsWith("link ") } shouldBe true
         // no conditional branch directly targeting the other subroutine remains in the frame
@@ -549,7 +554,7 @@ main {
     }
 }
 """
-        val (lines, ir) = compile(src)
+        val [lines, ir] = compile(src)
         val jumperAsm = subAssembly(lines, "p8b_main.p8s_jumper")
         jumperAsm.any { it.startsWith("link ") } shouldBe true
         jumperAsm.filter { Regex("b(?!sr)\\w+\\s+p8b_main\\.p8s_t1$").containsMatchIn(it) } shouldBe emptyList()
@@ -582,7 +587,7 @@ main {
     }
 }
 """
-        val (lines, ir) = compile(src)
+        val [lines, ir] = compile(src)
         val jumperAsm = subAssembly(lines, "p8b_main.p8s_jumper")
         jumperAsm.any { it.startsWith("link ") } shouldBe true
         // bgtr t1 became bger(swap) -> the inverted condition branches over the tail call
@@ -607,7 +612,7 @@ main {
     }
 }
 """
-        val (lines, _) = compile(src)
+        val [lines, _] = compile(src)
         val parm = subAssembly(lines, "p8b_main.p8s_parm")
         parm.any { it == "link  a5,#0" } shouldBe true
         // the entry-time copy-in is still performed
@@ -753,7 +758,7 @@ main {
     ubyte @shared g
 }
 """
-        val (lines, ir) = compile(src)
+        val [lines, ir] = compile(src)
         ir.contains("VREGSLOTS=") shouldBe true
         val rec = subAssembly(lines, "p8b_main.p8s_rec")
         rec.any { it.startsWith("link ") } shouldBe true
@@ -772,7 +777,7 @@ main {
     }
 }
 """
-        val (lines, _) = compile(src, C64Target())
+        val [lines, _] = compile(src, C64Target())
         lines.any { "link " in it } shouldBe false
         lines.any { "(a5)" in it } shouldBe false
     }
@@ -790,7 +795,7 @@ main {
     }
 }
 """
-        val (lines, _) = compile(src)
+        val [lines, _] = compile(src)
         val parm = subAssembly(lines, "p8b_main.p8s_parm")
         // the subroutine is framed (only the incoming slot, no locals)
         parm.any { it == "link  a5,#0" } shouldBe true
@@ -819,7 +824,7 @@ main {
     ubyte @shared g
 }
 """
-        val (lines, ir) = compile(src)
+        val [lines, ir] = compile(src)
         val rec = subAssembly(lines, "p8b_main.p8s_rec")
         val sub = IRFileReader().read(ir).allSubs().first { it.label.endsWith("p8s_rec") }
         sub.hasFrame shouldBe true
@@ -852,7 +857,7 @@ main {
     ubyte @shared g
 }
 """
-        val (lines, ir) = compile(src)
+        val [lines, ir] = compile(src)
         val leaf = subAssembly(lines, "p8b_main.p8s_leaf")
         val sub = IRFileReader().read(ir).allSubs().first { it.label.endsWith("p8s_leaf") }
         sub.hasFrame shouldBe true
@@ -880,7 +885,7 @@ main {
     ubyte @shared g
 }
 """
-        val (lines, _) = compile(src)
+        val [lines, _] = compile(src)
         val leaf = subAssembly(lines, "p8b_main.p8s_leaf")
         leaf.any { it.startsWith("link") } shouldBe false
         leaf.any { it.contains("p8b_main.p8s_leaf.p8v_a") } shouldBe true
@@ -901,7 +906,7 @@ main {
     ubyte @shared g
 }
 """
-        val (lines, ir) = compile(src)
+        val [lines, ir] = compile(src)
         val leaf = subAssembly(lines, "p8b_main.p8s_leaf")
         val sub = IRFileReader().read(ir).allSubs().first { it.label.endsWith("p8s_leaf") }
         sub.hasFrame shouldBe false
@@ -921,7 +926,7 @@ main {
     }
 }
 """
-        val (lines, _) = compile(src)
+        val [lines, _] = compile(src)
         val leaf = subAssembly(lines, "p8b_main.p8s_leaf")
         leaf.any { it.startsWith("link ") } shouldBe true
         leaf.any { it == "move.b  #5,-1(a5)" } shouldBe true
@@ -942,7 +947,7 @@ main {
     }
 }
 """
-        val (lines, _) = compile(src)
+        val [lines, _] = compile(src)
         val leaf = subAssembly(lines, "p8b_main.p8s_leaf")
         leaf.any { it.startsWith("link ") } shouldBe true
         leaf.any { it.contains("fmove.s  fp0,-4(a5)") } shouldBe true
@@ -962,7 +967,7 @@ main {
     }
 }
 """
-        val (lines, _) = compile(src)
+        val [lines, _] = compile(src)
         val leaf = subAssembly(lines, "p8b_main.p8s_leaf")
         leaf.any { it == "link  a5,#-8" } shouldBe true
         // every float element is zero-filled in the prologue (STOREZM float)
@@ -1034,7 +1039,7 @@ main {
     ubyte @shared g
 }
 """
-        val (lines, ir) = compile(src)
+        val [lines, ir] = compile(src)
         // the static-initialized local is now frameable, so nothing keeps static storage
         ir.contains("VREGSLOTS=") shouldBe true
         val rec = subAssembly(lines, "p8b_main.p8s_rec")
@@ -1060,7 +1065,7 @@ main {
     }
 }
 """
-        val (_, ir) = compile(src)
+        val [_, ir] = compile(src)
         val subLine = ir.lineSequence().first { it.contains("SUB NAME=\"p8b_main.p8s_rec\"") }
         subLine.contains("FRAMESIZE=\"10\"") shouldBe true
         val slots = subLine.substringAfter("VREGSLOTS=\"").substringBefore('"').split(',').associate {
@@ -1077,7 +1082,7 @@ main {
         slots.values.toSet().size shouldBe 3
         slots.size shouldBe 7
         // the layout is deterministic across compilations
-        val (_, ir2) = compile(src)
+        val [_, ir2] = compile(src)
         val subLine2 = ir2.lineSequence().first { it.contains("SUB NAME=\"p8b_main.p8s_rec\"") }
         subLine2.substringAfter("FRAMESIZE") shouldBe subLine.substringAfter("FRAMESIZE")
     }
@@ -1102,7 +1107,7 @@ main {
     }
 }
 """
-        val (_, ir) = compile(src)
+        val [_, ir] = compile(src)
         val subLine = ir.lineSequence().first { it.contains("SUB NAME=\"p8b_main.p8s_rec\"") }
         subLine.contains("FRAMESIZE=\"12\"") shouldBe true
         val slots = subLine.substringAfter("VREGSLOTS=\"").substringBefore('"').split(',').associate {
@@ -1128,7 +1133,7 @@ main {
     }
 }
 """
-        val (_, ir) = compile(src)
+        val [_, ir] = compile(src)
         val subLine = ir.lineSequence().first { it.contains("SUB NAME=\"p8b_main.p8s_rec\"") }
         val slots = subLine.substringAfter("VREGSLOTS=\"").substringBefore('"').split(',').associate {
             it.substringBefore(':').toInt() to it.substringAfter(':').toInt()
@@ -1157,7 +1162,7 @@ main {
     }
 }
 """
-        val (lines, ir) = compile(src)
+        val [lines, ir] = compile(src)
         ir.contains("VREGSLOTS") shouldBe false
         val caller = subAssembly(lines, "p8b_main.p8s_caller")
         caller.any { it == "link  a5,#-2" } shouldBe true
@@ -1184,7 +1189,7 @@ main {
     ubyte @shared g
 }
 """
-        val (lines, ir) = compile(src)
+        val [lines, ir] = compile(src)
         val pick = subAssembly(lines, "p8b_main.p8s_pick")
         val sub = IRFileReader().read(ir).allSubs().first { it.label.endsWith("p8s_pick") }
         sub.hasFrame shouldBe true
@@ -1211,7 +1216,7 @@ main {
     }
 }
 """
-        val (lines, _) = compile(src)
+        val [lines, _] = compile(src)
         val check = subAssembly(lines, "p8b_main.p8s_check")
         // slot -17, run [-17, 0): one odd head byte, then four longwords
         check.any { it == "link  a5,#-18" } shouldBe true
@@ -1234,7 +1239,7 @@ main {
     }
 }
 """
-        val (lines, _) = compile(src)
+        val [lines, _] = compile(src)
         val check = subAssembly(lines, "p8b_main.p8s_check")
         // slot -16, run [-16, 0): four longwords, no word stores left
         check.any { it == "link  a5,#-16" } shouldBe true
@@ -1259,7 +1264,7 @@ main {
     }
 }
 """
-        val (lines, _) = compile(src)
+        val [lines, _] = compile(src)
         val check = subAssembly(lines, "p8b_main.p8s_check")
         // a at -1, b at -2: merged run [-2, 0) clears with a single word store
         check.count { it == "clr.w  -2(a5)" } shouldBe 1
@@ -1269,18 +1274,20 @@ main {
     test("zero-clear coalescing: clean locals are grouped to avoid alignment gaps") {
         val src = """
 main {
+    uword @shared sinkw
     sub check() {
         ubyte a
         uword w
         a = 1
         w = 2
+        sinkw = w + a
     }
     sub start() {
         check()
     }
 }
 """
-        val (lines, _) = compile(src)
+        val [lines, _] = compile(src)
         val check = subAssembly(lines, "p8b_main.p8s_check")
         // w placed before a so the clean region is contiguous: a at -3, w at -2..-1
         check.count { it == "clr.b  -3(a5)" } shouldBe 1
@@ -1304,7 +1311,7 @@ main {
     }
 }
 """
-        val (lines, _) = compile(src)
+        val [lines, _] = compile(src)
         val check = subAssembly(lines, "p8b_main.p8s_check")
         check.count { it == "clr.b  -1(a5)" } shouldBe 1
         check.none { it.startsWith("clr.") && "-2(a5)" in it } shouldBe true
@@ -1326,7 +1333,7 @@ main {
     }
 }
 """
-        val (lines, _) = compile(src)
+        val [lines, _] = compile(src)
         val check = subAssembly(lines, "p8b_main.p8s_check")
         // x at -2 keeps its init store; a's [-1, 0) run merges with x's byte (zeroed
         // first, then set by the init store: declaration initializers lower to a body
@@ -1350,7 +1357,7 @@ main {
     }
 }
 """
-        val (lines, _) = compile(src)
+        val [lines, _] = compile(src)
         val check = subAssembly(lines, "p8b_main.p8s_check")
         // three prologue clears plus the body store to f[0], all FPU, no integer clears
         check.any { it == "fmove.s  fp0,-12(a5)" } shouldBe true
@@ -1373,7 +1380,7 @@ main {
     }
 }
 """
-        val (lines, _) = compile(src)
+        val [lines, _] = compile(src)
         val check = subAssembly(lines, "p8b_main.p8s_check")
         check.count { it == "clr.l  -4(a5)" } shouldBe 1
         check.count { it.startsWith("clr.") } shouldBe 1
@@ -1391,7 +1398,7 @@ main {
     }
 }
 """
-        val (lines, _) = compile(src)
+        val [lines, _] = compile(src)
         val check = subAssembly(lines, "p8b_main.p8s_check")
         // 32 longwords hit the loop threshold: no straight clears remain
         check.any { it == "lea  -128(a5),a0" } shouldBe true
@@ -1413,7 +1420,7 @@ main {
     ubyte g
 }
 """
-        val (lines, _) = compile(src)
+        val [lines, _] = compile(src)
         val start = subAssembly(lines, "p8b_main.p8s_start")
         // each push store is annotated with the short parameter name it fills;
         // the byte slot-reserving subq lines stay absent (byte pushes are single moves)
@@ -1486,7 +1493,7 @@ main {
             writeAssembly = true, assemble = false, errors = errors) shouldNotBe null
         errors.errors shouldBe emptyList()
         // spawn takes a parameter so it would normally get a frame; the noframe mark forces static convention
-        val (lines, _) = compile(src, Qemu68kTarget())
+        val [lines, _] = compile(src, Qemu68kTarget())
         for (sub in listOf("p8b_main.p8s_spawn", "p8b_main.p8s_dispatch", "p8b_main.p8s_task1")) {
             subAssembly(lines, sub).none { it.startsWith("link") } shouldBe true
         }
@@ -1526,7 +1533,7 @@ main {
         compileText(Qemu68kTarget(), optimize = false, src, outputDir,
             writeAssembly = true, assemble = false, errors = errors) shouldNotBe null
         errors.errors shouldBe emptyList()
-        val (lines, ir) = compile(src, Qemu68kTarget())
+        val [lines, ir] = compile(src, Qemu68kTarget())
         val program = IRFileReader().read(ir)
         // each task runs on its own private stack, so locals live in frames: no marks needed
         for (subName in listOf("p8b_main.p8s_task1", "p8b_main.p8s_task2")) {
@@ -1615,7 +1622,7 @@ main {
     }
 }
 """
-        val (lines, ir) = compile(src, Qemu68kTarget())
+        val [lines, ir] = compile(src, Qemu68kTarget())
         val irSlice = irSubByName(ir, "joy")
         // the promoted local's vreg is the one zero-initialized: 'load.b rX,#0'
         assertRegisterOpsTargetTheLocal(
@@ -1653,7 +1660,7 @@ main {
     }
 }
 """
-        val (lines, ir) = compile(src, Qemu68kTarget())
+        val [lines, ir] = compile(src, Qemu68kTarget())
         val irSlice = irSubByName(ir, "bump")
         assertRegisterOpsTargetTheLocal(
             irSlice,
@@ -1690,7 +1697,7 @@ main {
     }
 }
 """
-        val (_, ir) = compile(src, Qemu68kTarget())
+        val [_, ir] = compile(src, Qemu68kTarget())
         val irSlice = subIr(ir, "p8b_main.p8s_start")
         // both the const-offset store and load must read the local pointer as POINTER (32 bit), not WORD
         Regex("""loadm\.p r\d+\.p,\[frame:-?\d+]""").findAll(irSlice).count() shouldBe 2
