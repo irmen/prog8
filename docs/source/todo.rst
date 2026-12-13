@@ -49,6 +49,9 @@ Floats
 ^^^^^^
 - Float multiplication raises a false ``?OVERFLOW ERROR`` on the Commander X16. The ROM's ``bfmultt`` (``math/fmult.s``) raises ``errov`` when the two biased exponents sum to 384 or more, before normalisation. A product that fits can therefore fail when its mantissa product is below 0.5, for example 9.999999e21 * 1e16. Ordinary ``*`` in user programs is affected, while ``floats.parse()`` avoids it. Decide whether to document this in the floats reference or to work around it in the compiler. Whether the C64 and PET 32 BASIC multiply has the same rule is not verified.
 
+Bugs
+^^^^
+
 Optimizations
 ^^^^^^^^^^^^^
 - new6502 codegen: use virtual-register liveness or write tracking to remove the retained register-file store when an immediate value is forwarded directly into all arguments of a call.

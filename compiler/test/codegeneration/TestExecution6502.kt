@@ -782,6 +782,35 @@ class TestExecution6502 : FunSpec({
         machine.assertMemory(0x4008, (9999 shr 8) and 0xff)
     }
 
+    test("signed cos8 result multiplied as word stays signed") {
+        // regression: the 16x8 multiply fast path unwrapped every cast, so after inlining
+        // cos8() the chain "cos8_table[sa] as byte as word" unwrapped to the ubyte table
+        // element and multiply_ubyte_word computed the unsigned product (123 instead of -77).
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+            %import math
+
+            main {
+                &ubyte poweroff = $f203
+                &word result = $02
+
+                sub start() {
+                    ubyte @shared sa = 100
+                    word @shared r = 100
+                    result = (math.cos8(sa) as word * r) >> 7
+                    poweroff = 1
+                }
+            }
+        """.trimIndent()
+
+        val compileResult = compileText(Cx16Target(), true, src, outputDir)
+        val machine = compileResult!!.simulate()
+        machine.assertMemory(0x02, 0xB3)     // -77 = $ffb3, low byte
+        machine.assertMemory(0x03, 0xFF)     // high byte
+    }
+
     test("constant byte store via pointer plus constant offset") {
         // regression: storing a constant byte to ptr[const] or @(ptr+const) never loaded the
         // constant into A, so the low byte of the pointer (or other garbage) got stored instead

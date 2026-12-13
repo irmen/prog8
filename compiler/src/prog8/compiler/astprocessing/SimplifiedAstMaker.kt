@@ -879,10 +879,33 @@ class SimplifiedAstMaker(private val program: Program, private val errors: IErro
         return choice
     }
 
-    private fun transform(src: AddressOf): PtAddressOf {
+    private fun transform(src: AddressOf): PtExpression {
         var inferredType = src.inferType(program).getOrUndef()
         if(inferredType.base == BaseDataType.UWORD)
             inferredType = addrType
+        if (src.dereference != null && src.arrayIndex != null) {
+            // &ptr^^.field[index] cannot be represented as a single address-of node
+            // (PtAddressOf has no place for a deref base plus an index), so rewrite it
+            // into the equivalent &ptr^^.field + index*elementSize, which every
+            // code generator already handles as plain pointer arithmetic.
+            val derefType = src.dereference!!.inferType(program).getOrUndef()
+            val baseType = derefType.typeForUntypedAddressOf(src.msb, program.target)
+            val base = PtAddressOf(baseType, src.typed, src.position, src.msb)
+            base.add(transformExpression(src.dereference!!))
+            val index: PtExpression = transformExpression(src.arrayIndex!!.indexExpr)
+            val split = derefType.base == BaseDataType.ARRAY_SPLITW ||
+                (derefType.isPointerArray && program.target.memorySize(BaseDataType.POINTER) <= 2)
+            val eltSize = if (src.msb || split) 1 else (derefType.subType?.memsize(program.target) ?: 1)
+            val scaledIndex = if (eltSize == 1) index
+                else PtBinaryExpression("*", DataType.UWORD, src.position).also {
+                    it.add(PtTypeCast(DataType.UWORD, false, src.position).also { cast -> cast.add(index) })
+                    it.add(PtNumber(BaseDataType.UWORD, eltSize.toDouble(), src.position))
+                }
+            val sum = PtBinaryExpression("+", baseType, src.position)
+            sum.add(base)
+            sum.add(scaledIndex)
+            return sum
+        }
         val addr = PtAddressOf(inferredType, src.typed, src.position, src.msb)
         if(src.identifier!=null)
             addr.add(transform(src.identifier!!))

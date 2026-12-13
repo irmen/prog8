@@ -2453,4 +2453,43 @@ main {
         }
     }
 
+    test("address of indexed struct field array through a struct pointer") {
+        // regression: &bm.Planes[idx] crashed the IR codegen; it is now rewritten into
+        // &bm.Planes + idx*elementSize, which must agree with the direct instance path.
+        val src = """
+main {
+    struct Bitmap {
+        pointer[8] Planes
+    }
+    Bitmap b
+    ^^Bitmap bm
+    uword @shared okIdx
+    uword @shared okConst
+    sub start() {
+        bm = &b
+        ubyte idx = 2
+        ^^pointer saved = &bm.Planes[idx]
+        ^^pointer expected = &b.Planes[2]
+        if saved == expected {
+            okIdx = 1
+        }
+        saved = &bm.Planes[0]
+        expected = &b.Planes[0]
+        if saved == expected {
+            okConst = 1
+        }
+    }
+}"""
+        val result = compileText(VMTarget(), true, src, outputDir, writeAssembly = true)!!
+        val virtfile = result.compilationOptions.outputDir.resolve(result.compilerAst.name + ".p8ir")
+        val ir = virtfile.readText()
+        val irProgram = IRFileReader().read(ir)
+        irProgram.st.stripAllPrefixes()
+        val allocations = VmVariableAllocator(irProgram.st, irProgram.encoding, irProgram.options.compTarget).allocations
+        VmRunner().runAndTestProgram(ir) { vm ->
+            vm.memory.getUW(allocations["main.okIdx"]!!) shouldBe 1u
+            vm.memory.getUW(allocations["main.okConst"]!!) shouldBe 1u
+        }
+    }
+
 })

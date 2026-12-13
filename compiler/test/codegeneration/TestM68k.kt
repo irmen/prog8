@@ -829,4 +829,26 @@ main {
         instanceSection.count { it.startsWith("dc.l") } shouldBe 1
         instanceSection.any { "string_3" in it } shouldBe true
     }
+
+    test("address of indexed struct field array through a struct pointer compiles") {
+        // regression: &bm.Planes[idx] used to crash the IR codegen with a NullPointerException
+        // (ExpressionGen.translate(PtAddressOf) assumed children[0] is a plain identifier, but
+        // for a pointer-deref base the node holds [index, deref]).
+        val src = """
+main {
+    struct Bitmap {
+        pointer[8] Planes
+    }
+    ^^Bitmap bm
+    ^^pointer saved
+    sub start() {
+        ubyte idx = 2
+        saved = &bm.Planes[idx]
+        saved = &bm.Planes[0]
+    }
+}
+"""
+        compileText(Amiga500Target(), optimize = false, src, outputDir, writeAssembly = true, assemble = false) shouldNotBe null
+        compileText(Amiga500Target(), optimize = true, src, outputDir, writeAssembly = true, assemble = false) shouldNotBe null
+    }
 })
