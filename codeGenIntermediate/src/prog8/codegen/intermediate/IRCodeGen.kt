@@ -2023,7 +2023,9 @@ class IRCodeGen(
                     irBlock += IRCodeChunk(child.name, null)
                 }
                 is PtJmpTable -> {
-                    irBlock += IRCodeChunk(null, null).also {
+                    // a jump table is a sequence of fixed 3-byte jmp stubs forming the 6502
+                    // bank/library ABI; it must not be optimized or pruned like ordinary code
+                    irBlock += IRCodeChunk(null, null, isJumpTable = true).also {
                         for(addr in child.children) {
                             addr as PtIdentifier
                             it += IRInstructions.jump(codeLabel(addr.name))

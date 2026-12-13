@@ -20,6 +20,25 @@ class IRUnusedCodeRemover(
             .flatMap { instance -> instance.values.asSequence().map { it.value } }
             .filterIsInstance<IRStSymbolicReference.Symbol>()
 
+    /**
+     * Labels referenced from static initializer data: array initializers of variables and
+     * struct instance initializers. Nothing ever calls these, so they have to be treated as
+     * reachability roots of their own, for regular subs and asmsubs alike.
+     */
+    private fun staticInitRefs(): Sequence<String> = sequence {
+        irprog.st.allVariables()
+            .filter { !it.uninitialized }
+            .forEach { variable ->
+                val initValue = variable.initializationValue
+                if (initValue is IRVariableInitializer.Array) {
+                    initValue.elements
+                        .filterIsInstance<IRStSymbolicReference.Symbol>()
+                        .forEach { yield(it.name) }
+                }
+            }
+        structInstanceInitRefs().forEach { yield(it.name) }
+    }
+
     fun optimize(): Int {
         var numRemoved = removeUnusedSubroutines() + removeUnusedAsmSubroutines()
 
@@ -201,6 +220,9 @@ class IRUnusedCodeRemover(
             }
         }
 
+        // an address taken in static initializer data is a use too (bank bridges store asmsub addresses)
+        staticInitRefs().forEach { label -> allSubs[label]?.let { linkedAsmSubs += it } }
+
         return removeUnlinkedAsmsubs(linkedAsmSubs)
     }
 
@@ -228,6 +250,13 @@ class IRUnusedCodeRemover(
         val reachable = mutableSetOf((entrypointSub as IRSubroutine).chunks.first())
         reachable.add(irprog.globalInits)
 
+        // jump tables are ABI entry points (fixed 3-byte stubs): the table itself and every
+        // entry target must be kept, also when nothing calls the entries directly
+        irprog.foreachCodeChunk { chunk ->
+            if(chunk is IRCodeChunk && chunk.isJumpTable)
+                reachable.add(chunk)
+        }
+
         // all chunks referenced in array initializer values are also 'reachable':
         irprog.st.allVariables()
             .filter { !it.uninitialized }
@@ -235,16 +264,15 @@ class IRUnusedCodeRemover(
                 val initValue = it.initializationValue
                 if(initValue is IRVariableInitializer.Array) {
                     initValue.elements.forEach {elt ->
-                        if(elt is IRStSymbolicReference.Symbol && irprog.st.lookup(elt.name)==null)
-                            reachable.add(irprog.getChunkWithLabel(elt.name))
+                        if(elt is IRStSymbolicReference.Symbol)
+                            allLabeledChunks[elt.name]?.let { chunk -> reachable.add(chunk) }
                     }
                 }
             }
 
         // ... and likewise the ones referenced in struct instance initializers:
         structInstanceInitRefs()
-            .filter { irprog.st.lookup(it.name) == null }
-            .forEach { ref -> irprog.getChunkWithLabel(ref.name).let { reachable += it } }
+            .forEach { ref -> allLabeledChunks[ref.name]?.let { reachable += it } }
 
         fun grow() {
             val new = mutableSetOf<IRCodeChunkBase>()
@@ -289,6 +317,12 @@ class IRUnusedCodeRemover(
     private fun removeSimpleUnlinked(allLabeledChunks: Map<String, IRCodeChunkBase>): Int {
         val linkedChunks = mutableSetOf<IRCodeChunkBase>()
 
+        // jump tables are ABI: they are roots themselves, and the reachability pass keeps their targets
+        irprog.foreachCodeChunk { chunk ->
+            if(chunk is IRCodeChunk && chunk.isJumpTable)
+                linkedChunks += chunk
+        }
+
         // all chunks referenced in array initializer values are linked as well!:
         irprog.st.allVariables()
             .filter { !it.uninitialized }
@@ -296,15 +330,14 @@ class IRUnusedCodeRemover(
                 if(it.initializationValue is IRVariableInitializer.Array) {
                     val initValue = it.initializationValue as IRVariableInitializer.Array
                     initValue.elements.forEach {elt ->
-                        if(elt is IRStSymbolicReference.Symbol && irprog.st.lookup(elt.name)==null)
-                            linkedChunks += irprog.getChunkWithLabel(elt.name)
+                        if(elt is IRStSymbolicReference.Symbol)
+                            allLabeledChunks[elt.name]?.let { chunk -> linkedChunks += chunk }
                     }
                 }
             }
 
         // ... and likewise the chunks referenced in struct instance initializers:
         structInstanceInitRefs()
-            .filter { irprog.st.lookup(it.name) == null }
             .forEach { ref -> allLabeledChunks[ref.name]?.let { linkedChunks += it } }
 
         irprog.foreachCodeChunk { chunk ->

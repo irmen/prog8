@@ -799,4 +799,38 @@ return
             file.deleteExisting()
         }
     }
+    test("jump table flag round-trips through IR") {
+        val target = Cx16Target()
+        val options = CompilationOptions.builder(target)
+            .output(OutputType.RAW)
+            .zeropage(ZeropageType.DONTUSE)
+            .noSysInit(true)
+            .compilerVersion("99.99")
+            .loadAddress(target.PROGRAM_LOAD_ADDRESS)
+            .memtopAddress(0xffffu)
+            .outputDir(Path(""))
+            .build()
+        val program = IRProgram("unittest-jumptable", IRSymbolTable(), options, target)
+        val block = IRBlock("main", false, IRBlock.Options(), Position.DUMMY)
+        val table = IRCodeChunk(null, null, isJumpTable = true)
+        table += IRInstructions.jump(codeLabel("main.code"))
+        table += IRInstructions.jump(codeLabel("main.code"))
+        val normal = IRCodeChunk("main.code", null)
+        normal += IRInstructions.returnVoid()
+        block.children += table
+        block.children += normal
+        program.blocks += block
+
+        val file = IRFileWriter(program, Path("intermediate-jumptable-test-output.p8ir")).write()
+        try {
+            val readBack = IRFileReader().read(file)
+            val chunks = readBack.blocks.single().children.filterIsInstance<IRCodeChunk>()
+            chunks[0].isJumpTable shouldBe true
+            chunks[0].instructions.size shouldBe 2
+            chunks[1].isJumpTable shouldBe false
+        } finally {
+            file.deleteExisting()
+        }
+    }
+
 })

@@ -48,7 +48,7 @@ class IRPeepholeOptimizer(private val irprog: IRProgram, private val retainSSA: 
             sub.chunks.withIndex().forEach { (index, chunk1) ->
                 // we don't optimize Inline Asm chunks here.
                 val chunk2 = if(index<sub.chunks.size-1) sub.chunks[index+1] else null
-                if(chunk1 is IRCodeChunk) {
+                if(chunk1 is IRCodeChunk && !chunk1.isJumpTable) {
                     do {
                         val indexedInstructions = chunk1.instructions.withIndex()
                             .map { IndexedValue(it.index, it.value) }
@@ -225,6 +225,9 @@ class IRPeepholeOptimizer(private val irprog: IRProgram, private val retainSSA: 
 
         fun mayJoinCodeChunks(previous: IRCodeChunkBase, chunk: IRCodeChunkBase): Boolean {
             if(chunk.label!=null)
+                return false
+            // a jump table's layout is ABI (fixed 3-byte stubs), so nothing may be joined into or out of it
+            if((previous as? IRCodeChunk)?.isJumpTable == true || (chunk as? IRCodeChunk)?.isJumpTable == true)
                 return false
             if(previous is IRCodeChunk && chunk is IRCodeChunk) {
                 if(retainSSA) {

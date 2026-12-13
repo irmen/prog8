@@ -481,11 +481,12 @@ class IRFileReader {
             }
         }
         val label = chunkStart.attributes.asSequence().singleOrNull { it.name.localPart == "LABEL" }?.value?.ifBlank { null }
+        val isJumpTable = chunkStart.attributes.asSequence().singleOrNull { it.name.localPart == "JUMPTABLE" }?.value == "true"
 
         val codeStart = reader.nextEvent().asStartElement()
         require(codeStart.name.localPart=="CODE") { "missing CODE" }
         val text = readText(reader).trim()
-        val chunk = IRCodeChunk(label, null)
+        val chunk = IRCodeChunk(label, null, isJumpTable)
         chunk.sourceLinesPositions.addAll(positions)
         if(text.isNotBlank()) {
             text.lineSequence().forEach { line ->

@@ -209,6 +209,7 @@ class IRFileWriter(private val irProgram: IRProgram, outfileOverride: Path?) {
 
         xml.writeStartElement("CHUNK")
         chunk.label?.let { xml.writeAttribute("LABEL", it) }
+        if (chunk.isJumpTable) xml.writeAttribute("JUMPTABLE", "true")
 
         // xml.writeAttribute("used-registers", chunk.usedRegisters().toString())
         xml.writeStartElement("REGS")

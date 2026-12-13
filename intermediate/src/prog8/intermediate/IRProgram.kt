@@ -479,6 +479,8 @@ class IRProgram(val name: String,
         val tosplit = mutableListOf<SplitInfo>()
 
         fun split(chunk: IRCodeChunk, parent: IRBlock, chunkIndex: Int) {
+            if (chunk.isJumpTable)
+                return  // a jump table is ABI structure, not ordinary SSA code
             chunk.instructions.withIndex().forEach { (index, instr) ->
                 if(instr.opcode in OpcodesThatEndSSAblock) {
                     if(instr !== chunk.instructions.last()) {
@@ -491,6 +493,8 @@ class IRProgram(val name: String,
         }
 
         fun split(chunk: IRCodeChunk, parent: IRSubroutine, chunkIndex: Int) {
+            if (chunk.isJumpTable)
+                return  // a jump table is ABI structure, not ordinary SSA code
             chunk.instructions.withIndex().forEach { (index, instr) ->
                 if(instr.opcode in OpcodesThatEndSSAblock) {
                     if(instr !== chunk.instructions.last()) {
@@ -710,7 +714,7 @@ sealed class IRCodeChunkBase(override val label: String?, var next: IRCodeChunkB
     }
 }
 
-class IRCodeChunk(label: String?, next: IRCodeChunkBase?): IRCodeChunkBase(label, next) {
+class IRCodeChunk(label: String?, next: IRCodeChunkBase?, val isJumpTable: Boolean = false): IRCodeChunkBase(label, next) {
 
     override fun isEmpty() = instructions.isEmpty()
     override fun isNotEmpty() = instructions.isNotEmpty()

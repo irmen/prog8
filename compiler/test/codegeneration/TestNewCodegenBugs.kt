@@ -4,8 +4,11 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import prog8.code.target.C64Target
+import prog8tests.helpers.assumeDirectory
+import prog8tests.helpers.compileFile
 import prog8tests.helpers.compileText
 import prog8tests.helpers.simulate
+import prog8tests.helpers.workingDir
 import java.nio.file.Files
 import kotlin.io.path.readText
 
@@ -291,5 +294,95 @@ class TestNewCodegenBugs : FunSpec({
         (phaIdx < flagIdx) shouldBe true
         (flagIdx < plaIdx) shouldBe true
         (plaIdx < staIdx) shouldBe true
+    }
+
+    test("asmsub address in struct instance initializer is kept") {
+        // regression: static initializer data was not a reachability root for asmsubs,
+        // so the address-taken asmsub was removed and the next removal pass crashed
+        // on the dangling initializer reference
+        val src = $$"""
+            main {
+                struct Bridge { uword init  uword clear }
+                Bridge bridge = [&stk.push8, &foo]
+                uword @shared result
+                sub foo() { }
+                sub start() {
+                    result = bridge.init
+                }
+            }
+            stk {
+                asmsub push8(ubyte value @A) clobbers(A) { %asm {{ rts }} }
+            }
+        """.trimIndent()
+        val result = compileText(C64Target(), false, src, outputDir, newCodegen = true, writeAssembly = true)!!
+        val asm = result.compilationOptions.outputDir.resolve(result.compilerAst.name + ".asm").readText()
+        val lines = asm.lines().map { it.trim() }
+        lines.any { it == "p8b_stk.p8s_push8  .proc" } shouldBe true
+        lines.any { it == ".word  p8b_stk.p8s_push8" } shouldBe true
+        lines.any { it == ".word  p8b_main.p8s_foo" } shouldBe true
+    }
+
+    test("sub and asmsub addresses in array initializer are kept") {
+        val src = $$"""
+            main {
+                uword[2] table = [&stk.push8, &foo]
+                uword @shared result
+                sub foo() { }
+                sub start() {
+                    result = table[0]
+                }
+            }
+            stk {
+                asmsub push8(ubyte value @A) clobbers(A) { %asm {{ rts }} }
+            }
+        """.trimIndent()
+        val result = compileText(C64Target(), false, src, outputDir, newCodegen = true, writeAssembly = true)!!
+        val asm = result.compilationOptions.outputDir.resolve(result.compilerAst.name + ".asm").readText()
+        val lines = asm.lines().map { it.trim() }
+        lines.any { it == "p8b_stk.p8s_push8  .proc" } shouldBe true
+        lines.count { it.contains("p8b_stk.p8s_push8") } shouldBeGreaterThan 1
+        lines.count { it.contains("p8b_main.p8s_foo") } shouldBeGreaterThan 1
+    }
+
+    test("jump table has fixed 3-byte jmp stubs at +3+3n") {
+        // regression: the SSA chunk splitter split the table at each jmp and the
+        // peephole then deleted entries 2..N, so the table had a single stub
+        val src = $$"""
+            %output library
+            %address $A000
+            main {
+                %jmptable (foo, bar, baz, qux)
+                sub start() { }
+                sub foo() { }
+                sub bar() { }
+                sub baz() { }
+                sub qux() { }
+            }
+        """.trimIndent()
+        val result = compileText(C64Target(), false, src, outputDir, newCodegen = true, writeAssembly = true)!!
+        val binary = result.compilationOptions.outputDir.resolve(result.compilerAst.name + ".bin").toFile().readBytes()
+        binary.size shouldBeGreaterThan 17
+        val bin = binary.drop(2)     // cbm-prg 2-byte load address header
+        // jmp start at +0, then one jmp stub per entry: fixed 3-byte slots
+        (0..12 step 3).forEach { offset -> bin[offset].toInt() and 0xff shouldBe 0x4c }
+        val targets = (0..12 step 3).map { offset ->
+            ((bin[offset + 1].toInt() and 0xff) shl 8) or (bin[offset + 2].toInt() and 0xff)
+        }
+        targets.distinct().size shouldBe 5
+        // and the targets are kept in the output even though nothing else calls them
+        val asm = result.compilationOptions.outputDir.resolve(result.compilerAst.name + ".asm").readText()
+        val lines = asm.lines().map { it.trim() }
+        listOf("foo", "bar", "baz", "qux").forEach { name ->
+            lines.any { it == "p8b_main.p8s_$name  .proc" } shouldBe true
+        }
+    }
+
+    test("c64 library example builds with jump table ABI") {
+        val libraryDir = assumeDirectory(workingDir, "../examples/c64/library")
+        val result = compileFile(C64Target(), false, libraryDir, "thelibrary.p8", outputDir,
+            writeAssembly = true, newCodegen = true)!!
+        val bin = result.compilationOptions.outputDir.resolve("thelibrary.bin").toFile().readBytes()
+        bin[2].toInt() and 0xff shouldBe 0x4c    // jmp start at the load address
+        bin[5].toInt() and 0xff shouldBe 0x4c    // first jump table entry at +3
     }
 })

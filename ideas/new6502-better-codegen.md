@@ -1,7 +1,10 @@
 # New6502 (IR-based 6502) codegen: open correctness and quality items
 
-Status: open, not scheduled. `-newcodegen` remains opt-in and is not
-production ready.
+Status: sections 1 and 2 are fixed (14.1): asmsub addresses in static
+initializer data are kept, and `%jmptable` is a first-class IR structure
+(`IRCodeChunk.isJumpTable`) that is excluded from SSA splitting, chunk
+joining and peephole rules and acts as a reachability root. Section 4 is
+still open. `-newcodegen` remains opt-in and is not production ready.
 
 This file collects the defects and improvement work for the experimental
 IR-based 6502 backend (`codeGenNew6502` + `codeGenIntermediate`). It is the

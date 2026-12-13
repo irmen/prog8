@@ -49,14 +49,10 @@ Floats
 ^^^^^^
 - Float multiplication raises a false ``?OVERFLOW ERROR`` on the Commander X16. The ROM's ``bfmultt`` (``math/fmult.s``) raises ``errov`` when the two biased exponents sum to 384 or more, before normalisation. A product that fits can therefore fail when its mantissa product is below 0.5, for example 9.999999e21 * 1e16. Ordinary ``*`` in user programs is affected, while ``floats.parse()`` avoids it. Decide whether to document this in the floats reference or to work around it in the compiler. Whether the C64 and PET 32 BASIC multiply has the same rule is not verified.
 
-Bugs
-^^^^
-
 Optimizations
 ^^^^^^^^^^^^^
 - new6502 codegen: use virtual-register liveness or write tracking to remove the retained register-file store when an immediate value is forwarded directly into all arguments of a call.
 - new6502 codegen: implement equivalent optimization ideas as the m68k codegen gained since the register allocator got merged
-- new6502 (IR-based 6502) codegen: correctness/ABI gaps found in the December 2026 ``--newcodegen`` field report (https://github.com/irmen/prog8/issues/260): static sub/asm addresses in data can crash unused-code removal, and ``%jmptable``/``%output library`` do not produce the documented 6502 jump-table ABI (targets pruned, stubs collapsed). Reproducible on master. See ``ideas/new6502-better-codegen.md`` for the analysis, fix sketch, tests, and guard-rail options.
 - Port more benchmarks from https://thred.github.io/c-bench-64/  to prog8 and see how it stacks up. (see benchmark-c/ directory)
 - Compilation speed: try to join multiple modifications in 1 result in the AST processors instead of returning it straight away every time
 - the remaining 6502-specific AST optimizations can't be removed: the old 6502 codegen is still the default backend (``-newcodegen`` is opt-in), so it still depends on them. Revisit once the IR-based 6502 codegen becomes the default.

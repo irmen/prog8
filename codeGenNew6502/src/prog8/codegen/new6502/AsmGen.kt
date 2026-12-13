@@ -621,12 +621,26 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
     }
 
     private fun emitCode() {
+        if (program.options.output == OutputType.LIBRARY) {
+            // The jump table ABI wants the main block's table at load address+3, directly
+            // after the startup jmp; the init routine is only reached via jsr, so it can go last.
+            emitBlocks()
+            emitGlobalInits()
+        } else {
+            emitGlobalInits()
+            emitBlocks()
+        }
+    }
+
+    private fun emitGlobalInits() {
         emitLabel("run_global_inits")
         translateChunk(program.globalInits)
         emitZpVariableInits()
         emitLine("rts")
         emitRaw("")
+    }
 
+    private fun emitBlocks() {
         for (block in program.blocks) {
             val addr = block.options.address
             if (addr != null) {
