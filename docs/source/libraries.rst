@@ -64,10 +64,13 @@ Math
     Supported for integer types only, for floats use ``floats.clampf()`` instead.
 
 :index:`divmod` (dividend, divisor)
-    Returns quotient and remainder of the division as two ubyte or uword values.
+    Returns quotient and remainder of the division as two ubyte, uword, byte or word values.
     Performs the division only once. Using '/' and '%' separately
     would perform the division twice, so using divmod is much more efficient for this.
-    **Clobbers:** ``cx16.r15`` (stores the remainder there).
+    Signed (``byte``/``word``) division truncates the quotient toward zero, and the remainder
+    takes the sign of the dividend: ``divmod(-7, 3)`` returns -2 and -1, ``divmod(7, -3)`` returns -2 and 1.
+    This is the same on all targets. Signed divmod is available on the 6502 targets, the m68k targets and the virtual target.
+    **Clobbers:** ``cx16.r15`` (stores the remainder there, for the uword and word versions).
     The ``%`` operator on its own used to also clobber ``cx16.r15`` but now preserves it.
 
 :index:`gcd` (a, b)

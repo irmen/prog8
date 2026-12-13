@@ -284,5 +284,9 @@ Major breaking changes that require code modifications when upgrading:
       Mutually exclusive with ``-out``.
     - **Enhanced bmx.py script tool** - 1/2/4/8 bpp, dithering options, and palette output in ``info``.
 
+**v14.1** - in development
+    - **Signed ``divmod()`` and signed remainder ``%`` on the 6502 targets** - ``byte`` and ``word`` operands were previously rejected by the 6502 backends. Division now truncates toward zero and the remainder takes the sign of the dividend, the same as on the virtual and m68k targets. Covers both the classic and the new 6502 code generator.
+    - **Remainder operator ``%`` on ``long`` values on the 6502 targets** - previously rejected by the classic code generator and unsupported by the new one. The ``%=`` operator on ``long`` values also returned the wrong sign for negative dividends (the magnitude of the remainder); that is fixed too.
+
 
 *This document summarizes major and minor releases. Bugfix releases (e.g., v12.0.1, v12.1.1) are omitted for brevity.*

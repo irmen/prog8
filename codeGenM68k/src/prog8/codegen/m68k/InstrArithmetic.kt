@@ -801,8 +801,7 @@ private fun AsmGen.emitDivModOp(dstReg: Int, remainderReg: Int, type: IRDataType
                 if (unsigned)
                     emitImmediateToDataRegister(imm.and(0xff), SCRATCH_D1)
                 else
-                    emitLine("moveq  #${imm.and(0xff)}, $SCRATCH_D1")
-                if (!unsigned) emitSignExtendByteToLong(SCRATCH_D1)
+                    emitLine("moveq  #${imm.toByte()}, $SCRATCH_D1")
             } else {
                 emitLine("move.b  ${operand(remainderReg)}, $SCRATCH_D1")
                 if (unsigned) emitLine("and.l  #\$ff, $SCRATCH_D1") else emitSignExtendByteToLong(SCRATCH_D1)

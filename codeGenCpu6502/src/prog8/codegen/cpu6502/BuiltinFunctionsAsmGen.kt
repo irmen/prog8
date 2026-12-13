@@ -288,7 +288,7 @@ import prog8.codegen.cpu6502.assignment.*
         assignAsmGen.assignExpressionToRegister(fcall.args[0], RegisterOrPair.A, false)
         asmgen.saveRegisterStack(CpuRegister.A, false)
         assignAsmGen.assignExpressionToRegister(fcall.args[1], RegisterOrPair.Y, false)
-        asmgen.restoreRegisterStack(CpuRegister.A ,false)
+        asmgen.restoreRegisterStack(CpuRegister.A, false)
         // math.divmod_ub_asm: -- divide A by Y, result quotient in Y, remainder in A   (unsigned)
         asmgen.out("  jsr  prog8_math.divmod_ub_asm")
         return arrayOf(RegisterOrPair.Y, RegisterOrPair.A)
@@ -310,12 +310,27 @@ import prog8.codegen.cpu6502.assignment.*
     }
 
     private fun funcDivmodByte(fcall: PtFunctionCall): Array<RegisterOrPair> {
-        asmgen.errors.err("expected all ubyte or all uword arguments (no signed divmod support on 6502 yet)", fcall.position)
+        assignAsmGen.assignExpressionToRegister(fcall.args[0], RegisterOrPair.A, true)
+        asmgen.saveRegisterStack(CpuRegister.A, false)
+        assignAsmGen.assignExpressionToRegister(fcall.args[1], RegisterOrPair.Y, true)
+        asmgen.restoreRegisterStack(CpuRegister.A, false)
+        // math.divmod_b_asm: -- divide A by Y, quotient in Y, remainder in _remainder   (signed)
+        asmgen.out("  jsr  prog8_math.divmod_b_asm")
+        asmgen.out("  lda  prog8_math.divmod_b_asm._remainder")
         return arrayOf(RegisterOrPair.Y, RegisterOrPair.A)
     }
 
     private fun funcDivmodWord(fcall: PtFunctionCall): Array<RegisterOrPair> {
-        asmgen.errors.err("expected all ubyte or all uword arguments (no signed divmod support on 6502 yet)", fcall.position)
+        asmgen.assignWordOperandsToAYAndVar(fcall.args[1], fcall.args[0], "P8ZP_SCRATCH_W1")
+        // math.divmod_w_asm: -- divide P8ZP_SCRATCH_W1 by A/Y
+        //    output: A/Y: quotient, P8ZP_SCRATCH_W2: remainder     (signed)
+        asmgen.out("  jsr  prog8_math.divmod_w_asm")
+        // copy remainder from P8ZP_SCRATCH_W2 to R15 (needed as second return value)
+        asmgen.out("""
+            ldx  P8ZP_SCRATCH_W2
+            stx  cx16.r15L
+            ldx  P8ZP_SCRATCH_W2+1
+            stx  cx16.r15H""".trimIndent())
         return arrayOf(RegisterOrPair.AY, RegisterOrPair.R15)
     }
 

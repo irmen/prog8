@@ -359,11 +359,14 @@ _neg_r14r15
 		.pend
 
 divmod_b_asm	.proc
-	; signed byte division: make everything positive and fix sign afterwards
+	; signed byte division: make everything positive and fix signs afterwards
+	; -- divide A by Y, result quotient in Y, remainder in _remainder
+	;    the remainder takes the sign of the dividend (truncating division)
 		sta  P8ZP_SCRATCH_B1
+		pha			; save the original dividend for the remainder sign
 		tya
 		eor  P8ZP_SCRATCH_B1
-		php			; save sign
+		php			; save sign of the quotient
 		lda  P8ZP_SCRATCH_B1
 		bpl  +
 		eor  #$ff
@@ -384,8 +387,15 @@ divmod_b_asm	.proc
 		tya
 		eor  #$ff
 		sec
-		adc  #0			; negate result
+		adc  #0			; negate quotient
 		tay
++		pla			; original dividend
+		bpl  +
+		lda  _remainder
+		eor  #$ff
+		sec
+		adc  #0
+		sta  _remainder		; remainder takes the sign of the dividend
 +		rts
 		.section BSS
 _remainder	.byte  ?
@@ -440,13 +450,43 @@ remainder_ub_asm        .proc
 _zero		rts
 		.pend
 
+remainder_b_asm	.proc
+		; -- divide A by Y, returns remainder in A   (signed byte)
+		;    the remainder takes the sign of the dividend (truncating division)
+		sta  P8ZP_SCRATCH_B1
+		cmp  #0
+		bpl  +
+		eor  #$ff
+		sec
+		adc  #0			; make the dividend positive
++		pha
+		tya
+		bpl  +
+		eor  #$ff
+		sec
+		adc  #0			; make the divisor positive
+		tay
++		pla
+		jsr  remainder_ub_asm
+		ldx  P8ZP_SCRATCH_B1
+		bpl  +
+		eor  #$ff
+		sec
+		adc  #0			; remainder takes the sign of the dividend
++		rts
+		.pend
+
 divmod_w_asm	.proc
-	; signed word division: make everything positive and fix sign afterwards
+	; signed word division: make everything positive and fix signs afterwards
+	;   input:  P8ZP_SCRATCH_W1 in ZP: 16 bit dividend, A/Y: 16 bit divisor
+	;   output: A/Y: 16 bit quotient, P8ZP_SCRATCH_W2: 16 bit remainder
+	;   the remainder takes the sign of the dividend (truncating division)
 		sta  P8ZP_SCRATCH_W2
 		sty  P8ZP_SCRATCH_W2+1
 		lda  P8ZP_SCRATCH_W1+1
+		sta  P8ZP_SCRATCH_B1		; save dividend sign for the remainder
 		eor  P8ZP_SCRATCH_W2+1
-		php			; save sign
+		php			; save sign of the quotient
 		lda  P8ZP_SCRATCH_W1+1
 		bpl  +
 		lda  #0
@@ -470,17 +510,40 @@ divmod_w_asm	.proc
 		jsr  divmod_uw_asm
 		plp			; restore sign
 		bpl  +
-		sta  P8ZP_SCRATCH_W2
-		sty  P8ZP_SCRATCH_W2+1
+		eor  #$ff		; negate the quotient in A/Y
+		clc
+		adc  #1
+		pha
+		tya
+		eor  #$ff
+		adc  #0
+		tay
+		pla
++		ldx  P8ZP_SCRATCH_B1	; dividend sign
+		bpl  +
+		pha			; preserve the quotient
+		tya
+		pha
 		lda  #0
 		sec
 		sbc  P8ZP_SCRATCH_W2
-		pha
+		sta  P8ZP_SCRATCH_W2
 		lda  #0
 		sbc  P8ZP_SCRATCH_W2+1
+		sta  P8ZP_SCRATCH_W2+1
+		pla			; remainder takes the sign of the dividend
 		tay
 		pla
 +		rts
+		.pend
+
+remainder_w_asm	.proc
+	; -- P8ZP_SCRATCH_W1 % A/Y, returns remainder in A/Y   (signed word)
+	;    the remainder takes the sign of the dividend (truncating division)
+		jsr  divmod_w_asm
+		lda  P8ZP_SCRATCH_W2
+		ldy  P8ZP_SCRATCH_W2+1
+		rts
 		.pend
 
 
@@ -1288,11 +1351,16 @@ temp        = P8ZP_SCRATCH_REG     ; temporary byte storage
             sta  divisor_lo+1
             sta  divisor_hi
             sta  divisor_hi+1
+            sta  remainder_lo
+            sta  remainder_lo+1
+            sta  remainder_hi
+            sta  remainder_hi+1
             rts
 
 _non_zero
             ; Determine result sign: XOR MSBs of dividend and divisor
             lda  dividend_hi+1
+            pha                     ; remainder takes the sign of the dividend
             eor  divisor_hi+1
             sta  sign
 
@@ -1383,8 +1451,13 @@ _next
 
             ; Apply sign if needed
             lda  sign
-            bpl  _done
+            bpl  _check_remainder
             jsr  _neg_result
+
+_check_remainder
+            pla
+            bpl  _done
+            jsr  _neg_remainder
 
 _done
             rts
@@ -1421,6 +1494,23 @@ _neg_divisor
             lda  #0
             sbc  divisor_hi+1
             sta  divisor_hi+1
+            rts
+
+            ; Helper: negate remainder (P8ZP_SCRATCH_W1/W2) in place
+_neg_remainder
+            sec
+            lda  #0
+            sbc  remainder_lo
+            sta  remainder_lo
+            lda  #0
+            sbc  remainder_lo+1
+            sta  remainder_lo+1
+            lda  #0
+            sbc  remainder_hi
+            sta  remainder_hi
+            lda  #0
+            sbc  remainder_hi+1
+            sta  remainder_hi+1
             rts
 
             ; Helper: negate result (R14R15) — same as negating divisor

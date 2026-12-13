@@ -976,12 +976,12 @@ internal fun AsmGen.divMemory(dstReg: Int, sourceAddress: String, type: IRDataTy
             emitLine("sty  $sourceAddress")
         }
         IRDataType.WORD -> {
-            emitLine("lda  ${regAddrLo(dstReg)}")
-            emitLine("sta  P8ZP_SCRATCH_W1")
-            emitLine("lda  ${regAddrHi(dstReg)}")
-            emitLine("sta  P8ZP_SCRATCH_W1+1")
             emitLine("lda  $sourceAddress")
-            emitLine("ldy  $sourceAddress+1")
+            emitLine("sta  P8ZP_SCRATCH_W1")
+            emitLine("lda  $sourceAddress+1")
+            emitLine("sta  P8ZP_SCRATCH_W1+1")
+            emitLine("lda  ${regAddrLo(dstReg)}")
+            emitLine("ldy  ${regAddrHi(dstReg)}")
             emitLine("jsr  prog8_math.divmod_uw_asm")
             emitLine("sta  $sourceAddress")
             emitLine("sty  $sourceAddress+1")
@@ -1074,8 +1074,30 @@ internal fun AsmGen.divSignedImmediate(dstReg: Int, value: Int, type: IRDataType
 }
 
 internal fun AsmGen.divSignedMemory(dstReg: Int, sourceAddress: String, type: IRDataType) {
-    // prog8_math.div_longs performs signed long division
-    divMemory(dstReg, sourceAddress, type)
+    when (type) {
+        IRDataType.BYTE -> {
+            emitLine("lda  $sourceAddress")
+            emitLine("ldy  ${regAddrLo(dstReg)}")
+            emitLine("jsr  prog8_math.divmod_b_asm")
+            emitLine("sty  $sourceAddress")
+        }
+        IRDataType.WORD -> {
+            emitLine("lda  $sourceAddress")
+            emitLine("sta  P8ZP_SCRATCH_W1")
+            emitLine("lda  $sourceAddress+1")
+            emitLine("sta  P8ZP_SCRATCH_W1+1")
+            emitLine("lda  ${regAddrLo(dstReg)}")
+            emitLine("ldy  ${regAddrHi(dstReg)}")
+            emitLine("jsr  prog8_math.divmod_w_asm")
+            emitLine("sta  $sourceAddress")
+            emitLine("sty  $sourceAddress+1")
+        }
+        IRDataType.LONG -> {
+            // prog8_math.div_longs performs signed long division
+            divMemory(dstReg, sourceAddress, type)
+        }
+        else -> TODO("DIVSM r$dstReg, $sourceAddress ${type.name}")
+    }
 }
 
 // === Modulo ===
@@ -1130,12 +1152,108 @@ internal fun AsmGen.modImmediate(dstReg: Int, value: Int, type: IRDataType) {
     }
 }
 
-internal fun modSignedRegisters(dstReg: Int, srcReg: Int, type: IRDataType) {
-    throw AssemblyError("remainder of signed integers is not properly defined/implementedon 6502 target, use unsigned instead")
+internal fun AsmGen.modSignedRegisters(dstReg: Int, srcReg: Int, type: IRDataType) {
+    when (type) {
+        IRDataType.BYTE -> {
+            emitLine("lda  ${regAddrLo(dstReg)}")
+            emitLine("ldy  ${regAddrLo(srcReg)}")
+            emitLine("jsr  prog8_math.remainder_b_asm")
+            emitLine("sta  ${regAddrLo(dstReg)}")
+        }
+        IRDataType.WORD -> {
+            emitLine("lda  ${regAddrLo(dstReg)}")
+            emitLine("sta  P8ZP_SCRATCH_W1")
+            emitLine("lda  ${regAddrHi(dstReg)}")
+            emitLine("sta  P8ZP_SCRATCH_W1+1")
+            emitLine("lda  ${regAddrLo(srcReg)}")
+            emitLine("ldy  ${regAddrHi(srcReg)}")
+            emitLine("jsr  prog8_math.remainder_w_asm")
+            emitLine("sta  ${regAddrLo(dstReg)}")
+            emitLine("sty  ${regAddrHi(dstReg)}")
+        }
+        IRDataType.LONG -> {
+            // dividend (dstReg) -> cx16.r12/r13,  divisor (srcReg) -> cx16.r14/r15
+            // prog8_math.div_longs performs signed long division; remainder in P8ZP_SCRATCH_W1/W2
+            emitLine("lda  ${regAddrLo(dstReg)}")
+            emitLine("sta  cx16.r12")
+            emitLine("lda  ${regAddrHi(dstReg)}")
+            emitLine("sta  cx16.r12+1")
+            emitLine("lda  ${regAddrByte(dstReg, 2)}")
+            emitLine("sta  cx16.r13")
+            emitLine("lda  ${regAddrByte(dstReg, 3)}")
+            emitLine("sta  cx16.r13+1")
+            emitLine("lda  ${regAddrLo(srcReg)}")
+            emitLine("sta  cx16.r14")
+            emitLine("lda  ${regAddrHi(srcReg)}")
+            emitLine("sta  cx16.r14+1")
+            emitLine("lda  ${regAddrByte(srcReg, 2)}")
+            emitLine("sta  cx16.r15")
+            emitLine("lda  ${regAddrByte(srcReg, 3)}")
+            emitLine("sta  cx16.r15+1")
+            emitLine("jsr  prog8_math.div_longs")
+            emitLine("lda  P8ZP_SCRATCH_W1")
+            emitLine("sta  ${regAddrLo(dstReg)}")
+            emitLine("lda  P8ZP_SCRATCH_W1+1")
+            emitLine("sta  ${regAddrHi(dstReg)}")
+            emitLine("lda  P8ZP_SCRATCH_W2")
+            emitLine("sta  ${regAddrByte(dstReg, 2)}")
+            emitLine("lda  P8ZP_SCRATCH_W2+1")
+            emitLine("sta  ${regAddrByte(dstReg, 3)}")
+        }
+        else -> TODO("MODSR r$dstReg, r$srcReg ${type.name}")
+    }
 }
 
 internal fun AsmGen.modSignedImmediate(dstReg: Int, value: Int, type: IRDataType) {
-    throw AssemblyError("remainder of signed integers is not properly defined/implemented on 6502 target, use unsigned instead")
+    when (type) {
+        IRDataType.BYTE -> {
+            emitLine("lda  ${regAddrLo(dstReg)}")
+            emitLine("ldy  #${value and 0xff}")
+            emitLine("jsr  prog8_math.remainder_b_asm")
+            emitLine("sta  ${regAddrLo(dstReg)}")
+        }
+        IRDataType.WORD -> {
+            emitLine("lda  ${regAddrLo(dstReg)}")
+            emitLine("sta  P8ZP_SCRATCH_W1")
+            emitLine("lda  ${regAddrHi(dstReg)}")
+            emitLine("sta  P8ZP_SCRATCH_W1+1")
+            emitLine("lda  #<${value and 0xffff}")
+            emitLine("ldy  #>${value and 0xffff}")
+            emitLine("jsr  prog8_math.remainder_w_asm")
+            emitLine("sta  ${regAddrLo(dstReg)}")
+            emitLine("sty  ${regAddrHi(dstReg)}")
+        }
+        IRDataType.LONG -> {
+            // dividend (dstReg) -> cx16.r12/r13,  immediate divisor -> cx16.r14/r15
+            // prog8_math.div_longs performs signed long division; remainder in P8ZP_SCRATCH_W1/W2
+            emitLine("lda  ${regAddrLo(dstReg)}")
+            emitLine("sta  cx16.r12")
+            emitLine("lda  ${regAddrHi(dstReg)}")
+            emitLine("sta  cx16.r12+1")
+            emitLine("lda  ${regAddrByte(dstReg, 2)}")
+            emitLine("sta  cx16.r13")
+            emitLine("lda  ${regAddrByte(dstReg, 3)}")
+            emitLine("sta  cx16.r13+1")
+            emitLine("lda  #${value and 0xff}")
+            emitLine("sta  cx16.r14")
+            emitLine("lda  #${(value shr 8) and 0xff}")
+            emitLine("sta  cx16.r14+1")
+            emitLine("lda  #${(value shr 16) and 0xff}")
+            emitLine("sta  cx16.r15")
+            emitLine("lda  #${(value shr 24) and 0xff}")
+            emitLine("sta  cx16.r15+1")
+            emitLine("jsr  prog8_math.div_longs")
+            emitLine("lda  P8ZP_SCRATCH_W1")
+            emitLine("sta  ${regAddrLo(dstReg)}")
+            emitLine("lda  P8ZP_SCRATCH_W1+1")
+            emitLine("sta  ${regAddrHi(dstReg)}")
+            emitLine("lda  P8ZP_SCRATCH_W2")
+            emitLine("sta  ${regAddrByte(dstReg, 2)}")
+            emitLine("lda  P8ZP_SCRATCH_W2+1")
+            emitLine("sta  ${regAddrByte(dstReg, 3)}")
+        }
+        else -> TODO("MODS r$dstReg, $value ${type.name}")
+    }
 }
 
 // === DivMod ===
@@ -1169,8 +1287,34 @@ internal fun AsmGen.divModRegisters(dstReg: Int, srcReg: Int, type: IRDataType) 
     }
 }
 
-internal fun sdivModRegisters(dstReg: Int, srcReg: Int, type: IRDataType) {
-    TODO("SDIVMODR r$dstReg, r$srcReg (signed)")
+internal fun AsmGen.sdivModRegisters(dstReg: Int, srcReg: Int, type: IRDataType) {
+    // signed division and modulo combined: quotient in dstReg, remainder in srcReg
+    when (type) {
+        IRDataType.BYTE -> {
+            emitLine("lda  ${regAddrLo(dstReg)}")
+            emitLine("ldy  ${regAddrLo(srcReg)}")
+            emitLine("jsr  prog8_math.divmod_b_asm")
+            emitLine("sty  ${regAddrLo(dstReg)}")
+            emitLine("lda  prog8_math.divmod_b_asm._remainder")
+            emitLine("sta  ${regAddrLo(srcReg)}")
+        }
+        IRDataType.WORD -> {
+            emitLine("lda  ${regAddrLo(dstReg)}")
+            emitLine("sta  P8ZP_SCRATCH_W1")
+            emitLine("lda  ${regAddrHi(dstReg)}")
+            emitLine("sta  P8ZP_SCRATCH_W1+1")
+            emitLine("lda  ${regAddrLo(srcReg)}")
+            emitLine("ldy  ${regAddrHi(srcReg)}")
+            emitLine("jsr  prog8_math.divmod_w_asm")
+            emitLine("sta  ${regAddrLo(dstReg)}")
+            emitLine("sty  ${regAddrHi(dstReg)}")
+            emitLine("lda  P8ZP_SCRATCH_W2")
+            emitLine("sta  ${regAddrLo(srcReg)}")
+            emitLine("lda  P8ZP_SCRATCH_W2+1")
+            emitLine("sta  ${regAddrHi(srcReg)}")
+        }
+        else -> TODO("SDIVMODR r$dstReg, r$srcReg ${type.name}")
+    }
 }
 
 internal fun AsmGen.divModImmediate(dstReg: Int, remainderReg: Int, value: Int, type: IRDataType) {
@@ -1202,8 +1346,33 @@ internal fun AsmGen.divModImmediate(dstReg: Int, remainderReg: Int, value: Int, 
 }
 
 internal fun AsmGen.sdivModImmediate(dstReg: Int, remainderReg: Int, value: Int, type: IRDataType) {
-    emitLine("; SDIVMOD r$dstReg, r$remainderReg, $value (signed, using unsigned)")
-    divModImmediate(dstReg, remainderReg, value, type)
+    // signed division and modulo combined, with a compile-time divisor
+    when (type) {
+        IRDataType.BYTE -> {
+            emitLine("lda  ${regAddrLo(dstReg)}")
+            emitLine("ldy  #${value and 0xff}")
+            emitLine("jsr  prog8_math.divmod_b_asm")
+            emitLine("sty  ${regAddrLo(dstReg)}")
+            emitLine("lda  prog8_math.divmod_b_asm._remainder")
+            emitLine("sta  ${regAddrLo(remainderReg)}")
+        }
+        IRDataType.WORD -> {
+            emitLine("lda  ${regAddrLo(dstReg)}")
+            emitLine("sta  P8ZP_SCRATCH_W1")
+            emitLine("lda  ${regAddrHi(dstReg)}")
+            emitLine("sta  P8ZP_SCRATCH_W1+1")
+            emitLine("lda  #<${value and 0xffff}")
+            emitLine("ldy  #>${value and 0xffff}")
+            emitLine("jsr  prog8_math.divmod_w_asm")
+            emitLine("sta  ${regAddrLo(dstReg)}")
+            emitLine("sty  ${regAddrHi(dstReg)}")
+            emitLine("lda  P8ZP_SCRATCH_W2")
+            emitLine("sta  ${regAddrLo(remainderReg)}")
+            emitLine("lda  P8ZP_SCRATCH_W2+1")
+            emitLine("sta  ${regAddrHi(remainderReg)}")
+        }
+        else -> TODO("SDIVMOD r$dstReg, r$remainderReg, $value ${type.name}")
+    }
 }
 
 // === Compare ===

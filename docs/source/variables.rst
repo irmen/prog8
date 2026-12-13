@@ -440,7 +440,6 @@ to be done on word values, and don't want to explicitly have to cast everything 
     the ``math`` module has ``mul32``, ``log2l``, ``popcount(long)``, ``ctzl``, ``reversel``
     and ``crc32``.
 
-    On 6502 targets, the remainder operator (``%``) cannot be used on ``long`` values.
     Operations on long integers take a lot of instructions on 8 bit CPUs so code that uses them
     a lot will be much slower than when you restrict yourself to 8 or 16 bit values. Use long values sparingly.
 

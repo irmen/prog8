@@ -6,8 +6,6 @@ Future Things and Ideas
 - extend the ``-gendoc`` command to generate user reference documentation from Markdown docstrings; see ``ideas/markdown-docstrings-and-reference-docs.md`` for the plan.
 - add float support to the configurable compiler targets. Restrictions: just have "cbm-style floats" as an option (to that it can slot into the current float codegen), where "all" you have to specify is the addresses of AYINT and GIVAYF and FADDT and all their friends.
 - Change scoping rules for qualified symbols so that they don't always start from the root but behave like other programming languages (look in local scope first), maybe only when qualified symbol starts with '.' such as: .local.value = 33, or the other way around? i.e. require new syntax to explicitly look up from global scope. That would give a backwards compatible solution. See ideas/scoping-qualified-symbols.md for a brevity-focused exploration (opt-in `.a.b` local-first, `a.b` stays global; `::a.b` reserved for future flip).
-- implement the signed remainder byte and word routines on 6502 old codegen (the experimental new 6502 backend also does not have them yet).
-- implement signed divmod byte and word support for the 6502 targets, and sign-correct the saved ``_remainder`` in ``prog8_math.divmod_b_asm``. A validated solution (including the truncating-division sign rules, the required routine changes and testing notes) is recorded in ``ideas/fix-divmod-signed.md``; revisit for a future compiler version.
 - add automated validation for m68k ``asmsub`` clobber declarations, including user and third-party assembly bodies (declared asmsubs use precise per-call forbidding; bodies without usable metadata conservatively destroy the whole allocatable pool).
 - the c64 sprite multiplexer still needs adjustments to make it smooth, it lacks a proper raster event scheduler.
 - Allow ``%encoding`` at block level as well as module level, so unprefixed string and character literals use the encoding of the block they are written in, falling back to the module and then the target default. This needs a ``Block.textEncoding``, a relaxed check in ``AstChecker``, and docs/tests; ``StatementReorderer`` already moves the directive to the top of a block. Open semantic question: ``BlockMerger`` runs before ``AstPreprocessor`` and reparents statements from ``%option merge`` blocks while dropping their directives, so a literal written in a merged-away block would get the target block's encoding unless encodings are stamped before merging.
@@ -48,6 +46,11 @@ Libraries
 Floats
 ^^^^^^
 - Float multiplication raises a false ``?OVERFLOW ERROR`` on the Commander X16. The ROM's ``bfmultt`` (``math/fmult.s``) raises ``errov`` when the two biased exponents sum to 384 or more, before normalisation. A product that fits can therefore fail when its mantissa product is below 0.5, for example 9.999999e21 * 1e16. Ordinary ``*`` in user programs is affected, while ``floats.parse()`` avoids it. Decide whether to document this in the floats reference or to work around it in the compiler. Whether the C64 and PET 32 BASIC multiply has the same rule is not verified.
+
+Long division and remainder bugs
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+- long division by zero gives different results per target. ``a / 0`` yields 2147483647 on the virtual target (the IR instruction comment says "division by zero yields max signed long"), but 0 on the 6502 classic and new codegens (``prog8_math.div_longs`` returns 0). ``a % 0`` yields 0 on the virtual target and on the 6502 targets. Decide one semantics and make every target follow it, then add a cross-target check.
+- on qemu68k, a program that divides a long by zero prints nothing and never finishes (it times out), so the 68000 divide-by-zero path appears not to be handled. The same program without the zero divisor runs correctly. Fix this together with the semantics above.
 
 Optimizations
 ^^^^^^^^^^^^^

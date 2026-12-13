@@ -594,11 +594,9 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
                 }
             }
             "%" -> {
-                if(target.dt.isSigned || value.datatype.isSigned)
-                    throw AssemblyError("remainder of signed integers is not properly defined/implemented, use unsigned instead")
                 when {
                     target.dt.isByte -> TODO("inplace byte pointer mod should have been handled via MEMORY target type  ${target.position}")
-                    target.dt.isWord -> inplaceUnsignedWordMod(target, value)
+                    target.dt.isWord -> inplaceWordMod(target, value)
                     //target.dt.isFloat -> TODO("inplace float pointer mod  ${target.position}")
                     //target.dt.isLong -> TODO("inplace long pointer mod  ${target.position}")
                     else -> throw AssemblyError("weird dt ${target.position}")
@@ -846,20 +844,30 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
             sta  ($ptrVar),y""")
     }
 
-    internal fun inplacemodificationBytePointerWithValue(pointervar: PtIdentifier, operator: String, value: PtExpression) {
+    internal fun inplacemodificationBytePointerWithValue(pointervar: PtIdentifier, operator: String, value: PtExpression, signed: Boolean) {
         asmgen.assignExpressionToVariable(value, "P8ZP_SCRATCH_B1", DataType.UBYTE)
-        inplacemodificationBytePointerWithVariable(pointervar, operator, "P8ZP_SCRATCH_B1")
+        inplacemodificationBytePointerWithVariable(pointervar, operator, "P8ZP_SCRATCH_B1", signed)
     }
 
-    internal fun inplacemodificationBytePointerWithVariable(pointervar: PtIdentifier, operator: String, otherName: String) {
+    internal fun inplacemodificationBytePointerWithVariable(pointervar: PtIdentifier, operator: String, otherName: String, signed: Boolean) {
         val sourceName = asmgen.loadByteFromPointerIntoA(pointervar)
 
         when (operator) {
             "+" -> asmgen.out("  clc |  adc  $otherName")
             "-" -> asmgen.out("  sec |  sbc  $otherName")
             "*" -> asmgen.out("  ldy  $otherName |  jsr  prog8_math.multiply_bytes")
-            "/" -> asmgen.out("  ldy  $otherName |  jsr  prog8_math.divmod_ub_asm |  tya")
-            "%" -> asmgen.out("  ldy  $otherName |  jsr  prog8_math.remainder_ub_asm")
+            "/" -> {
+                if(signed)
+                    asmgen.out("  ldy  $otherName |  jsr  prog8_math.divmod_b_asm |  tya")
+                else
+                    asmgen.out("  ldy  $otherName |  jsr  prog8_math.divmod_ub_asm |  tya")
+            }
+            "%" -> {
+                if(signed)
+                    asmgen.out("  ldy  $otherName |  jsr  prog8_math.divmod_b_asm |  lda  prog8_math.divmod_b_asm._remainder")
+                else
+                    asmgen.out("  ldy  $otherName |  jsr  prog8_math.remainder_ub_asm")
+            }
             "<<" -> {
                 asmgen.out("""
                         ldy  $otherName
@@ -906,7 +914,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
         asmgen.storeAIntoZpPointerVar(sourceName, false)
     }
 
-    internal fun inplacemodificationBytePointerWithLiteralval(pointervar: PtIdentifier, operator: String, value: Int) {
+    internal fun inplacemodificationBytePointerWithLiteralval(pointervar: PtIdentifier, operator: String, value: Int, signed: Boolean) {
         // note: this contains special optimized cases because we know the exact value. Don't replace this with another routine.
         when (operator) {
             "+" -> {
@@ -961,14 +969,20 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
                 val sourceName = asmgen.loadByteFromPointerIntoA(pointervar)
                 if(value==0)
                     throw AssemblyError("division by zero")
-                asmgen.out("  ldy  #$value |  jsr  prog8_math.divmod_ub_asm |  tya")
+                if(signed)
+                    asmgen.out("  ldy  #$value |  jsr  prog8_math.divmod_b_asm |  tya")
+                else
+                    asmgen.out("  ldy  #$value |  jsr  prog8_math.divmod_ub_asm |  tya")
                 asmgen.storeAIntoZpPointerVar(sourceName, false)
             }
             "%" -> {
                 val sourceName = asmgen.loadByteFromPointerIntoA(pointervar)
                 if(value==0)
                     throw AssemblyError("division by zero")
-                asmgen.out("  ldy  #$value |  jsr  prog8_math.remainder_ub_asm")
+                if(signed)
+                    asmgen.out("  ldy  #$value |  jsr  prog8_math.divmod_b_asm |  lda  prog8_math.divmod_b_asm._remainder")
+                else
+                    asmgen.out("  ldy  #$value |  jsr  prog8_math.remainder_ub_asm")
                 asmgen.storeAIntoZpPointerVar(sourceName, false)
             }
             "<<" -> {
@@ -2136,14 +2150,15 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
         }
     }
 
-    private fun inplaceUnsignedWordMod(target: PtrTarget, value: AsmAssignSource) {
+    private fun inplaceWordMod(target: PtrTarget, value: AsmAssignSource) {
         val (zpPtrVar, offset) = deref(target.pointer, addOffsetToPointer = true)
         require(offset==0.toUByte())
 
         fun modulus() {
             // on entry here: number placed in P8ZP_SCRATCH_W1, divisor placed in AY
+            val divmodRoutine = if(target.dt.isSigned) "prog8_math.divmod_w_asm" else "prog8_math.divmod_uw_asm"
             asmgen.out("""
-                jsr  prog8_math.divmod_uw_asm
+                jsr  $divmodRoutine
                 lda  P8ZP_SCRATCH_W2
                 ldy  #0
                 sta  ($zpPtrVar),y

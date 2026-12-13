@@ -1267,6 +1267,8 @@ arithmetic: ``+``  ``-``  ``*``  ``/``  ``%``
     ``%`` is the remainder operator: ``25 % 7`` is 4.  Be careful: without a space after the %, it will be parsed as a binary number.
     So ``25 %10`` will be parsed as the number 25 followed by the binary number 2, which is a syntax error.
     Remainder is only supported on integer operands (not floats).
+    For signed operands the division truncates the quotient toward zero, and the remainder takes the sign of the dividend:
+    ``-7 % 3`` is -1 and ``7 % -3`` is 1. The same applies on all targets, including the 6502 targets for ``byte``, ``word`` and ``long``.
 
 bitwise arithmetic: ``&``  ``|``  ``^``  ``~``  ``<<``  ``>>``
     ``&`` is bitwise and, ``|`` is bitwise or, ``^`` is bitwise xor, ``~`` is bitwise invert (this one is an unary operator)

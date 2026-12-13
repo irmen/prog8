@@ -46,14 +46,7 @@ internal class AugmentableAssignmentAsmGen(private val program: PtProgram,
             "^=", "xor=" -> inplaceModification(assign.target, "^", assign.source)
             "<<=" -> inplaceModification(assign.target, "<<", assign.source)
             ">>=" -> inplaceModification(assign.target, ">>", assign.source)
-            "%=" -> {
-                if(assign.source.datatype.isSigned) {
-                    asmgen.errors.err("remainder can only be used on unsigned integer operands on 6502 target for now", assign.position)
-                    // TODO implement the signed remainder asm routine
-                }
-                else
-                    inplaceModification(assign.target, "%", assign.source)
-            }
+            "%=" -> inplaceModification(assign.target, "%", assign.source)
             "==" -> inplaceModification(assign.target, "==", assign.source)
             "!=" -> inplaceModification(assign.target, "!=", assign.source)
             "<" -> inplaceModification(assign.target, "<", assign.source)
@@ -319,19 +312,20 @@ internal class AugmentableAssignmentAsmGen(private val program: PtProgram,
                     }
                     is PtIdentifier -> {
                         val pointer = memory.address as PtIdentifier
+                        val signed = target.datatype.isSigned
                         when(value.kind) {
-                            SourceStorageKind.LITERALBOOLEAN -> ptrgen.inplacemodificationBytePointerWithLiteralval(pointer, operator, value.boolean!!.asInt())
-                            SourceStorageKind.LITERALNUMBER -> ptrgen.inplacemodificationBytePointerWithLiteralval(pointer, operator, value.number!!.number.toInt())
-                            SourceStorageKind.VARIABLE -> ptrgen.inplacemodificationBytePointerWithVariable(pointer, operator, value.asmVarname)
-                            SourceStorageKind.REGISTER -> ptrgen.inplacemodificationBytePointerWithVariable(pointer, operator, regName(value))
-                            SourceStorageKind.MEMORY -> ptrgen. inplacemodificationBytePointerWithValue(pointer, operator, value.memory!!)
-                            SourceStorageKind.ARRAY -> ptrgen.inplacemodificationBytePointerWithValue(pointer, operator, value.array!!)
+                            SourceStorageKind.LITERALBOOLEAN -> ptrgen.inplacemodificationBytePointerWithLiteralval(pointer, operator, value.boolean!!.asInt(), signed)
+                            SourceStorageKind.LITERALNUMBER -> ptrgen.inplacemodificationBytePointerWithLiteralval(pointer, operator, value.number!!.number.toInt(), signed)
+                            SourceStorageKind.VARIABLE -> ptrgen.inplacemodificationBytePointerWithVariable(pointer, operator, value.asmVarname, signed)
+                            SourceStorageKind.REGISTER -> ptrgen.inplacemodificationBytePointerWithVariable(pointer, operator, regName(value), signed)
+                            SourceStorageKind.MEMORY -> ptrgen. inplacemodificationBytePointerWithValue(pointer, operator, value.memory!!, signed)
+                            SourceStorageKind.ARRAY -> ptrgen.inplacemodificationBytePointerWithValue(pointer, operator, value.array!!, signed)
                             SourceStorageKind.EXPRESSION -> {
                                 if(value.expression is PtTypeCast) {
                                     if (tryInplaceModifyWithRemovedRedundantCast(value.expression, target, operator)) return
-                                    ptrgen.inplacemodificationBytePointerWithValue(pointer, operator, value.expression)
+                                    ptrgen.inplacemodificationBytePointerWithValue(pointer, operator, value.expression, signed)
                                 } else {
-                                    ptrgen.inplacemodificationBytePointerWithValue(pointer, operator, value.expression!!)
+                                    ptrgen.inplacemodificationBytePointerWithValue(pointer, operator, value.expression!!, signed)
                                 }
                             }
                         }
@@ -1918,8 +1912,9 @@ $shortcutLabel:""")
             }
             "%" -> {
                 if(signed)
-                    throw AssemblyError("remainder of signed integers is not properly defined/implemented, use unsigned instead")
-                asmgen.out("  ldy  $variable  |  jsr  prog8_math.remainder_ub_asm")
+                    asmgen.out("  ldy  $variable  |  jsr  prog8_math.divmod_b_asm  |  lda  prog8_math.divmod_b_asm._remainder")
+                else
+                    asmgen.out("  ldy  $variable  |  jsr  prog8_math.remainder_ub_asm")
             }
             "<<" -> {
                 asmgen.out("""
@@ -2091,8 +2086,9 @@ $shortcutLabel:""")
             }
             "%" -> {
                 if(signed)
-                    throw AssemblyError("remainder of signed integers is not properly defined/implemented, use unsigned instead")
-                asmgen.out("  tay |  lda  $variable  |  jsr  prog8_math.remainder_ub_asm")
+                    asmgen.out("  tay  |  lda  $variable  |  jsr  prog8_math.divmod_b_asm  |  lda  prog8_math.divmod_b_asm._remainder")
+                else
+                    asmgen.out("  tay |  lda  $variable  |  jsr  prog8_math.remainder_ub_asm")
             }
             "<<" -> {
                 asmgen.out("""
@@ -2264,12 +2260,18 @@ $shortcutLabel:""")
             }
             "%" -> {
                 if(dt.isSignedByte)
-                    throw AssemblyError("remainder of signed integers is not properly defined/implemented, use unsigned instead")
-                asmgen.out("""
-                    lda  $name
-                    ldy  #$value
-                    jsr  prog8_math.remainder_ub_asm
-                    sta  $name""")
+                    asmgen.out("""
+                        lda  $name
+                        ldy  #$value
+                        jsr  prog8_math.divmod_b_asm
+                        lda  prog8_math.divmod_b_asm._remainder
+                        sta  $name""")
+                else
+                    asmgen.out("""
+                        lda  $name
+                        ldy  #$value
+                        jsr  prog8_math.remainder_ub_asm
+                        sta  $name""")
             }
             "<<" -> {
                 if(value>=8) {
@@ -2629,8 +2631,7 @@ $shortcutLabel:""")
             "%" -> {
                 if(value==0)
                     throw AssemblyError("division by zero")
-                if(dt.isSignedWord)
-                    throw AssemblyError("remainder of signed integers is not properly defined/implemented, use unsigned instead")
+                val divmodRoutine = if(dt.isSignedWord) "prog8_math.divmod_w_asm" else "prog8_math.divmod_uw_asm"
                 asmgen.out("""
                     lda  $lsb
                     ldy  $msb
@@ -2638,7 +2639,7 @@ $shortcutLabel:""")
                     sty  P8ZP_SCRATCH_W1+1
                     lda  #<$value
                     ldy  #>$value
-                    jsr  prog8_math.divmod_uw_asm
+                    jsr  $divmodRoutine
                     lda  P8ZP_SCRATCH_W2
                     ldy  P8ZP_SCRATCH_W2+1
                     sta  $lsb
@@ -3091,7 +3092,7 @@ $shortcutLabel:""")
                         }
                     }
                     "/" -> {
-                        if(dt.isUnsignedWord) {
+                        if(dt.isUnsignedWord && valueDt.isUnsignedByte) {
                             asmgen.out("""
                                 lda  $name
                                 ldy  $name+1
@@ -3108,24 +3109,25 @@ $shortcutLabel:""")
                                 ldy  $name+1
                                 sta  P8ZP_SCRATCH_W1
                                 sty  P8ZP_SCRATCH_W1+1
-                                lda  $otherName
-                                ldy  #0
+                                lda  $otherName""")
+                            asmgen.signExtendAYlsb(valueDt.base)
+                            asmgen.out("""
                                 jsr  prog8_math.divmod_w_asm
                                 sta  $name
                                 sty  $name+1""")
                         }
                     }
                     "%" -> {
-                        if(!valueDt.isUnsignedByte || !dt.isUnsignedWord)
-                            throw AssemblyError("remainder of signed integers is not properly defined/implemented, use unsigned instead")
+                        val divmodRoutine = if(dt.isSignedWord) "prog8_math.divmod_w_asm" else "prog8_math.divmod_uw_asm"
                         asmgen.out("""
                             lda  $name
                             ldy  $name+1
                             sta  P8ZP_SCRATCH_W1
                             sty  P8ZP_SCRATCH_W1+1
-                            lda  $otherName
-                            ldy  #0
-                            jsr  prog8_math.divmod_uw_asm
+                            lda  $otherName""")
+                        asmgen.signExtendAYlsb(valueDt.base)
+                        asmgen.out("""
+                            jsr  $divmodRoutine
                             lda  P8ZP_SCRATCH_W2
                             sta  $name
                             lda  P8ZP_SCRATCH_W2+1
@@ -3266,8 +3268,7 @@ $shortcutLabel:""")
                         }
                     }
                     "%" -> {
-                        if(dt.isSignedWord)
-                            throw AssemblyError("remainder of signed integers is not properly defined/implemented, use unsigned instead")
+                        val divmodRoutine = if(dt.isSignedWord) "prog8_math.divmod_w_asm" else "prog8_math.divmod_uw_asm"
                         asmgen.out("""
                             lda  $name
                             ldy  $name+1
@@ -3275,7 +3276,7 @@ $shortcutLabel:""")
                             sty  P8ZP_SCRATCH_W1+1
                             lda  $otherName
                             ldy  $otherName+1
-                            jsr  prog8_math.divmod_uw_asm
+                            jsr  $divmodRoutine
                             lda  P8ZP_SCRATCH_W2
                             sta  $name
                             lda  P8ZP_SCRATCH_W2+1
@@ -3457,17 +3458,18 @@ $shortcutLabel:""")
         }
 
         fun remainderVarByWordInAY() {
-            if(dt.isSignedWord)
-                throw AssemblyError("remainder of signed integers is not properly defined/implemented, use unsigned instead")
             asmgen.out("""
                 tax
                 lda  $name
                 sta  P8ZP_SCRATCH_W1
                 lda  $name+1
                 sta  P8ZP_SCRATCH_W1+1
-                txa
-oweroff
-                jsr  prog8_math.divmod_uw_asm
+                txa""")
+            if (dt.isSignedWord)
+                asmgen.out("  jsr  prog8_math.divmod_w_asm")
+            else
+                asmgen.out("  jsr  prog8_math.divmod_uw_asm")
+            asmgen.out("""
                 lda  P8ZP_SCRATCH_W2
                 ldy  P8ZP_SCRATCH_W2+1
                 sta  $name

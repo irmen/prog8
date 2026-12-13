@@ -301,33 +301,40 @@ internal class BinaryOpAssignmentsGen(
                 return true
             }
             expr.type.isSignedByte -> {
-                asmgen.errors.err("remainder can only be used on unsigned integer operands on 6502 target for now", expr.right.position)
+                assignmentAsmGen.assignExpressionToRegister(expr.left, RegisterOrPair.A, true)
+                if(!directIntoY(expr.right)) asmgen.out("  pha")
+                assignmentAsmGen.assignExpressionToRegister(expr.right, RegisterOrPair.Y, true)
+                if(!directIntoY(expr.right)) asmgen.out("  pla")
+                asmgen.out("  jsr  prog8_math.divmod_b_asm")
+                asmgen.out("  lda  prog8_math.divmod_b_asm._remainder")
+                if(target.register!=RegisterOrPair.A)
+                    assignmentAsmGen.assignRegisterByte(target, CpuRegister.A, true, true)
                 return true
-                // TODO implement the signed remainder asm routine
-//                assignmentAsmGen.assignExpressionToRegister(expr.left, RegisterOrPair.A, true)
-//                if(!directIntoY(expr.right)) asmgen.out("  pha")
-//                assignmentAsmGen.assignExpressionToRegister(expr.right, RegisterOrPair.Y, true)
-//                if(!directIntoY(expr.right)) asmgen.out("  pla")
-//                asmgen.out("  jsr  prog8_math.divmod_b_asm")
-//                if(target.register==RegisterOrPair.A)
-//                    asmgen.out("  cmp  #0")     // fix the status register
-//                else
-//                    assignmentAsmGen.assignRegisterByte(target, CpuRegister.A, true, true)
-//                return true
             }
             expr.type.isSignedWord -> {
-                asmgen.errors.err("remainder can only be used on unsigned integer operands on 6502 target for now", expr.right.position)
+                asmgen.assignWordOperandsToAYAndVar(expr.right, expr.left, "P8ZP_SCRATCH_W1")
+                asmgen.out("  jsr  prog8_math.divmod_w_asm")
+                assignmentAsmGen.assignVariableWord(target, "P8ZP_SCRATCH_W2", DataType.WORD)
                 return true
-                // TODO implement the signed remainder asm routine
-//                asmgen.assignWordOperandsToAYAndVar(expr.right, expr.left, "P8ZP_SCRATCH_W1")
-//                asmgen.out("  jsr  prog8_math.divmod_w_asm")
-//                assignmentAsmGen.assignVariableWord(target, "cx16.r15", DataType.WORD)
-//                return true
             }
             expr.type.isLong -> {
-                asmgen.errors.err("remainder can only be used on unsigned integer operands on 6502 target for now", expr.right.position)
+                asmgen.assignExpressionToRegister(expr.left, RegisterOrPair.R12R13, true)
+                if(!assignmentAsmGen.isRightTrivial(expr.right))
+                    asmgen.pushLongRegisters(RegisterOrPair.R12R13, 1)
+                asmgen.assignExpressionToRegister(expr.right, RegisterOrPair.R14R15, true)
+                if(!assignmentAsmGen.isRightTrivial(expr.right))
+                    asmgen.popLongRegisters(RegisterOrPair.R12R13, 1)
+                asmgen.out("  jsr  prog8_math.div_longs")
+                asmgen.out("  lda  P8ZP_SCRATCH_W1")
+                asmgen.out("  sta  cx16.r14")
+                asmgen.out("  lda  P8ZP_SCRATCH_W1+1")
+                asmgen.out("  sta  cx16.r14+1")
+                asmgen.out("  lda  P8ZP_SCRATCH_W2")
+                asmgen.out("  sta  cx16.r15")
+                asmgen.out("  lda  P8ZP_SCRATCH_W2+1")
+                asmgen.out("  sta  cx16.r15+1")
+                assignmentAsmGen.assignRegisterLong(target, RegisterOrPair.R14R15)
                 return true
-                // TODO implement the signed long remainder asm routine
             }
             else -> return false
         }
