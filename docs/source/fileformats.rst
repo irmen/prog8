@@ -153,6 +153,19 @@ decoded data can be copied directly into ``BitMap`` planes with no conversion.
 There is no library module for it yet; ``examples/amiga/izxreader.p8`` is the
 reference reader.
 
+IZX is meant as a build/release artifact, not an interchange format. It is produced
+off-system by ``scripts/amiga-export-izx.py``, which accepts any image format
+Pillow can read (PNG, BMP, ...), plus IFF ILBM/PBM decoded natively, then
+quantizes and dithers it and compresses every bitplane with the external
+``salvador`` ZX0 compressor. The target program only decodes the result with
+the ``compression`` module, so the expensive work stays on the build machine
+and the runtime carries nothing but the decompressor. There is no on-system
+encoder; IZX files are not meant to be edited or re-saved on the Amiga.
+
+IZX currently has no chunky or packed-pixel variant for RTG screens or software
+renderers; it stores planar images only. The Amiga chipset displays planar
+bitmaps, so the decoded planes go straight into chip RAM.
+
 The header is 60 bytes, big endian:
 
 ======  ========  ===========================================
@@ -207,6 +220,12 @@ Each stream decompresses to a plane whose rows are padded to a 16-bit word
 boundary, so the stride is ``ceil(width / 16) * 2`` bytes and the plane size is
 ``stride * height``. The streams are raw (headerless) ZX0 as produced by
 ``salvador`` (see the ZX0 section below).
+
+One stream per plane is deliberate. When the destination stride matches the
+image stride, a plane decompresses straight into its ``BitMap`` plane, with no
+row de-interleaving and no copy through a temp buffer. The per-plane sizes in
+the header also let a loader seek, skip, or stream individual planes, and decode
+one plane at a time with only one plane of working memory.
 
 If ``plane_sizes[8]`` is nonzero, a cookie-cut mask stream follows the colour
 planes. It uses the same row layout, one bit per pixel, with a set bit meaning

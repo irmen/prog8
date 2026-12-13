@@ -220,6 +220,7 @@ class TestCompilerOnExamplesCx16: FunSpec({
             ExampleSizes("bdmusic", cx16SizeOptimized=2337, cx16SizeUnoptimized=2425),
             ExampleSizes("bobs", cx16SizeOptimized=2987, cx16SizeUnoptimized=3168),
             ExampleSizes("bubbleuniverse", cx16SizeOptimized=1367, cx16SizeUnoptimized=1418),
+            ExampleSizes("bullethell", cx16SizeOptimized=3143, cx16SizeUnoptimized=3197),
             ExampleSizes("charfade", cx16SizeOptimized=1050, cx16SizeUnoptimized=1061),
             ExampleSizes("charsets", cx16SizeOptimized=1122, cx16SizeUnoptimized=1134),
             ExampleSizes("circles", cx16SizeOptimized=2679, cx16SizeUnoptimized=2708),

@@ -885,6 +885,9 @@ floats
 .. note::
     Floating point support is available on most cbm-compatible targets (except the C128 for now), and the virtual target.
     On the X16, make sure rom bank 4 is still active before doing floating point operations (it's the bank that contains the fp routines).
+    The Microsoft float multiplication used by the CBM rom routines can raise a false ``?OVERFLOW ERROR`` for products that do fit,
+    when the mantissa product falls below 0.5 and the exponent check fires before normalisation. For example ``9.999999e21 * 1e16``
+    fails on the C64 and the X16. ``floats.parse()`` is not affected. Prog8 does not work around this, to keep ordinary multiplication fast.
     On the C64, you have to make sure the Basic ROM is still banked in (same reason).
     On the ``qemu68k``, ``amiga500`` and ``amiga1200`` targets, floating point support requires a 68020 or better CPU with an 68881/68882 FPU.
     Every float operation, including the ``floats`` module's own ``print()`` and ``parse()``, is emitted as a direct FPU instruction,
