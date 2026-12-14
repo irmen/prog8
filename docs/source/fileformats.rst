@@ -309,7 +309,7 @@ natively), and ``--ham`` encodes HAM6 via the external ``abc2`` tool
 (forced for more than 5 planes),
 ``--max-colors``, ``--dither none|fs|ordered4|ordered8``, ``--no-palette``,
 ``--origin X Y``, ``--mask-from-alpha``, ``--info`` and ``--display``. It needs
-the ``salvador`` executable for ZX0 compression. ``examples/amiga/izxreader.p8``
+the ``salvador`` executable for ZX0 compression. ``examples/amiga/izxviewer.p8``
 uses the ``izx`` library: it opens a screen or window matching the image
 dimensions, loads the file through the library, and skips the optional mask in
 the demo. The decoder assumes destination bitmaps match the image size and

@@ -718,7 +718,7 @@ after the corresponding step, and ``close`` cleans up an aborted staged load.
 Palette application is separate from decoding because OS ViewPorts and
 bare-metal COLORxx registers are updated differently.
 
-``examples/amiga/izxreader.p8`` uses the staged flow: it opens the file, reads
+``examples/amiga/izxviewer.p8`` uses the staged flow: it opens the file, reads
 the palette, opens a screen or window matching the image dimensions, applies
 the palette, then continues loading the image planes. It skips the optional
 mask in the demo.
