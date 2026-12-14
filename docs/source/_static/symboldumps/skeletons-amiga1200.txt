@@ -1,6 +1,6 @@
 
 Prog8 compiler v14.1-SNAPSHOT by Irmen de Jong (irmen@razorvine.net)
-Prerelease version from git commit 11f4a358 in branch master
+Prerelease version from git commit eb5d4c94 in branch master
 This software is licensed under the GNU GPL 3.0, see https://www.gnu.org/licenses/gpl.html
 
 Compiling program import-all-amiga1200.p8
@@ -5355,12 +5355,17 @@ izx  {
     const ubyte  Options::AGA
     const ubyte  Options::EHB
     const ubyte  Options::HAM
+    close  ()
+    continue_load  (^^izx.Header header, ^^izx.Target target) -> bool
     decode  (^^ubyte data, ^^izx.Header header, ^^izx.Target target) -> bool
+    decode_planes  (long payload, ^^izx.Header header, ^^izx.Target target) -> bool
     load  (str filename, ^^izx.Target target) -> bool
     load_palette  (^^graphics.ViewPort vp, ^^izx.Header header, long palette)
     load_palette_bare  (^^izx.Header header, long palette)
+    open  (str filename, ^^izx.Header header) -> bool
     parse_header  (^^ubyte data, ^^izx.Header header) -> bool
     read_header  (str filename, ^^izx.Header header) -> bool
+    read_palette  (^^izx.Header header, long palette) -> bool
 }
 
 

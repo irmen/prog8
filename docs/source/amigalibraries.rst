@@ -679,15 +679,27 @@ Low-level API (``izx``):
   decoded into ``target.mask_plane`` when nonzero; zero skips it.
   ``compression.unZX0`` has no bounds check, so ``decode`` relies on the
   structural header checks, such as the per-stream sizes summing to
-  ``payload_size``. Both routines return a boolean success flag.
+  ``payload_size``.
+* ``decode_planes(pointer payload, ^^Header header, ^^Target target) -> bool``
+  decodes from the first compressed plane stream without touching the palette.
+  All routines return a boolean success flag.
 
 AmigaOS helper API (``izx``):
 
+* Staged loading (like ``bmx``), letting the palette be applied before plane
+  decoding continues:
+  ``open(str filename, ^^Header header) -> bool`` parses the header and leaves
+  the file open at the palette; ``read_palette(^^Header header,
+  pointer palette) -> bool`` reads the raw palette bytes sequentially and
+  leaves the file open; ``continue_load(^^Header header, ^^Target target) ->
+  bool`` reads and decodes the plane streams one at a time (scratch buffer sized
+  to the largest stream) and closes the file; ``close()`` closes the file after
+  an aborted load. Only one staged load can be active at a time. No seek or
+  reopen is needed.
 * ``read_header(str filename, ^^Header header) -> bool`` reads just the
-  header.
-* ``load(str filename, ^^Target target) -> bool`` is a self-contained
-  single-open load-parse-decode routine; it needs no pre-parsed header and no
-  seek or reopen.
+  header and closes the file.
+* ``load(str filename, ^^Target target) -> bool`` is a one-shot
+  load-parse-decode convenience routine.
 * ``load_palette(^^graphics.ViewPort vp, ^^Header header, pointer palette)``
   applies the palette with ``LoadRGB4`` on ECS or ``graphics.load_palette`` on
   AGA, clamping the base colours for EHB/HAM.
@@ -695,9 +707,21 @@ AmigaOS helper API (``izx``):
   directly to the COLORxx registers for bare-metal programs, using
   ``custom.set_aga_color`` on AGA or ``custom.load_colors_ocs`` on ECS/OCS.
 
-``examples/amiga/izxreader.p8`` uses the library, opens a screen or window
-matching the image dimensions, loads the image through ``izx``, and skips the
-optional mask in the demo.
+The API is split into separate subroutines because the format is ordered:
+header, palette, then compressed plane streams. ``open`` and ``read_palette``
+consume the first two pieces sequentially from one open file handle (no seek or
+reopen), letting the application apply the palette before ``continue_load``
+decodes the planes. ``continue_load`` reads one compressed plane stream at a
+time with a scratch buffer sized to the largest stream instead of buffering the
+whole payload. Callers that only need header metadata or palette data can stop
+after the corresponding step, and ``close`` cleans up an aborted staged load.
+Palette application is separate from decoding because OS ViewPorts and
+bare-metal COLORxx registers are updated differently.
+
+``examples/amiga/izxreader.p8`` uses the staged flow: it opens the file, reads
+the palette, opens a screen or window matching the image dimensions, applies
+the palette, then continues loading the image planes. It skips the optional
+mask in the demo.
 
 Amiga/m68k specifics in cross-target libraries
 ----------------------------------------------

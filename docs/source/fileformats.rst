@@ -178,20 +178,43 @@ The low-level public API is:
   ``target.mask_plane`` when nonzero; a zero pointer skips it.
   ``compression.unZX0`` has no bounds check; ``decode`` relies on the
   structural header checks instead, such as the per-stream sizes summing to
-  ``payload_size``. Both routines return a boolean success flag.
+  ``payload_size``. All routines return a boolean success flag.
+* ``decode_planes(pointer payload, ^^Header header, ^^Target target) -> bool``
+  decodes from the first compressed plane stream without touching the palette,
+  for callers that split palette and plane handling themselves.
 
-The module also provides the AmigaOS file and palette helpers:
-``read_header(str filename, ^^Header header) -> bool`` to read just the
-header, ``load(str filename, ^^Target target) -> bool`` as a self-contained
-single-open load-parse-decode routine (no pre-parsed header needed, no seek or
-reopen), and ``load_palette(^^graphics.ViewPort vp, ^^Header header,
-pointer palette)``, which applies the palette with ``LoadRGB4`` on ECS or
+The module also provides the AmigaOS file and palette helpers. File loading can
+be staged like ``bmx`` so the palette is available before plane decoding:
+``open(str filename, ^^Header header) -> bool`` parses the header and leaves
+the file open at the palette; ``read_palette(^^Header header,
+pointer palette) -> bool`` reads the raw palette bytes sequentially without
+closing the file; ``continue_load(^^Header header, ^^Target target) -> bool``
+then reads and decodes the compressed plane streams one at a time (using a
+scratch buffer sized to the largest stream) and closes the file; ``close()``
+closes an open file after an aborted load. The module keeps a single open file
+handle, so only one staged load can be active at a time. No seek or reopen is
+needed. ``read_header(str filename, ^^Header header) -> bool`` reads just the
+header and closes the file, and ``load(str filename, ^^Target target) -> bool``
+remains as a one-shot load-parse-decode convenience routine.
+
+The API is split into separate subroutines because the format and use cases are
+staged. The palette is stored before the compressed streams, so the caller can
+read and apply it with ``load_palette`` or ``load_palette_bare`` before
+``continue_load`` touches the planes. Each step consumes bytes sequentially from
+one open file handle, without seeking or reopening. Separating
+``continue_load`` also allows decoding one compressed plane stream at a time
+with a scratch buffer sized to the largest stream instead of buffering the whole
+payload, while callers that only need metadata or the palette can stop after
+``read_header`` or ``read_palette``. Palette application is kept separate
+because a ViewPort and bare-metal COLORxx registers need different code.
+
+``load_palette(^^graphics.ViewPort vp, ^^Header header, pointer palette)``
+applies an already-read palette with ``LoadRGB4`` on ECS or
 ``graphics.load_palette`` on AGA and clamps the base colours for EHB/HAM.
-For bare-metal use there is ``load_palette_bare(^^Header header,
-pointer palette)``, which writes the COLORxx registers directly through
-``custom.set_aga_color`` on AGA or ``custom.load_colors_ocs`` on ECS/OCS. The
-library never opens screens or windows. See :ref:`amigaos-libraries` for the
-detailed description.
+For bare-metal use ``load_palette_bare(^^Header header, pointer palette)``
+writes the COLORxx registers directly through ``custom.set_aga_color`` on AGA
+or ``custom.load_colors_ocs`` on ECS/OCS. The library never opens screens or
+windows. See :ref:`amigaos-libraries` for the detailed description.
 
 IZX is meant as a build/release artifact, not an interchange format. It is produced
 off-system by ``scripts/amiga-export-izx.py``, which accepts any image format

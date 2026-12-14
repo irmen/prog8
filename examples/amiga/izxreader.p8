@@ -43,11 +43,16 @@ main {
         txt.print("name of izx file to load: ")
         void txt.input_chars(imagefile)
 
-        if not izx.read_header(imagefile, &header) {
+        if not izx.open(imagefile, &header) {
             txt.print("error: could not read izx image header\n")
             return
         }
+        defer izx.close()
         print_metadata(imagefile)
+        if not izx.read_palette(&header, &palette) {
+            txt.print("error: could not read izx palette\n")
+            return
+        }
 
         bool ehb = (header.options & izx.Options::EHB) != 0
         bool ham = (header.options & izx.Options::HAM) != 0
@@ -75,7 +80,7 @@ main {
             ^^intuition.Window myWindow = intuition.OpenWindowTagList(0, windowtags)
             if myWindow != 0 {
                 ^^graphics.BitMap bm = intuition.GetScreenBitMap(myScreen)
-                target.palette = &palette
+                target.palette = 0
                 target.mask_plane = 0
                 for i in 0 to 7 {
                     if i < header.num_planes
@@ -83,8 +88,8 @@ main {
                     else
                         target.planes[i] = 0
                 }
-                if izx.load(imagefile, &target) {
-                    izx.load_palette(vp, &header, target.palette)
+                izx.load_palette(vp, &header, &palette)
+                if izx.continue_load(&header, &target) {
                     sys.wait(200)
                 } else {
                     txt.print("error: could not load izx image\n")
