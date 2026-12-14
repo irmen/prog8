@@ -1,4 +1,4 @@
-; all library modules for the qemu68k compiler target
+; all library modules for the amiga500 compiler target
 
 %import adpcm
 %import arexx
@@ -42,3 +42,8 @@
 %import playfield
 %import sound
 %import trackdisk
+%import arena
+%import bcd
+%import diskfont
+%import sockets
+%import usergroup

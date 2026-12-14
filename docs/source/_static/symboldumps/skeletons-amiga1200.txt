@@ -1,6 +1,6 @@
 
 Prog8 compiler v14.1-SNAPSHOT by Irmen de Jong (irmen@razorvine.net)
-Prerelease version from git commit eb5d4c94 in branch master
+Prerelease version from git commit 16c729c9 in branch master
 This software is licensed under the GNU GPL 3.0, see https://www.gnu.org/licenses/gpl.html
 
 Compiling program import-all-amiga1200.p8
@@ -72,6 +72,120 @@ LIBRARY MODULE NAME: adpcm
 adpcm  {
     decode_block_mono  (long nibblesptr, long outptr)
     decode_block_stereo  (long nibblesptr, long outptr)
+}
+
+
+LIBRARY MODULE NAME: ahi
+------------------------
+
+ahi  {
+    struct AHIRequest
+    const long  AHIB_Dizzy
+    const long  AHIC_Input
+    const long  AHIC_InputGain
+    const long  AHIC_InputGain_Query
+    const long  AHIC_Input_Query
+    const long  AHIC_MixFreq_Query
+    const long  AHIC_MonitorVolume
+    const long  AHIC_MonitorVolume_Query
+    const long  AHIC_Output
+    const long  AHIC_OutputVolume
+    const long  AHIC_OutputVolume_Query
+    const long  AHIC_Output_Query
+    const long  AHIC_Play
+    const long  AHIC_Record
+    const long  AHIDB_Annotation
+    const long  AHIDB_AudioID
+    const long  AHIDB_Author
+    const long  AHIDB_Bits
+    const long  AHIDB_BufferLen
+    const long  AHIDB_Copyright
+    const long  AHIDB_Driver
+    const long  AHIDB_Frequencies
+    const long  AHIDB_Frequency
+    const long  AHIDB_FrequencyArg
+    const long  AHIDB_FullDuplex
+    const long  AHIDB_HiFi
+    const long  AHIDB_Index
+    const long  AHIDB_IndexArg
+    const long  AHIDB_Input
+    const long  AHIDB_InputArg
+    const long  AHIDB_Inputs
+    const long  AHIDB_MaxChannels
+    const long  AHIDB_MaxInputGain
+    const long  AHIDB_MaxMixFreq
+    const long  AHIDB_MaxMonitorVolume
+    const long  AHIDB_MaxOutputVolume
+    const long  AHIDB_MaxPlaySamples
+    const long  AHIDB_MaxRecordSamples
+    const long  AHIDB_MinInputGain
+    const long  AHIDB_MinMixFreq
+    const long  AHIDB_MinMonitorVolume
+    const long  AHIDB_MinOutputVolume
+    const long  AHIDB_Name
+    const long  AHIDB_Output
+    const long  AHIDB_OutputArg
+    const long  AHIDB_Outputs
+    const long  AHIDB_Panning
+    const long  AHIDB_PingPong
+    const long  AHIDB_Realtime
+    const long  AHIDB_Record
+    const long  AHIDB_Stereo
+    const long  AHIDB_Version
+    const long  AHIDB_Volume
+    const byte  AHIE_ABORTED
+    const byte  AHIE_BADSAMPLETYPE
+    const byte  AHIE_BADSOUNDTYPE
+    const byte  AHIE_HALFDUPLEX
+    const byte  AHIE_NOMEM
+    const byte  AHIE_OK
+    const byte  AHIE_UNKNOWN
+    const long  AHIST_M16S
+    const long  AHIST_M8S
+    const long  AHIST_S16S
+    const long  AHIST_S8S
+    const long  AHI_DEFAULT_ID
+    const ubyte  AHI_DEFAULT_UNIT
+    const long  AHI_INVALID_ID
+    const ubyte  AHI_NO_UNIT
+    const uword  AHI_VERSION
+    const long  FULL_VOLUME
+    const long  PAN_CENTER
+    const long  PAN_LEFT
+    const long  PAN_RIGHT
+    ^^ahi.AHIRequest  Req0
+    ^^ahi.AHIRequest  Req1
+    AllocAudioA  (long tagList @A1) -> long @D0@bank 101 = -$2a
+    BestAudioIDA  (long tagList @A1) -> long @D0@bank 101 = -$72
+    ControlAudioA  (long audioCtrl @A2, long tagList @A1) -> long @D0@bank 101 = -$3c
+    FreeAudio  (long audioCtrl @A2)@bank 101 = -$30
+    GetAudioAttrsA  (long id @D0, long audioCtrl @A2, long tagList @A1) -> long @D0@bank 101 = -$6c
+    LoadSound  (uword sound @D0, long sampletype @D1, long info @A0, long audioCtrl @A2) -> long @D0@bank 101 = -$5a
+    NextAudioID  (long lastID @D0) -> long @D0@bank 101 = -$66
+    SetFreq  (uword channel @D0, long freq @D1, long audioCtrl @A2, long flags @D2)@bank 101 = -$48
+    SetSound  (uword channel @D0, uword sound @D1, long offset @D2, long length @D3, long audioCtrl @A2, long flags @D4)@bank 101 = -$4e
+    SetVol  (uword channel @D0, long volume @D1, long pan @D2, long audioCtrl @A2, long flags @D3)@bank 101 = -$42
+    UnloadSound  (uword sound @D0, long audioCtrl @A2)@bank 101 = -$60
+    close  ()
+    frame_size  (long sampletype) -> ubyte
+    is_playing  () -> bool
+    open  (ubyte unit) -> bool
+    play  (long samples, long num_bytes, long sampletype, uword frequency, long volume, long position)
+    play_queued  (long samples, long num_bytes, long sampletype, uword frequency, long volume, long position)
+    stop  ()
+    wait  ()
+    write_sync  (long samples, long num_bytes, long sampletype, uword frequency, long volume, long position) -> byte
+}
+
+
+LIBRARY MODULE NAME: arena
+--------------------------
+
+arena  {
+    struct Arena
+    alloc  (^^arena.Arena state, long size) -> long
+    init  (^^arena.Arena state, long base_addr, long size)
+    reset  (^^arena.Arena state)
 }
 
 
@@ -620,6 +734,24 @@ audio  {
     wait_all  ()
     wait_channel  (ubyte channel)
     wait_queued  (ubyte channel)
+}
+
+
+LIBRARY MODULE NAME: bcd
+------------------------
+
+bcd  {
+    addb  (byte a @D0, byte b @D1) -> byte @D0
+    addl  (long a @D0, long b @D1) -> long @D0
+    addtol  (^^long a @A0, long b @D0)
+    addub  (ubyte a @D0, ubyte b @D1) -> ubyte @D0
+    adduw  (uword a @D0, uword b @D1) -> uword @D0
+    addw  (word a @D0, word b @D1) -> word @D0
+    subb  (byte a @D0, byte b @D1) -> byte @D0
+    subfroml  (^^long a @A0, long b @D0)
+    subl  (long a @D0, long b @D1) -> long @D0
+    subub  (ubyte a @D0, ubyte b @D1) -> ubyte @D0
+    subuw  (uword a @D0, uword b @D1) -> uword @D0
 }
 
 
@@ -1619,6 +1751,40 @@ datatypes  {
     RemoveDTObject  (^^intuition.Window win @A0, long o @A1) -> long @D0@bank 31 = -$60
     SetDTAttrsA  (long o @A0, ^^intuition.Window win @A1, ^^intuition.Requester req @A2, long attrs @A3) -> long @D0@bank 31 = -$3c
     closelib  ()
+    openlib  () -> bool
+}
+
+
+LIBRARY MODULE NAME: diskfont
+-----------------------------
+
+diskfont  {
+    const ubyte  AFB_BITMAP
+    const ubyte  AFB_CHARSET
+    const ubyte  AFB_DISK
+    const ubyte  AFB_MEMORY
+    const ubyte  AFB_OTAG
+    const ubyte  AFB_SCALED
+    const ubyte  AFB_TYPE
+    const ubyte  AFF_BITMAP
+    const ubyte  AFF_CHARSET
+    const ubyte  AFF_DISK
+    const ubyte  AFF_MEMORY
+    const ubyte  AFF_OTAG
+    const ubyte  AFF_SCALED
+    const ubyte  AFF_TYPE
+    const uword  DFH_ID
+    const uword  FCH_ID
+    const ubyte  MAXFONTNAME
+    const uword  MAXFONTPATH
+    const uword  TFCH_ID
+    AvailFonts  (long buffer @A0, long bufBytes @D0, long flags @D1) -> long @D0@bank 13 = -$24
+    DisposeFontContents  (long fontContentsHeader @A1)@bank 13 = -$30
+    NewFontContents  (long fontsLock @A0, str fontName @A1) -> long @D0@bank 13 = -$2a
+    NewScaledDiskFont  (^^graphics.TextFont sourceFont @A0, ^^graphics.TextAttr destTextAttr @A1) -> long @D0@bank 13 = -$36
+    OpenDiskFont  (^^graphics.TextAttr textAttr @A0) -> ^^graphics.TextFont @D0@bank 13 = -$1e
+    closelib  ()
+    openfont  (str name, uword size, ubyte style) -> ^^graphics.TextFont
     openlib  () -> bool
 }
 
@@ -5669,6 +5835,177 @@ ptplayer  {
 }
 
 
+LIBRARY MODULE NAME: sockets
+----------------------------
+
+sockets  {
+    struct addrinfo
+    struct hostent
+    struct in_addr
+    struct protoent
+    struct servent
+    struct sockaddr
+    struct sockaddr_in
+    const long  AF_INET
+    const long  ICMP_ADDRESS_MASK_REPLY
+    const long  ICMP_ADDRESS_MASK_REQUEST
+    const long  ICMP_DEST_UNREACH
+    const long  ICMP_ECHO
+    const long  ICMP_ECHOREPLY
+    const long  ICMP_INFO_REPLY
+    const long  ICMP_INFO_REQUEST
+    const long  ICMP_PARAM_PROBLEM
+    const long  ICMP_REDIRECT
+    const long  ICMP_ROUTER_ADVERTISEMENT
+    const long  ICMP_ROUTER_SOLICITATION
+    const long  ICMP_SOURCE_QUENCH
+    const long  ICMP_TIMESTAMP
+    const long  ICMP_TIMESTAMPREPLY
+    const long  ICMP_TIME_EXCEEDED
+    const long  IPPROTO_ICMP
+    const long  IPPROTO_TCP
+    const long  IPPROTO_UDP
+    const long  SOCK_DGRAM
+    const long  SOCK_RAW
+    const long  SOCK_STREAM
+    const long  SOL_SOCKET
+    const long  SO_BROADCAST
+    const long  SO_KEEPALIVE
+    const long  SO_REUSEADDR
+    AbortInterfaceConfig  (long message @A0)@bank 102 = -$01e6
+    AddDomainNameServer  (str address @A0) -> long @D0@bank 102 = -$0204
+    AddInterfaceTagList  (str interface_name @A0, str device_name @A1, long unit @D0, long tags @A2) -> long @D0@bank 102 = -$019e
+    AddInterfaceTags  (str interface_name @A0, str device_name @A1, long unit @D0, long first_tag @A2) -> long @D0@bank 102 = -$01a4
+    AddNetMonitorHookTagList  (long k_type @D0, ^^utility.Hook hook @A0, long tags @A1) -> long @D0@bank 102 = -$01ec
+    AddNetMonitorHookTags  (long k_type @D0, ^^utility.Hook hook @A0, long first_tag @A1) -> long @D0@bank 102 = -$01f2
+    AddRouteTagList  (long tags @A0) -> long @D0@bank 102 = -$016e
+    AddRouteTags  (long first_tag @A0) -> long @D0@bank 102 = -$0174
+    BeginInterfaceConfig  (long message @A0)@bank 102 = -$01e0
+    ChangeRoadshowData  (^^exec.List list @A0, str name @A1, long length @D0, long data @A2) -> bool @D0@bank 102 = -$02d6
+    ChangeRouteTagList  (long tags @A0) -> long @D0@bank 102 = -$0186
+    ChangeRouteTags  (long first_tag @A0) -> long @D0@bank 102 = -$018c
+    CloseSocket  (long sock @D0) -> long @D0@bank 102 = -$78
+    ConfigureInterfaceTagList  (str interface_name @A0, long tags @A1) -> long @D0@bank 102 = -$01aa
+    ConfigureInterfaceTags  (str interface_name @A0, long first_tag @A1) -> long @D0@bank 102 = -$01b0
+    CreateAddrAllocMessage  (long version @D0, long protocol @D1, str interface_name @A0, long result_ptr @A1, long first_tag @A2) -> long @D0@bank 102 = -$01d4
+    CreateAddrAllocMessageA  (long version @D0, long protocol @D1, str interface_name @A0, long result_ptr @A1, long tags @A2) -> long @D0@bank 102 = -$01ce
+    DeleteAddrAllocMessage  (long aam @A0)@bank 102 = -$01da
+    DeleteRouteTagList  (long tags @A0) -> long @D0@bank 102 = -$017a
+    DeleteRouteTags  (long first_tag @A0) -> long @D0@bank 102 = -$0180
+    Dup2Socket  (long old_socket @D0, long new_socket @D1) -> long @D0@bank 102 = -$010e
+    Errno  () -> long @D0@bank 102 = -$a2
+    FreeRouteInfo  (long buf @A0)@bank 102 = -$0192
+    GetDefaultDomainName  (str buffer @A0, long buffer_size @D0) -> bool @D0@bank 102 = -$02be
+    GetNetworkStatistics  (long k_type @D0, long version @D1, long destination @A0, long size @D2) -> long @D0@bank 102 = -$01fe
+    GetRouteInfo  (long address_family @D0, long flags @D1) -> long @D0@bank 102 = -$0198
+    GetSocketEvents  (long event_ptr @A0) -> long @D0@bank 102 = -$0138
+    In_CanForward  (long address @D0) -> long @D0@bank 102 = -$026a
+    In_LocalAddr  (long address @D0) -> long @D0@bank 102 = -$0264
+    Inet_LnaOf  (long k_in @D0) -> long @D0@bank 102 = -$ba
+    Inet_MakeAddr  (long net @D0, long host @D1) -> long @D0@bank 102 = -$c6
+    Inet_NetOf  (long k_in @D0) -> long @D0@bank 102 = -$c0
+    Inet_NtoA  (long ip @D0) -> str @D0@bank 102 = -$ae
+    IoctlSocket  (long sock @D0, long req @D1, long argp @A0) -> long @D0@bank 102 = -$72
+    ObtainDomainNameServerList  () -> ^^exec.List @D0@bank 102 = -$0216
+    ObtainInterfaceList  () -> ^^exec.List @D0@bank 102 = -$01bc
+    ObtainRoadshowData  (long access @D0) -> ^^exec.List @D0@bank 102 = -$02ca
+    ObtainServerSocket  () -> long @D0@bank 102 = -$02b8
+    ObtainSocket  (long id @D0, long domain @D1, long k_type @D2, long protocol @D3) -> long @D0@bank 102 = -$90
+    ProcessIsServer  (^^dos.Process pr @A0) -> bool @D0@bank 102 = -$02b2
+    QueryInterfaceTagList  (str interface_name @A0, long tags @A1) -> long @D0@bank 102 = -$01c2
+    QueryInterfaceTags  (str interface_name @A0, long first_tag @A1) -> long @D0@bank 102 = -$01c8
+    ReleaseCopyOfSocket  (long sock @D0, long id @D1) -> long @D0@bank 102 = -$9c
+    ReleaseDomainNameServerList  (^^exec.List list @A0)@bank 102 = -$0210
+    ReleaseInterfaceList  (^^exec.List list @A0)@bank 102 = -$01b6
+    ReleaseRoadshowData  (^^exec.List list @A0)@bank 102 = -$02d0
+    ReleaseSocket  (long sock @D0, long id @D1) -> long @D0@bank 102 = -$96
+    RemoveDomainNameServer  (str address @A0) -> long @D0@bank 102 = -$020a
+    RemoveInterface  (str interface_name @A0, long force @D0) -> long @D0@bank 102 = -$02dc
+    RemoveNetMonitorHook  (^^utility.Hook hook @A0)@bank 102 = -$01f8
+    SetDefaultDomainName  (str buffer @A0)@bank 102 = -$02c4
+    SetErrnoPtr  (long errno_ptr @A0, long size @D0)@bank 102 = -$a8
+    SetSocketSignals  (long int_mask @D0, long io_mask @D1, long urgent_mask @D2)@bank 102 = -$84
+    SocketBaseTagList  (long tags @A0) -> long @D0@bank 102 = -$012c
+    SocketBaseTags  (long first_tag @A0) -> long @D0@bank 102 = -$0132
+    WaitSelect  (long nfds @D0, long read_fds @A0, long write_fds @A1, long except_fds @A2, long timeout @A3, long signals @D1) -> long @D0@bank 102 = -$7e
+    accept  (long sock @D0, ^^sockets.sockaddr addr @A0, long addrlen @A1) -> long @D0@bank 102 = -$30
+    bind  (long sock @D0, ^^sockets.sockaddr name @A0, long namelen @D1) -> long @D0@bank 102 = -$24
+    bpf_close  (long channel @D0) -> long @D0@bank 102 = -$0144
+    bpf_data_waiting  (long channel @D0) -> long @D0@bank 102 = -$0168
+    bpf_ioctl  (long channel @D0, long command @D1, long buffer @A0) -> long @D0@bank 102 = -$0162
+    bpf_open  (long channel @D0) -> long @D0@bank 102 = -$013e
+    bpf_read  (long channel @D0, long buffer @A0, long len @D1) -> long @D0@bank 102 = -$014a
+    bpf_set_interrupt_mask  (long channel @D0, long signal_mask @D1) -> long @D0@bank 102 = -$015c
+    bpf_set_notify_mask  (long channel @D1, long signal_mask @D0) -> long @D0@bank 102 = -$0156
+    bpf_write  (long channel @D0, long buffer @A0, long len @D1) -> long @D0@bank 102 = -$0150
+    connect  (long sock @D0, ^^sockets.sockaddr name @A0, long namelen @D1) -> long @D0@bank 102 = -$36
+    endnetent  ()@bank 102 = -$0222
+    endprotoent  ()@bank 102 = -$0234
+    endservent  ()@bank 102 = -$0246
+    freeaddrinfo  (^^sockets.addrinfo ai @A0)@bank 102 = -$0318
+    gai_strerror  (long errnum @A0) -> str @D0@bank 102 = -$0324
+    getaddrinfo  (str hostname @A0, str servname @A1, ^^sockets.addrinfo hints @A2, long res @A3) -> long @D0@bank 102 = -$031e
+    getdtablesize  () -> long @D0@bank 102 = -$8a
+    gethostbyaddr  (str addr @A0, long len @D0, long k_type @D1) -> ^^sockets.hostent @D0@bank 102 = -$d8
+    gethostbyaddr_r  (str addr @A0, long len @D0, long k_type @D1, ^^sockets.hostent hp @A1, long buf @A2, long buflen @D2, long he @A3) -> ^^sockets.hostent @D0@bank 102 = -$02e8
+    gethostbyname  (str name @A0) -> ^^sockets.hostent @D0@bank 102 = -$d2
+    gethostbyname_r  (str name @A0, ^^sockets.hostent hp @A1, long buf @A2, long buflen @D0, long he @A3) -> ^^sockets.hostent @D0@bank 102 = -$02e2
+    gethostid  () -> long @D0@bank 102 = -$0126
+    gethostname  (str name @A0, long namelen @D0) -> long @D0@bank 102 = -$0120
+    getnameinfo  (^^sockets.sockaddr sa @A0, long salen @D0, str host @A1, long hostlen @D1, str serv @A2, long servlen @D2, long flags @D3) -> long @D0@bank 102 = -$032a
+    getnetbyaddr  (long net @D0, long k_type @D1) -> long @D0@bank 102 = -$e4
+    getnetbyname  (str name @A0) -> long @D0@bank 102 = -$de
+    getnetent  () -> long @D0@bank 102 = -$0228
+    getpeername  (long sock @D0, ^^sockets.sockaddr name @A0, long namelen @A1) -> long @D0@bank 102 = -$6c
+    getprotobyname  (str name @A0) -> ^^sockets.protoent @D0@bank 102 = -$f6
+    getprotobynumber  (long proto @D0) -> ^^sockets.protoent @D0@bank 102 = -$fc
+    getprotoent  () -> ^^sockets.protoent @D0@bank 102 = -$023a
+    getservbyname  (str name @A0, str proto @A1) -> ^^sockets.servent @D0@bank 102 = -$ea
+    getservbyport  (long port @D0, str proto @A0) -> ^^sockets.servent @D0@bank 102 = -$f0
+    getservent  () -> ^^sockets.servent @D0@bank 102 = -$024c
+    getsockname  (long sock @D0, ^^sockets.sockaddr name @A0, long namelen @A1) -> long @D0@bank 102 = -$66
+    getsockopt  (long sock @D0, long level @D1, long optname @D2, long optval @A0, long optlen @A1) -> long @D0@bank 102 = -$60
+    inet_addr  (str cp @A0) -> long @D0@bank 102 = -$b4
+    inet_aton  (str cp @A0, ^^sockets.in_addr addr @A1) -> long @D0@bank 102 = -$0252
+    inet_network  (str cp @A0) -> long @D0@bank 102 = -$cc
+    inet_ntop  (long af @D0, long src @A0, str dst @A1, long size @D1) -> str @D0@bank 102 = -$0258
+    inet_pton  (long af @D0, str src @A0, long dst @A1) -> long @D0@bank 102 = -$025e
+    ipf_close  (long channel @D0) -> long @D0@bank 102 = -$02f4
+    ipf_ioctl  (long channel @D0, long command @D1, long buffer @A0) -> long @D0@bank 102 = -$02fa
+    ipf_log_data_waiting  (long channel @D0) -> long @D0@bank 102 = -$0306
+    ipf_log_read  (long channel @D0, long buffer @A0, long len @D1) -> long @D0@bank 102 = -$0300
+    ipf_open  (long channel @D0) -> long @D0@bank 102 = -$02ee
+    ipf_set_interrupt_mask  (long channel @D0, long mask @D1) -> long @D0@bank 102 = -$0312
+    ipf_set_notify_mask  (long channel @D0, long mask @D1) -> long @D0@bank 102 = -$030c
+    listen  (long sock @D0, long backlog @D1) -> long @D0@bank 102 = -$2a
+    mbuf_adj  (long mp @A0, long req_len @D0) -> long @D0@bank 102 = -$02a6
+    mbuf_cat  (long m @A0, long n @A1) -> long @D0@bank 102 = -$02a0
+    mbuf_copyback  (long m @A0, long off @D0, long len @D1, long cp @A1) -> long @D0@bank 102 = -$0276
+    mbuf_copydata  (long m @A0, long off @D0, long len @D1, long cp @A1) -> long @D0@bank 102 = -$027c
+    mbuf_copym  (long m @A0, long off @D0, long len @D1) -> long @D0@bank 102 = -$0270
+    mbuf_free  (long m @A0) -> long @D0@bank 102 = -$0282
+    mbuf_freem  (long m @A0)@bank 102 = -$0288
+    mbuf_get  () -> long @D0@bank 102 = -$028e
+    mbuf_gethdr  () -> long @D0@bank 102 = -$0294
+    mbuf_prepend  (long m @A0, long len @D0) -> long @D0@bank 102 = -$029a
+    mbuf_pullup  (long m @A0, long len @D0) -> long @D0@bank 102 = -$02ac
+    recv  (long sock @D0, long buf @A0, long len @D1, long flags @D2) -> long @D0@bank 102 = -$4e
+    recvfrom  (long sock @D0, long buf @A0, long len @D1, long flags @D2, ^^sockets.sockaddr addr @A1, long addrlen @A2) -> long @D0@bank 102 = -$48
+    recvmsg  (long sock @D0, long msg @A0, long flags @D1) -> long @D0@bank 102 = -$011a
+    send  (long sock @D0, long buf @A0, long len @D1, long flags @D2) -> long @D0@bank 102 = -$42
+    sendmsg  (long sock @D0, long msg @A0, long flags @D1) -> long @D0@bank 102 = -$0114
+    sendto  (long sock @D0, long buf @A0, long len @D1, long flags @D2, ^^sockets.sockaddr k_to @A1, long tolen @D3) -> long @D0@bank 102 = -$3c
+    setnetent  (long stay_open @D0)@bank 102 = -$021c
+    setprotoent  (long stay_open @D0)@bank 102 = -$022e
+    setservent  (long stay_open @D0)@bank 102 = -$0240
+    setsockopt  (long sock @D0, long level @D1, long optname @D2, long optval @A0, long optlen @D3) -> long @D0@bank 102 = -$5a
+    shutdown  (long sock @D0, long how @D1) -> long @D0@bank 102 = -$54
+    socket  (long domain @D0, long k_type @D1, long protocol @D2) -> long @D0@bank 102 = -$1e
+    syslog  (long pri @D0, str msg @A0, long first_parameter @A1)@bank 102 = -$0108
+    vsyslog  (long pri @D0, str msg @A0, long args @A1)@bank 102 = -$0102
+}
+
+
 LIBRARY MODULE NAME: sorting
 ----------------------------
 
@@ -5973,6 +6310,53 @@ trackdisk  {
     set_noclick  (ubyte unit)
     update  () -> byte
     write  (long buffer, long length, long offset) -> byte
+}
+
+
+LIBRARY MODULE NAME: usergroup
+------------------------------
+
+usergroup  {
+    crypt  (long key @A0, long set @A1) -> long @D0@bank 103 = -$b4
+    endgrent  ()@bank 103 = -$ae
+    endpwent  ()@bank 103 = -$90
+    endutent  ()@bank 103 = -$f6
+    getcredentials  (^^exec.Task task @A0) -> long @D0@bank 103 = -$0108
+    getegid  () -> long @D0@bank 103 = -$54
+    geteuid  () -> long @D0@bank 103 = -$3c
+    getgid  () -> long @D0@bank 103 = -$4e
+    getgrent  () -> long @D0@bank 103 = -$a8
+    getgrgid  (long gid @D0) -> long @D0@bank 103 = -$9c
+    getgrnam  (str name @A1) -> long @D0@bank 103 = -$96
+    getgroups  (long gidsetlen @D0, long gidset @A1) -> long @D0@bank 103 = -$66
+    getlastlog  (long uid @D0) -> long @D0@bank 103 = -$fc
+    getlogin  () -> str @D0@bank 103 = -$de
+    getpass  (str prompt @A1) -> str @D0@bank 103 = -$c0
+    getpgrp  () -> long @D0@bank 103 = -$d8
+    getpwent  () -> long @D0@bank 103 = -$8a
+    getpwnam  (str login @A1) -> long @D0@bank 103 = -$78
+    getpwuid  (long uid @D0) -> long @D0@bank 103 = -$7e
+    getuid  () -> long @D0@bank 103 = -$36
+    getumask  () -> long @D0@bank 103 = -$cc
+    getutent  () -> long @D0@bank 103 = -$f0
+    initgroups  (str name @A1, long basegid @D0) -> long @D0@bank 103 = -$72
+    setgid  (long gid @D0) -> long @D0@bank 103 = -$60
+    setgrent  ()@bank 103 = -$a2
+    setgroups  (long gidsetlen @D0, long gidset @A1) -> long @D0@bank 103 = -$6c
+    setlastlog  (long uid @D0, str name @A0, str host @A1) -> long @D0@bank 103 = -$0102
+    setlogin  (str name @A1) -> long @D0@bank 103 = -$e4
+    setpwent  ()@bank 103 = -$84
+    setregid  (long real @D0, long effective @D1) -> long @D0@bank 103 = -$5a
+    setreuid  (long real @D0, long effective @D1) -> long @D0@bank 103 = -$42
+    setsid  () -> long @D0@bank 103 = -$d2
+    setuid  (long uid @D0) -> long @D0@bank 103 = -$48
+    setutent  ()@bank 103 = -$ea
+    ug_GetErr  () -> long @D0@bank 103 = -$2a
+    ug_GetSalt  (long user @A0, long buf @A1, long size @D0) -> long @D0@bank 103 = -$ba
+    ug_SetupContextTagList  (str name @A0, long tags @A1) -> long @D0@bank 103 = -$1e
+    ug_SetupContextTags  (str name @A0, long arg @A1) -> long @D0@bank 103 = -$24
+    ug_StrError  (long err @D1) -> str @D0@bank 103 = -$30
+    umask  (uword mask @D0) -> long @D0@bank 103 = -$c6
 }
 
 

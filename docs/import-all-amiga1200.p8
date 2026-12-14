@@ -43,3 +43,9 @@
 %import playfield
 %import sound
 %import trackdisk
+%import arena
+%import ahi
+%import bcd
+%import diskfont
+%import sockets
+%import usergroup

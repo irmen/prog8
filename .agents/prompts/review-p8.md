@@ -229,7 +229,10 @@ syntax feature that you could not verify against one of these sources.
    `lists` (linked list helpers), `compression` (RLE, zx0, tscrunch decoders),
    `coroutines` (cooperative tasks), `lineclip`, `bcd`, `floats` (`minf`,
    `maxf`, `clampf`, ...), `textio`, `diskio`, and the target-specific modules
-   (`graphics`, `sprites`, `vera`, `verafx`, ...). The library may be embedded
+   (`graphics`, `sprites`, `vera`, `verafx`, `audio`, `sound`, `custom`, `exec`, `dos`, `intuition`, ...). For the program's target, get the module
+   list from `docs/source/_static/symboldumps/skeletons-<target>.txt` and
+   `libsearch` each plausible one -- do not rely on the names in this prompt.
+   The library may be embedded
    or already dumped to disk; if it is not available, the compiler can dump it
    (see the search/dump hint below).
 5. Obvious performance pitfalls. Prog8's optimizer is deliberately simple, so
