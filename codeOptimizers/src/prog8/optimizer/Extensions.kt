@@ -51,8 +51,24 @@ fun Program.optimizeStatements(errors: IErrorReporter,
 ): Int {
     val optimizer = StatementOptimizer(this, errors, functions, options)
     optimizer.visit(this)
-    val optimizationCount = optimizer.applyModifications()
+    var optimizationCount = optimizer.applyModifications()
     optimizer.linkAffectedParents(this.namespace)
+
+    // Run the when rewrite after the statement modifications have been applied so moved choice
+    // bodies are current. Repeat only when a nested when deferred an outer one; each pass
+    // rewrites at least one when and creates none, so this terminates.
+    if (optimizer.whenCount > 0) {
+        var whenChanges: Int
+        var hasDeferredWhens: Boolean
+        do {
+            val whenOptimizer = WhenOptimizer(this, options)
+            whenOptimizer.visit(this)
+            whenChanges = whenOptimizer.applyModifications()
+            whenOptimizer.linkAffectedParents(this.namespace)
+            optimizationCount += whenChanges
+            hasDeferredWhens = whenOptimizer.hasDeferredWhens
+        } while (whenChanges > 0 && hasDeferredWhens)
+    }
 
     return optimizationCount
 }

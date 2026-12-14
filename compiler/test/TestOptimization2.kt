@@ -1403,4 +1403,82 @@ main {
             vm.memory.getSW(allocations["main.start.d"]!!) shouldBe (-3).toShort()
         }
     }
+
+    test("jump-table when choice bodies keep optimizer-rewritten statements (issue 261)") {
+        // Both statements are rewritten by StatementOptimizer into separate statements that must
+        // move along with the choice body when the when is converted to a jump table.
+        val source = """
+            main {
+                ubyte @shared mode
+                uword @shared total
+                uword @shared bb
+
+                sub split_branch() {
+                    total = 100
+                    bb = mode
+                    when mode {
+                        1 -> total += 1
+                        2 -> total += 2
+                        3 -> total += 3
+                        4 -> total += 4
+                        5 -> total += 5
+                        6 -> total += 6
+                        7 -> total += 7
+                        8 -> total += 8
+                        9 -> total += 9
+                        10 -> total += 10
+                        11 -> total += bb + 4001
+                        else -> total += 12
+                    }
+                }
+
+                sub dangling_else_branch() -> uword {
+                    total = 100
+                    bb = mode
+                    when mode {
+                        1 -> total += 1
+                        2 -> total += 2
+                        3 -> total += 3
+                        4 -> total += 4
+                        5 -> total += 5
+                        6 -> {
+                            if bb > 0 {
+                                return 1
+                            } else {
+                                total += 4002
+                            }
+                        }
+                        7 -> total += 7
+                        8 -> total += 8
+                        9 -> total += 9
+                        10 -> total += 10
+                        11 -> total += 11
+                        else -> total += 12
+                    }
+                    return total
+                }
+
+                sub start() {
+                    mode = 1
+                    split_branch()
+                    ubyte x = dangling_else_branch() as ubyte
+                }
+            }
+        """.trimIndent()
+
+        for (target in listOf(Cx16Target(), C64Target(), VMTarget(), Amiga500Target())) {
+            val result = compileText(target, true, source, outputDir, writeAssembly = false)
+                ?: fail("compilation failed for target ${target.name}")
+            val constants = mutableSetOf<Double>()
+            val collector = object : IAstVisitor {
+                override fun visit(numLiteral: NumericLiteral) {
+                    constants.add(numLiteral.number)
+                }
+            }
+            result.compilerAst.modules.filter { !it.isLibrary }.forEach { it.accept(collector) }
+            val missing = listOf(4001.0, 4002.0).filterNot { it in constants }
+            if (missing.isNotEmpty())
+                fail("target ${target.name}: optimizer dropped constants $missing from jump-table when choice bodies")
+        }
+    }
 })
