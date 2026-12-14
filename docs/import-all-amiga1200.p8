@@ -33,6 +33,7 @@
 %import dos
 %import graphics
 %import intuition
+%import izx
 %import easygfx
 %import utility
 %import lowlevel

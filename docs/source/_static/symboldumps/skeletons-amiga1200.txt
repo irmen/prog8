@@ -1,5 +1,6 @@
 
-Prog8 compiler v14.0 by Irmen de Jong (irmen@razorvine.net)
+Prog8 compiler v14.1-SNAPSHOT by Irmen de Jong (irmen@razorvine.net)
+Prerelease version from git commit 11f4a358 in branch master
 This software is licensed under the GNU GPL 3.0, see https://www.gnu.org/licenses/gpl.html
 
 Compiling program import-all-amiga1200.p8
@@ -5344,6 +5345,25 @@ intuition  {
 }
 
 
+LIBRARY MODULE NAME: izx
+------------------------
+
+izx  {
+    struct Header
+    struct Target
+    const long  HEADER_SIZE
+    const ubyte  Options::AGA
+    const ubyte  Options::EHB
+    const ubyte  Options::HAM
+    decode  (^^ubyte data, ^^izx.Header header, ^^izx.Target target) -> bool
+    load  (str filename, ^^izx.Target target) -> bool
+    load_palette  (^^graphics.ViewPort vp, ^^izx.Header header, long palette)
+    load_palette_bare  (^^izx.Header header, long palette)
+    parse_header  (^^ubyte data, ^^izx.Header header) -> bool
+    read_header  (str filename, ^^izx.Header header) -> bool
+}
+
+
 LIBRARY MODULE NAME: lineclip
 -----------------------------
 
@@ -5785,7 +5805,9 @@ sys  {
     const ubyte  SIZEOF_UBYTE
     const ubyte  SIZEOF_UWORD
     const ubyte  SIZEOF_WORD
+    long @shared  SocketBase
     long @shared  TimerBase
+    long @shared  UserGroupBase
     long @shared  UtilityBase
     ^^ubyte @shared  arguments
     const ubyte  target

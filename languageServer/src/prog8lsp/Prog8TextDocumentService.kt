@@ -501,7 +501,7 @@ class Prog8TextDocumentService: TextDocumentService {
                         "diskfont", "diskio", "dos", "easygfx", "emudbg", "exec",
                         "floats", "gfx_hires", "gfx_lores", "gfxtext", "graphics",
                         "hwinfo", "icon", "iffparse",
-                        "intuition", "lineclip", "lists", "lowlevel", "math", "mobs", "monogfx",
+                        "intuition", "izx", "lineclip", "lists", "lowlevel", "math", "mobs", "monogfx",
                         "palette", "petgfx", "petsnd", "playfield", "prog8_lib", "prog8_math",
                         "psg", "ptplayer", "serial", "sockets", "sorting", "sound",
                         "sprites", "strings", "syslib", "test_stack", "textio",
