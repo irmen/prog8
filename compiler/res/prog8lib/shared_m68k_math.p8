@@ -765,7 +765,7 @@ math.crc32_table:
             lsr.l   #8,d1           ; crc >>= 8
             and.l   #$ff,d0
             lsl.l   #2,d0           ; long index
-            move.l  (a0,d0.l),d0
+            move.l  (a0,d0.w),d0
             eor.l   d0,d1           ; new crc
             move.l  d1,math.crc32_state
             rts
@@ -882,6 +882,284 @@ math.crc32_table:
             move.l  (sp)+,d2
             move.l  (sp)+,d1
             rts
+        }}
+    }
+
+    asmsub direction_qd(ubyte quadrant @D0, ubyte xdelta @D1, ubyte ydelta @D2) -> ubyte @D0 {
+        ; From a pair of X/Y deltas (both >=0), and quadrant 0-3, calculate discrete direction between 0 and 23.
+        %asm {{
+            movem.l d3-d7,-(sp)
+
+            move.b  d0,d7           ; d7 = quadrant (saved)
+            ; compare xdelta ? ydelta
+            cmp.b   d2,d1
+            bcs     .xless
+
+            ; XGreaterOrEqualY
+            moveq   #0,d3           ; region_number = 0
+            move.b  d1,d6           ; large = xdelta
+            move.b  d2,d5           ; small = ydelta
+            bra     .detregion
+
+.xless:
+            moveq   #16,d3          ; region_number = 16
+            move.b  d1,d5           ; small = xdelta
+            move.b  d2,d6           ; large = ydelta
+
+.detregion:
+            ; half_value = small / 2
+            move.b  d5,d4
+            lsr.b   #1,d4
+            ; A = small * 2
+            move.b  d5,d0
+            lsl.b   #1,d0
+            bcs     .smallerquot
+            ; clc already (bcc); add half
+            add.b   d4,d0           ; small*2.5
+            bcs     .smallerquot
+            cmp.b   d6,d0
+            bcs     .largerquot     ; if small*2.5 < large
+
+.smallerquot:
+            ; A = S * 1.25
+            move.b  d4,d0
+            lsr.b   #1,d0           ; small/4
+            add.b   d5,d0           ; small + small/4
+            cmp.b   d6,d0
+            bcs     .region1        ; if small*1.25 < large
+            bra     .region0
+
+.largerquot:
+            ; A = S * 7.5
+            move.b  d5,d0
+            lsl.b   #1,d0
+            bcs     .region2
+            lsl.b   #1,d0
+            bcs     .region2
+            lsl.b   #1,d0
+            bcs     .region2
+            sub.b   d4,d0           ; small*8 - small/2
+            cmp.b   d6,d0
+            bcs     .region3        ; if small*7.5 < large
+            bra     .region2
+
+.region0:
+            bra     .lookup
+
+.region1:
+            add.b   #4,d3
+            bra     .lookup
+
+.region2:
+            add.b   #8,d3
+            bra     .lookup
+
+.region3:
+            add.b   #12,d3
+
+.lookup:
+            add.b   d7,d3           ; quadrant + region_number
+            moveq   #0,d0
+            move.b  d3,d0
+            lea     .qtable,a0
+            move.b  (a0,d0.w),d0
+
+            movem.l (sp)+,d3-d7
+            rts
+
+.qtable:
+            dc.b    9, 3,15,21
+            dc.b   10, 2,14,22
+            dc.b   11, 1,13,23
+            dc.b   12, 0,12, 0
+            dc.b    9, 3,15,21
+            dc.b    8, 4,16,20
+            dc.b    7, 5,17,19
+            dc.b    6, 6,18,18
+        ; !notreached!
+        }}
+    }
+
+    sub direction(ubyte x1, ubyte y1, ubyte x2, ubyte y2) -> ubyte {
+        ubyte quadrant = 3
+        ubyte xdelta
+        if x2 >= x1 {
+            xdelta = x2 - x1
+        } else {
+            xdelta = x1 - x2
+            quadrant--
+        }
+        ubyte ydelta
+        if y2 >= y1 {
+            ydelta = y2 - y1
+        } else {
+            ydelta = y1 - y2
+            quadrant -= 2
+        }
+        return direction_qd(quadrant, xdelta, ydelta)
+    }
+
+    sub direction_sc(byte x1, byte y1, byte x2, byte y2) -> ubyte {
+        ubyte quadrant = 3
+        byte xdelta = x2 - x1
+        if xdelta < 0 {
+            quadrant--
+            xdelta = -xdelta
+        }
+        byte ydelta = y2 - y1
+        if ydelta < 0 {
+            quadrant -= 2
+            ydelta = -ydelta
+        }
+        return direction_qd(quadrant, xdelta as ubyte, ydelta as ubyte)
+    }
+
+    asmsub atan2(ubyte x1 @D0, ubyte y1 @D1, ubyte x2 @D2, ubyte y2 @D3) -> ubyte @D0 {
+        %asm {{
+            movem.l d2/d4-d7,-(sp)
+
+            moveq   #0,d4           ; octant = 0
+
+            ; sign x: 1 if x1 >= x2
+            cmp.b   d2,d0
+            bcs     .xlt
+            ori.b   #1,d4
+.xlt:
+            ; abs-ish dx index
+            move.b  d0,d5
+            sub.b   d2,d5
+            bcc     .xabs
+            eor.b   #$ff,d5
+.xabs:
+
+            ; sign y: octant = octant*2 + (y1>=y2)
+            lsl.b   #1,d4
+            cmp.b   d3,d1
+            bcs     .ylt
+            ori.b   #1,d4
+.ylt:
+            ; abs-ish dy index
+            move.b  d1,d6
+            sub.b   d3,d6
+            bcc     .yabs
+            eor.b   #$ff,d6
+.yabs:
+
+            ; d0 = log2_tab[d5]; d1 = log2_tab[d6]
+            lea     .log2tab,a0
+            moveq   #0,d0
+            move.b  d5,d0
+            move.b  (a0,d0.w),d0
+            moveq   #0,d1
+            move.b  d6,d1
+            move.b  (a0,d1.w),d1
+
+            sub.b   d1,d0
+            bcc     .diffnb
+            eor.b   #$ff,d0
+            moveq   #0,d7           ; carry_bit = 0
+            bra     .diffdone
+.diffnb:
+            moveq   #1,d7           ; carry_bit = 1
+.diffdone:
+
+            ; octant = (octant << 1) | carry_bit, & 7
+            lsl.b   #1,d4
+            or.b    d7,d4
+            and.b   #7,d4
+
+            ; result = atan_tab[d0] eor octant_adjust[d4]
+            lea     .atantab,a0
+            moveq   #0,d1
+            move.b  d0,d1
+            move.b  (a0,d1.w),d0
+            lea     .octadj,a0
+            moveq   #0,d1
+            move.b  d4,d1
+            move.b  (a0,d1.w),d2
+            eor.b   d2,d0
+
+            movem.l (sp)+,d2/d4-d7
+            rts
+
+.log2tab:
+            dc.b    $00,$00,$20,$32,$40,$4a,$52,$59
+            dc.b    $60,$65,$6a,$6e,$72,$76,$79,$7d
+            dc.b    $80,$82,$85,$87,$8a,$8c,$8e,$90
+            dc.b    $92,$94,$96,$98,$99,$9b,$9d,$9e
+            dc.b    $a0,$a1,$a2,$a4,$a5,$a6,$a7,$a9
+            dc.b    $aa,$ab,$ac,$ad,$ae,$af,$b0,$b1
+            dc.b    $b2,$b3,$b4,$b5,$b6,$b7,$b8,$b9
+            dc.b    $b9,$ba,$bb,$bc,$bd,$bd,$be,$bf
+            dc.b    $c0,$c0,$c1,$c2,$c2,$c3,$c4,$c4
+            dc.b    $c5,$c6,$c6,$c7,$c7,$c8,$c9,$c9
+            dc.b    $ca,$ca,$cb,$cc,$cc,$cd,$cd,$ce
+            dc.b    $ce,$cf,$cf,$d0,$d0,$d1,$d1,$d2
+            dc.b    $d2,$d3,$d3,$d4,$d4,$d5,$d5,$d5
+            dc.b    $d6,$d6,$d7,$d7,$d8,$d8,$d9,$d9
+            dc.b    $d9,$da,$da,$db,$db,$db,$dc,$dc
+            dc.b    $dd,$dd,$dd,$de,$de,$de,$df,$df
+            dc.b    $df,$e0,$e0,$e1,$e1,$e1,$e2,$e2
+            dc.b    $e2,$e3,$e3,$e3,$e4,$e4,$e4,$e5
+            dc.b    $e5,$e5,$e6,$e6,$e6,$e7,$e7,$e7
+            dc.b    $e7,$e8,$e8,$e8,$e9,$e9,$e9,$ea
+            dc.b    $ea,$ea,$ea,$eb,$eb,$eb,$ec,$ec
+            dc.b    $ec,$ec,$ed,$ed,$ed,$ed,$ee,$ee
+            dc.b    $ee,$ee,$ef,$ef,$ef,$ef,$f0,$f0
+            dc.b    $f0,$f1,$f1,$f1,$f1,$f1,$f2,$f2
+            dc.b    $f2,$f2,$f3,$f3,$f3,$f3,$f4,$f4
+            dc.b    $f4,$f4,$f5,$f5,$f5,$f5,$f5,$f6
+            dc.b    $f6,$f6,$f6,$f7,$f7,$f7,$f7,$f7
+            dc.b    $f8,$f8,$f8,$f8,$f9,$f9,$f9,$f9
+            dc.b    $f9,$fa,$fa,$fa,$fa,$fa,$fb,$fb
+            dc.b    $fb,$fb,$fb,$fc,$fc,$fc,$fc,$fc
+            dc.b    $fd,$fd,$fd,$fd,$fd,$fd,$fe,$fe
+            dc.b    $fe,$fe,$fe,$ff,$ff,$ff,$ff,$ff
+
+.atantab:
+            dc.b    $00,$00,$00,$00,$00,$00,$00,$00
+            dc.b    $00,$00,$00,$00,$00,$00,$00,$00
+            dc.b    $00,$00,$00,$00,$00,$00,$00,$00
+            dc.b    $00,$00,$00,$00,$00,$00,$00,$00
+            dc.b    $00,$00,$00,$00,$00,$00,$00,$00
+            dc.b    $00,$00,$00,$00,$00,$00,$00,$00
+            dc.b    $00,$00,$00,$00,$00,$00,$00,$00
+            dc.b    $00,$00,$00,$00,$00,$00,$00,$00
+            dc.b    $00,$00,$00,$00,$00,$00,$00,$00
+            dc.b    $00,$00,$00,$00,$00,$00,$00,$00
+            dc.b    $00,$00,$00,$00,$00,$01,$01,$01
+            dc.b    $01,$01,$01,$01,$01,$01,$01,$01
+            dc.b    $01,$01,$01,$01,$01,$01,$01,$01
+            dc.b    $01,$01,$01,$01,$01,$01,$01,$01
+            dc.b    $01,$01,$01,$01,$01,$02,$02,$02
+            dc.b    $02,$02,$02,$02,$02,$02,$02,$02
+            dc.b    $02,$02,$02,$02,$02,$02,$02,$02
+            dc.b    $03,$03,$03,$03,$03,$03,$03,$03
+            dc.b    $03,$03,$03,$03,$03,$04,$04,$04
+            dc.b    $04,$04,$04,$04,$04,$04,$04,$04
+            dc.b    $05,$05,$05,$05,$05,$05,$05,$05
+            dc.b    $06,$06,$06,$06,$06,$06,$06,$06
+            dc.b    $07,$07,$07,$07,$07,$07,$08,$08
+            dc.b    $08,$08,$08,$08,$09,$09,$09,$09
+            dc.b    $09,$0a,$0a,$0a,$0a,$0b,$0b,$0b
+            dc.b    $0b,$0c,$0c,$0c,$0c,$0d,$0d,$0d
+            dc.b    $0d,$0e,$0e,$0e,$0e,$0f,$0f,$0f
+            dc.b    $10,$10,$10,$11,$11,$11,$12,$12
+            dc.b    $12,$13,$13,$13,$14,$14,$15,$15
+            dc.b    $15,$16,$16,$17,$17,$17,$18,$18
+            dc.b    $19,$19,$19,$1a,$1a,$1b,$1b,$1c
+            dc.b    $1c,$1c,$1d,$1d,$1e,$1e,$1f,$1f
+
+.octadj:
+            dc.b    %00111111
+            dc.b    %00000000
+            dc.b    %11000000
+            dc.b    %11111111
+            dc.b    %01000000
+            dc.b    %01111111
+            dc.b    %10111111
+            dc.b    %10000000
+        ; !notreached!
         }}
     }
 }

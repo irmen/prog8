@@ -1,5 +1,6 @@
 
-Prog8 compiler v14.0 by Irmen de Jong (irmen@razorvine.net)
+Prog8 compiler v14.1-SNAPSHOT by Irmen de Jong (irmen@razorvine.net)
+Prerelease version from git commit a7481874 in branch master
 This software is licensed under the GNU GPL 3.0, see https://www.gnu.org/licenses/gpl.html
 
 Compiling program import-all-qemu68k.p8
@@ -284,6 +285,7 @@ LIBRARY MODULE NAME: math
 -------------------------
 
 math  {
+    atan2  (ubyte x1 @D0, ubyte y1 @D1, ubyte x2 @D2, ubyte y2 @D3) -> ubyte @D0
     cos8  (ubyte angle) -> byte
     cos8u  (ubyte angle) -> ubyte
     cosr8  (ubyte radians) -> byte
@@ -301,6 +303,9 @@ math  {
     diff  (ubyte v1 @D0, ubyte v2 @D1) -> ubyte @D0
     diffl  (long l1 @D0, long l2 @D1) -> long @D0
     diffw  (uword w1 @D0, uword w2 @D1) -> uword @D0
+    direction  (ubyte x1, ubyte y1, ubyte x2, ubyte y2) -> ubyte
+    direction_qd  (ubyte quadrant @D0, ubyte xdelta @D1, ubyte ydelta @D2) -> ubyte @D0
+    direction_sc  (byte x1, byte y1, byte x2, byte y2) -> ubyte
     gcd  (uword a @D0, uword b @D1) -> uword @D0
     interpolate  (ubyte v @D0, ubyte inputMin @D1, ubyte inputMax @D2, ubyte outputMin @D3, ubyte outputMax @D4) -> ubyte @D0
     interpolatew  (uword v @D0, uword inputMin @D1, uword inputMax @D2, uword outputMin @D3, uword outputMax @D4) -> uword @D0
@@ -346,15 +351,51 @@ LIBRARY MODULE NAME: strings
 ----------------------------
 
 strings  {
+    ^^ubyte  last_token_source
+    append  (str target, str suffix) -> ubyte
     compare  (str st1 @D0, str st2 @D1) -> byte @D0
+    compare_nocase  (str st1, str st2) -> byte
+    compare_nocase_iso   alias for: strings.compare_nocase
+    contains  (str st @A0, ubyte character @D1) -> bool @D0
     copy  (str source @D0, str target @D1) -> ubyte @D0
+    endswith  (str st, str suffix) -> bool
+    find  (str st @A0, ubyte character @D2) -> ubyte @D0, bool @D1
+    find_eol  (str st @A0) -> ubyte @D0, bool @D1
+    findstr  (str haystack, str needle) -> ubyte
     hash  (str string @D0) -> ubyte @D0
     isdigit  (ubyte char) -> bool
+    isletter  (ubyte character) -> bool
+    islower  (ubyte character) -> bool
+    isprint  (ubyte character) -> bool
+    isspace  (ubyte character) -> bool
+    isupper  (ubyte character) -> bool
     isxdigit  (ubyte char) -> bool
+    left  (str source, ubyte slen, str target)
     length  (str string @A0) -> ubyte @D0
+    lower  (str st @A0) -> ubyte @D0
+    lower_iso   alias for: strings.lower
     lowerchar  (ubyte char) -> ubyte
     lowerchar_iso   alias for: strings.lowerchar
+    lstrip  (str s)
+    lstripped  (str s) -> str
+    ltrim  (str s)
+    ltrimmed  (str s) -> str
+    nappend  (str target, str suffix, ubyte maxlength) -> ubyte
     ncopy  (str source @D0, str target @D1, ubyte maxlength @D2) -> ubyte @D0
+    next_token  (str source, str delimiters) -> str
+    pattern_match  (str string, str pattern) -> bool
+    pattern_match_nocase  (str string, str lowercase_pattern, bool iso) -> bool
+    rfind  (str st @A0, ubyte character @D2) -> ubyte @D0, bool @D1
+    right  (str source, ubyte slen, str target)
+    rstrip  (str s)
+    rtrim  (str s)
+    slice  (str source, ubyte start, ubyte slen, str target)
+    split  (str s, ^^uword parts, ubyte maxparts) -> ubyte
+    startswith  (str st, str prefix) -> bool
+    strip  (str s)
+    trim  (str s)
+    upper  (str st @A0) -> ubyte @D0
+    upper_iso   alias for: strings.upper
     upperchar  (ubyte char) -> ubyte
     upperchar_iso   alias for: strings.upperchar
 }
