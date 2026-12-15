@@ -1415,6 +1415,19 @@ internal class AstChecker(private val program: Program,
             }
         }
 
+        if (decl.isArray && options.compTarget.cpu.is68k && !options.ignoreFootguns
+            && (decl.origin == VarDeclOrigin.USERCODE || decl.origin == VarDeclOrigin.SUBROUTINEPARAM)) {
+            val struct = decl.datatype.subType as? StructDecl
+            if (decl.datatype.sub == BaseDataType.STRUCT_INSTANCE && struct != null && !struct.isUnion) {
+                val elementSize = struct.memsize(options.compTarget)
+                val elementCount = decl.arraysize?.constIndex() ?: (decl.value as? ArrayLiteral)?.value?.size ?: 0
+                if (elementSize % 2 != 0 && elementCount > 1 && structHasMultiByteFields(struct)) {
+                    errors.warn("\uD83D\uDCA3 footgun: array '${decl.name}' uses odd-sized struct '${struct.name}' ($elementSize bytes) " +
+                        "with multi-byte fields as element type; every other element is misaligned on m68k", decl.position)
+                }
+            }
+        }
+
         super.visit(decl)
     }
 
@@ -2769,6 +2782,19 @@ internal class AstChecker(private val program: Program,
         }
     }
 
+    private fun structFieldElementSize(field: StructField): Int {
+        val numElements = if (field.isArray) 1 else null
+        return program.target.memorySize(field.type, numElements)
+    }
+
+    private fun structFieldTotalSize(field: StructField): Int {
+        val numElements = if (field.isArray) field.constSize() ?: 1 else null
+        return program.target.memorySize(field.type, numElements)
+    }
+
+    private fun structHasMultiByteFields(struct: StructDecl): Boolean =
+        struct.fields.any { structFieldElementSize(it) > 1 }
+
     override fun visit(struct: StructDecl) {
         val uniqueFields = struct.fields.mapTo(mutableSetOf()) { it.name }
         if(uniqueFields.size!=struct.fields.size)
@@ -2814,6 +2840,17 @@ internal class AstChecker(private val program: Program,
                     errors.err("array length must be known at compile-time", field.arraySize?.position ?: struct.position)
                 else if(size<=0)
                     errors.err("array length must be positive", field.arraySize?.position ?: struct.position)
+            }
+        }
+
+        if (!struct.isUnion && options.compTarget.cpu.is68k && !options.ignoreFootguns) {
+            var offset = 0
+            for (field in struct.fields) {
+                if (offset % 2 != 0 && structFieldElementSize(field) > 1) {
+                    errors.warn("\uD83D\uDCA3 footgun: struct '${struct.name}' has multi-byte field '${field.name}' at odd offset $offset; " +
+                        "m68k structs are packed so it is misaligned (reorder fields or insert a ubyte filler)", struct.position)
+                }
+                offset += structFieldTotalSize(field)
             }
         }
     }

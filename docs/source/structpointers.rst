@@ -177,7 +177,9 @@ On 32-bit targets the limit is much larger: 32768 bytes on Amiga/Qemu68k and 655
     Order the fields accordingly, or insert ``ubyte`` filler fields - for example a
     ``ubyte flags`` followed by a ``uword xpos`` puts ``xpos`` on offset 1, which faults on a 68000.
     The 68020 and later CPUs tolerate unaligned accesses (at a speed penalty), and on 6502-based
-    targets alignment doesn't matter for correctness at all.
+    targets alignment doesn't matter for correctness at all. On m68k targets the compiler emits a
+    footgun warning for multi-byte fields at odd offsets and for arrays of an odd-sized struct with
+    multi-byte fields (silence it with ``-ignorefootguns``).
 
 You can copy the whole contents of a struct to another one by assigning the dereferenced pointers::
 

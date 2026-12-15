@@ -156,10 +156,10 @@ math {
 
     ; "X ABC" pseudo random number generator
     ; Algorithm from codebase64.net, matching the 6502 math routines.
-    ; State: 4 bytes (x1,c1,a1,b1). Default seed: $00c2, $1137.
+    ; State: 4 bytes (rng_x1,c1,a1,b1). Default seed: $00c2, $1137.
     ; Very fast on 68000: only byte ops, no shifts > 1, no 32-bit multiply.
 
-    private ubyte x1 = $00
+    private ubyte rng_x1 = $00
     private ubyte c1 = $c2
     private ubyte a1 = $11
     private ubyte b1 = $37
@@ -172,8 +172,8 @@ math {
         %option noframe
         %asm {{
             move.l  d2,-(sp)
-            addq.b  #1,math.x1
-            move.b  math.x1,d0
+            addq.b  #1,math.rng_x1
+            move.b  math.rng_x1,d0
             move.b  math.c1,d1
             eor.b   d1,d0
             move.b  math.a1,d1
@@ -204,7 +204,7 @@ math {
     sub rndseed(uword seed1, uword seed2) {
         %option noframe
         %asm {{
-            move.b  math.rndseed.seed1+1,math.x1
+            move.b  math.rndseed.seed1+1,math.rng_x1
             move.b  math.rndseed.seed1,math.c1
             move.b  math.rndseed.seed2+1,math.a1
             move.b  math.rndseed.seed2,math.b1
@@ -220,8 +220,8 @@ math {
         %option noframe
         %asm {{
             move.l  d2,-(sp)
-            addq.b  #1,math.x1
-            move.b  math.x1,d0
+            addq.b  #1,math.rng_x1
+            move.b  math.rng_x1,d0
             move.b  math.c1,d1
             eor.b   d1,d0
             move.b  math.a1,d1

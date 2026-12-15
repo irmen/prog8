@@ -429,6 +429,63 @@ main {
         errors.warnings[2] shouldContain "footgun"
     }
 
+    test("m68k misaligned struct fields get a footgun warning") {
+        val src = """
+main {
+    struct S {
+        ubyte a
+        uword b
+        ubyte c
+        long d
+        ubyte[2] e
+        uword[2] f
+        ubyte g
+        word h
+    }
+    sub start() { }
+}"""
+        val errors = ErrorReporterForTests(keepMessagesAfterReporting = true)
+        compileText(Amiga500Target(), false, src, outputDir, errors = errors, writeAssembly = false) shouldNotBe null
+        errors.errors.size shouldBe 0
+        errors.warnings.size shouldBe 2
+        errors.warnings[0] shouldContain "footgun"
+        errors.warnings[0] shouldContain "'b'"
+        errors.warnings[0] shouldContain "odd offset 1"
+        errors.warnings[1] shouldContain "'h'"
+        errors.warnings[1] shouldContain "odd offset 15"
+
+        errors.clear()
+        compileText(Qemu68kTarget(), false, src, outputDir, errors = errors, writeAssembly = false) shouldNotBe null
+        errors.warnings.size shouldBe 2
+
+        errors.clear()
+        compileText(C64Target(), false, src, outputDir, errors = errors, writeAssembly = false) shouldNotBe null
+        errors.warnings.size shouldBe 0
+
+        errors.clear()
+        compileText(Amiga500Target(), false, src, outputDir, errors = errors, writeAssembly = false, ignoreFootguns = true) shouldNotBe null
+        errors.warnings.size shouldBe 0
+    }
+
+    test("m68k odd-sized struct arrays get a footgun warning") {
+        val src = """
+main {
+    struct Item { uword a  ubyte b }
+    struct Bytes { ubyte[3] b }
+    Item[4] items
+    Item[1] single
+    Bytes[4] bytes
+    sub start() { }
+}"""
+        val errors = ErrorReporterForTests(keepMessagesAfterReporting = true)
+        compileText(Amiga500Target(), false, src, outputDir, errors = errors, writeAssembly = false) shouldNotBe null
+        errors.errors.size shouldBe 0
+        errors.warnings.size shouldBe 1
+        errors.warnings[0] shouldContain "footgun"
+        errors.warnings[0] shouldContain "'items'"
+        errors.warnings[0] shouldContain "'Item'"
+    }
+
     test("slow direct memory stores are warned, fast forms are not") {
         val src = $$"""
             %zeropage basicsafe
