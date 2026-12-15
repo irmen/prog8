@@ -664,6 +664,8 @@ class Inliner(private val program: Program, private val options: CompilationOpti
 
             return when (n) {
                 is BinaryExpression -> BinaryExpression(substitute(n.left) as Expression, n.operator, substitute(n.right) as Expression, n.position)
+                is ContainmentCheck -> ContainmentCheck(substitute(n.element) as Expression, substitute(n.iterable) as Expression, n.position)
+                is RangeExpression -> RangeExpression(substitute(n.from) as Expression, substitute(n.to) as Expression, substitute(n.step) as Expression, n.position)
                 is PrefixExpression -> PrefixExpression(n.operator, substitute(n.expression) as Expression, n.position)
                 is DirectMemoryRead -> DirectMemoryRead(substitute(n.addressExpression) as Expression, n.position)
                 is PtrDereference -> {
