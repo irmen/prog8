@@ -642,7 +642,8 @@ internal class AstChecker(private val program: Program,
         if(options.compTarget.cpu.is68k && !subroutine.definingBlock.isInLibrary && asmBody.isNotEmpty() && asmBody.all { it is InlineAssembly }) {
             val body = asmBody.joinToString("\n") { (it as InlineAssembly).assembly }
             val returns = subroutine.asmReturnvaluesRegisters.mapNotNull { it.registerOrPair?.name?.lowercase() }.toSet()
-            val unsaved = M68kSaveRules.unsavedWrites(body, returns)
+            val isAmiga = options.compTarget.name == Amiga500Target.NAME || options.compTarget.name == Amiga1200Target.NAME
+            val unsaved = M68kSaveRules.unsavedWrites(body, returns, isAmiga)
             if(unsaved.isNotEmpty())
                 errors.warn("'${subroutine.name}' changes ${unsaved.map { it.uppercase() }.sorted().joinToString(", ")} without saving it: " +
                     "m68k subroutines must save and restore every D2-D7, A2-A5 and FP2-FP7 register they change (an OS call through A6 also changes D6)",

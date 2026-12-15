@@ -75,23 +75,29 @@ class TestM68kSaveRules: FunSpec({
         M68kSaveRules.unsavedWrites("jsr sys.memclear\njmp label\nrts", emptySet()).shouldBeEmpty()
     }
 
+    test("on non-Amiga targets jsr and jmp through A6 are ordinary indirect calls") {
+        M68kSaveRules.unsavedWrites("move.l sys.DOSBase,a6\njsr -942(a6)\nrts", emptySet(), isAmiga = false).shouldBeEmpty()
+        M68kSaveRules.unsavedWrites("move.l sys.GfxBase,a6\njmp -270(a6)\nrts", emptySet(), isAmiga = false).shouldBeEmpty()
+    }
+
     test("link and unlk write their register") {
         M68kSaveRules.unsavedWrites("link a5,#-8\nmove.l a5,d0\nunlk a5\nrts", emptySet()) shouldBe setOf("a5")
     }
 
     test("m68k library asm routines save every callee-saved register they change") {
         val prog8lib = resourcesDir / "prog8lib"
-        val files = listOf("amiga500", "amiga1200", "qemu68k").flatMap { (prog8lib / it).listDirectoryEntries("*.p8") } +
-                prog8lib.listDirectoryEntries("shared_m68k_*.p8") +
-                prog8lib.listDirectoryEntries("shared_amiga_*.p8")
+        val files = listOf("amiga500", "amiga1200").flatMap { (prog8lib / it).listDirectoryEntries("*.p8") }.map { it to true } +
+                (prog8lib / "qemu68k").listDirectoryEntries("*.p8").map { it to false } +
+                prog8lib.listDirectoryEntries("shared_m68k_*.p8").map { it to true } +
+                prog8lib.listDirectoryEntries("shared_amiga_*.p8").map { it to true }
 
         val checked = mutableListOf<String>()
         val violations = mutableListOf<String>()
-        for (file in files) {
+        for ((file, isAmiga) in files) {
             for (sub in asmOnlySubroutines(file.readText())) {
                 checked += sub.name
                 val exempt = allowed.filter { it.second == sub.name }.map { it.first }
-                val unsaved = M68kSaveRules.unsavedWrites(sub.asm, sub.returns) - exempt.toSet()
+                val unsaved = M68kSaveRules.unsavedWrites(sub.asm, sub.returns, isAmiga) - exempt.toSet()
                 if (unsaved.isNotEmpty()) violations += "${file.name}:${sub.name} changes ${unsaved.sorted()}"
             }
         }

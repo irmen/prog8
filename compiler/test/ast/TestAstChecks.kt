@@ -7,6 +7,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
+import prog8.code.target.Amiga500Target
 import prog8.code.target.C64Target
 import prog8.code.target.Cx16Target
 import prog8.code.target.Qemu68kTarget
@@ -1090,6 +1091,30 @@ main {
         val errors = ErrorReporterForTests()
         compileText(Qemu68kTarget(), false, text, outputDir, errors = errors, writeAssembly = false) shouldNotBe null
         errors.errors.size shouldBe 0
+    }
+
+    test("qemu68k jsr through A6 is not treated as an AmigaOS library call") {
+        val text = """
+            main {
+                sub start() {
+                    foo()
+                }
+                asmsub foo() {
+                    %asm {{
+                        jsr -942(a6)
+                        rts
+                    }}
+                }
+            }
+            """
+        val errors = ErrorReporterForTests(keepMessagesAfterReporting = true)
+        compileText(Qemu68kTarget(), false, text, outputDir, errors = errors, writeAssembly = false) shouldNotBe null
+        errors.errors.size shouldBe 0
+        errors.warnings.none { "changes D6" in it } shouldBe true
+
+        val amigaErrors = ErrorReporterForTests(keepMessagesAfterReporting = true)
+        compileText(Amiga500Target(), false, text, outputDir, errors = amigaErrors, writeAssembly = false) shouldNotBe null
+        amigaErrors.warnings.any { "changes D6" in it } shouldBe true
     }
 
     test("6502 asmsub may still declare clobbers") {

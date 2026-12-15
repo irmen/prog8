@@ -158,6 +158,38 @@ main {
         }
     }
 
+    test("inline sub with or-chain of function calls from another block is fully scoped") {
+        val src="""
+main {
+    bool result
+    sub start() {
+        result = helper.isletter(65)
+    }
+}
+helper {
+    sub islower(ubyte c) -> bool {
+        return c >= 'a' and c <= 'z'
+    }
+    sub isupper(ubyte c) -> bool {
+        return c >= 'A' and c <= 'Z'
+    }
+    inline sub isletter(ubyte c) -> bool {
+        return islower(c) or isupper(c)
+    }
+}"""
+        val errors = ErrorReporterForTests()
+        val result = compileText(Amiga500Target(), true, src, outputDir, errors, writeAssembly = false)!!
+        errors.errors shouldBe emptyList()
+        val assign = result.compilerAst.entrypoint.statements.filterIsInstance<Assignment>().first()
+        val orExpr = assign.value as BinaryExpression
+        withClue("call to inline sub should have been inlined with fully scoped targets") {
+            val left = orExpr.left as FunctionCallExpression
+            val right = orExpr.right as FunctionCallExpression
+            left.target.nameInSource shouldBe listOf("helper", "islower")
+            right.target.nameInSource shouldBe listOf("helper", "isupper")
+        }
+    }
+
     test("do not inline void multi-parameter call with effectful args on m68k") {
         // A call argument may return something different on each evaluation,
         // so duplicating it into the body would change semantics.

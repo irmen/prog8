@@ -81,7 +81,10 @@ class Inliner(private val program: Program, private val options: CompilationOpti
 
             fun isBodyInlineable(stmt: Return): Boolean {
                 return stmt.values.isEmpty() || stmt.values.all { value ->
-                    if (isSimpleReturnExpression(value)) {
+                    val inlineable = isSimpleReturnExpression(value) ||
+                        (value is FunctionCallExpression && value.args.size <= 1 &&
+                            value.args.all { it is NumericLiteral || it is IdentifierReference })
+                    if (subroutine.inline || inlineable) {
                         val walker = object : AstWalker() {
                             override fun after(identifier: IdentifierReference, parent: Node): Iterable<AstModification> {
                                 makeFullyScoped(identifier)
@@ -89,19 +92,8 @@ class Inliner(private val program: Program, private val options: CompilationOpti
                             }
                         }
                         value.accept(walker, stmt)
-                        true
-                    } else if (value is FunctionCallExpression) {
-                        if (value.args.size <= 1 && value.args.all {
-                                it is NumericLiteral || it is IdentifierReference
-                            }) {
-                            makeFullyScoped(value)
-                            true
-                        } else {
-                            false
-                        }
-                    } else {
-                        false
                     }
+                    inlineable
                 }
             }
 
@@ -213,18 +205,6 @@ class Inliner(private val program: Program, private val options: CompilationOpti
                 val scopedArgs = makeScopedArgs(call.args)
                 if(scopedArgs.any()) {
                     val scopedCall = FunctionCallStatement(scopedName, scopedArgs.toMutableList(), call.void, call.position)
-                    modifications += AstReplaceNode(call, scopedCall, call.parent)
-                }
-            }
-        }
-
-        private fun makeFullyScoped(call: FunctionCallExpression) {
-            makeFullyScoped(call.target)
-            call.target.targetSubroutine()?.let { sub ->
-                val scopedName = IdentifierReference(sub.scopedName, call.target.position)
-                val scopedArgs = makeScopedArgs(call.args)
-                if(scopedArgs.any()) {
-                    val scopedCall = FunctionCallExpression(scopedName, scopedArgs.toMutableList(), call.position)
                     modifications += AstReplaceNode(call, scopedCall, call.parent)
                 }
             }

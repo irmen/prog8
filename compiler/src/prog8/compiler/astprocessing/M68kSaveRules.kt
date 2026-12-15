@@ -16,7 +16,7 @@ internal object M68kSaveRules {
     private val directives = setOf("dc", "ds", "even", "align", "section", "include", "alias")
 
     // returns: result registers (lowercase names) that the body may write without saving.
-    fun unsavedWrites(asm: String, returns: Set<String>): Set<String> {
+    fun unsavedWrites(asm: String, returns: Set<String>, isAmiga: Boolean = true): Set<String> {
         val saved = mutableSetOf<String>()
         val written = mutableSetOf<String>()
         for (raw in asm.lineSequence()) {
@@ -31,7 +31,7 @@ internal object M68kSaveRules {
                 saved += expand(operands[0])
                 continue
             }
-            if ((base == "jsr" || base == "jmp") && operands.any { "(a6" in it }) {
+            if (isAmiga && (base == "jsr" || base == "jmp") && operands.any { "(a6" in it }) {
                 // AmigaOS library call through A6: D6 is volatile across it, so it counts as a write.
                 written += "d6"
                 continue
