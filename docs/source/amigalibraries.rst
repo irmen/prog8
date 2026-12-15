@@ -751,6 +751,13 @@ additions:
 - ``lists`` - on amiga500/amiga1200 it wraps ``exec.library`` and uses the real
   Exec ``MinList``/``MinNode``/``Node`` layouts.
 - ``math`` - ``mul32`` compiles to a single m68k multiply instruction.
+- ``strings`` - m68k text is ISO-8859-1/ASCII, so the ``_iso`` variants
+  (``lowerchar_iso``, ``upperchar_iso``, ``lower_iso``, ``upper_iso``,
+  ``compare_nocase_iso``) are aliases of their non-``_iso`` counterparts.
+  ``split`` stores token addresses in a ``pointer`` array on m68k (rather than
+  the 16-bit ``uword`` array used on 6502 targets). ``findstr`` returns the
+  ``(index, found)`` tuple on m68k because a normal function call cannot safely
+  return its status through the carry flag.
 - ``sorting`` - m68k provides the ``uw``/``ul`` (word/long) variants only, no
   byte variants.
 - ``sys`` - m68k adds ``cpuAtLeast68020()``, ``exec_version()`` and
@@ -765,4 +772,5 @@ additions:
 
 A few more cross-target modules (``compression``, ``conv``, ``coroutines``,
 ``lineclip`` and ``strings``) ship a separate m68k implementation but expose
-the same API as on the other targets.
+the same API as on the other targets, except for the ``strings`` differences
+listed above.

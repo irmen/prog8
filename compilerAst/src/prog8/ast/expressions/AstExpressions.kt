@@ -1807,7 +1807,7 @@ class ContainmentCheck(var element: Expression,
 
     override fun linkParents(parent: Node) {
         this.parent = parent
-        element.parent = this
+        element.linkParents(this)
         iterable.linkParents(this)
     }
 

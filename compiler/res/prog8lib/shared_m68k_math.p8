@@ -933,10 +933,9 @@ math.crc32_table:
             ; A = S * 7.5
             move.b  d5,d0
             lsl.b   #1,d0
-            bcs     .region2
             lsl.b   #1,d0
-            bcs     .region2
             lsl.b   #1,d0
+            ; Overflow before x8 does not imply small*7.5 exceeds 255.
             bcs     .region2
             sub.b   d4,d0           ; small*8 - small/2
             cmp.b   d6,d0
@@ -1055,12 +1054,13 @@ math.crc32_table:
             move.b  (a0,d1.w),d1
 
             sub.b   d1,d0
-            bcc     .diffnb
+            ; 68000 C means borrow; invert it to match the 6502 carry bit.
+            bcs     .diffborrow
             eor.b   #$ff,d0
-            moveq   #0,d7           ; carry_bit = 0
-            bra     .diffdone
-.diffnb:
             moveq   #1,d7           ; carry_bit = 1
+            bra     .diffdone
+.diffborrow:
+            moveq   #0,d7           ; carry_bit = 0
 .diffdone:
 
             ; octant = (octant << 1) | carry_bit, & 7

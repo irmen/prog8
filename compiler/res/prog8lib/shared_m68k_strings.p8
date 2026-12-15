@@ -202,10 +202,6 @@ strings {
         }}
     }
 
-    ; d0 must start 0; ensure: caller relies on d0=0? asmsub entry d0 may be garbage. Reset.
-    ; Fix: reset d0 at entry.
-    ; (handled below by overriding? can't have two. Instead adjust above impossible.) 
-
     asmsub find_eol(str st @A0) -> ubyte @D0, bool @D1 {
         %asm {{
             moveq   #0,d0
@@ -344,26 +340,21 @@ strings {
 
     alias compare_nocase_iso = strings.compare_nocase
 
-    sub findstr(str haystack, str needle) -> ubyte {
+    sub findstr(str haystack, str needle) -> ubyte, bool {
         ubyte haystack_len = length(haystack)
         ubyte needle_len = length(needle)
-        if needle_len == 0 {
-            sys.set_carry()
-            return 0
-        }
+        if needle_len == 0
+            return 0, true
         if needle_len <= haystack_len {
             ubyte idx = 0
             ubyte limit = haystack_len - needle_len + 1
             repeat limit {
-                if startswith(haystack + idx, needle) {
-                    sys.set_carry()
-                    return idx
-                }
+                if startswith(haystack + idx, needle)
+                    return idx, true
                 idx++
             }
         }
-        sys.clear_carry()
-        return 255
+        return 255, false
     }
 
     sub startswith(str st, str prefix) -> bool {
@@ -385,17 +376,19 @@ strings {
         return compare(st + str_len - suffix_len, suffix) == 0
     }
 
-    sub split(str s, ^^uword parts, ubyte maxparts) -> ubyte {
+    sub split(str s, ^^pointer parts, ubyte maxparts) -> ubyte {
         if s == 0 or s[0] == 0
             return 0
         ubyte index = 0
         ubyte numparts = 0
+        ^^ubyte lastpart = 0
         while numparts < maxparts {
             while s[index] != 0 and (strings.isspace(s[index]) or not strings.isprint(s[index]))
                 index++
             if s[index] == 0
                 break
-            parts^^ = s + index
+            lastpart = s + index
+            parts^^ = (s + index) as pointer
             numparts++
             parts++
             while s[index] != 0 and not strings.isspace(s[index])
@@ -407,8 +400,7 @@ strings {
             index++
         }
         if numparts > 0 {
-            parts--
-            strings.strip(parts^^)
+            strings.strip(lastpart)
         }
         return numparts
     }

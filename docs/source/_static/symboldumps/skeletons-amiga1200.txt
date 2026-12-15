@@ -1,6 +1,6 @@
 
 Prog8 compiler v14.1-SNAPSHOT by Irmen de Jong (irmen@razorvine.net)
-Prerelease version from git commit a7481874 in branch master
+Prerelease version from git commit 338857de in branch master
 This software is licensed under the GNU GPL 3.0, see https://www.gnu.org/licenses/gpl.html
 
 Compiling program import-all-amiga1200.p8
@@ -6113,7 +6113,7 @@ strings  {
     endswith  (str st, str suffix) -> bool
     find  (str st @A0, ubyte character @D2) -> ubyte @D0, bool @D1
     find_eol  (str st @A0) -> ubyte @D0, bool @D1
-    findstr  (str haystack, str needle) -> ubyte
+    findstr  (str haystack, str needle) -> ubyte, bool
     hash  (str string @D0) -> ubyte @D0
     isdigit  (ubyte char) -> bool
     isletter  (ubyte character) -> bool
@@ -6142,7 +6142,7 @@ strings  {
     rstrip  (str s)
     rtrim  (str s)
     slice  (str source, ubyte start, ubyte slen, str target)
-    split  (str s, ^^uword parts, ubyte maxparts) -> ubyte
+    split  (str s, ^^pointer parts, ubyte maxparts) -> ubyte
     startswith  (str st, str prefix) -> bool
     strip  (str s)
     trim  (str s)

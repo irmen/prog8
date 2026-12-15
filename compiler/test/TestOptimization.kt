@@ -130,6 +130,34 @@ main {
         }
     }
 
+    test("inline sub with containment-check and range-check bodies on m68k") {
+        // substituteParameters must handle ContainmentCheck and RangeExpression nodes;
+        // an array-indexed argument exercises parent re-linking in the substituted tree.
+        val src="""
+main {
+    ubyte[5] arr = [3, 50, 1, 7, 5]
+    bool result
+    inline sub isvowel(ubyte c) -> bool {
+        return c in ['a', 'e', 'i', 'o', 'u']
+    }
+    inline sub inrange(ubyte c) -> bool {
+        return c in 10 to 100
+    }
+    sub start() {
+        result = isvowel(arr[1]) or inrange(arr[2])
+    }
+}"""
+        val errors = ErrorReporterForTests()
+        val result = compileText(Amiga500Target(), true, src, outputDir, errors, writeAssembly = false)!!
+        errors.errors shouldBe emptyList()
+        val assign = result.compilerAst.entrypoint.statements.filterIsInstance<Assignment>().first()
+        val orExpr = assign.value as BinaryExpression
+        withClue("calls to inline subs should have been inlined") {
+            (orExpr.left !is FunctionCallExpression) shouldBe true
+            (orExpr.right !is FunctionCallExpression) shouldBe true
+        }
+    }
+
     test("do not inline void multi-parameter call with effectful args on m68k") {
         // A call argument may return something different on each evaluation,
         // so duplicating it into the body would change semantics.

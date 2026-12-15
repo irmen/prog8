@@ -1984,22 +1984,25 @@ searching
     Returns true if string ends with suffix, otherwise false
 
 ``find (string, char) -> ubyte index, bool found``
-    Locates the first index of the given character in the string, and a boolean (in Carry flag)
-    to say if it was found at all. If the character is not found, index 255 (and false) is returned.
+    Locates the first index of the given character in the string and returns whether it was found.
+    If the character is not found, index 255 (and false) is returned. On 6502 targets the
+    boolean is also available in the Carry flag.
     You can consider this a safer way of checking if a character occurs
     in a string than using an `in` containment check - because this find routine
     properly stops at the first 0-byte string terminator it encounters in case the string was modified.
 
 ``find_eol (string) -> ubyte index, bool found``
-    Locates the first End Of Line character in the string, and a boolean (in Carry flag)
-    to say if it was found at all. If no line ending is found, index 255 (and false) is returned.
+    Locates the first End Of Line character in the string and returns whether it was found.
+    If no line ending is found, index 255 (and false) is returned. On 6502 targets the
+    boolean is also available in the Carry flag.
     This is a convenience function that treats both CR (13) and LF (10) as a possible line ending.
 
 ``findstr (haystack, needle) -> ubyte index``
     Searches for the ``needle`` string in the ``haystack`` string.
-    If found, returns the index in haystack where the needle first occurs, with the Carry flag set.
-    If the needle doesn't occur, returns 255 (an invalid index) with the Carry flag clear.
-    An empty needle is considered to be found at index 0.
+    If found, returns the index in haystack where the needle first occurs. If the needle doesn't
+    occur, returns 255 (an invalid index). An empty needle is considered to be found at index 0.
+    On 6502 and virtual targets, the Carry flag also reports whether it was found; on m68k,
+    the routine returns both the index and a boolean.
 
 ``pattern_match (string, pattern) -> bool`` (not on Virtual target)
     Returns true if the string matches the pattern, false if not.
