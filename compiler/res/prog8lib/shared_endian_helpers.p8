@@ -41,19 +41,19 @@ sys {
 
     sub bswap16_array(pointer addr, uword count) {
         ; swap the bytes of 'count' 16-bit words in place
-        uword i = 0
-        while i < count {
-            pokew(addr + i*2, bswap16(peekw(addr + i*2)))
-            i++
+        pointer p = addr
+        repeat count {
+            pokew(p, bswap16(peekw(p)))
+            p += 2
         }
     }
 
     sub bswap32_array(pointer addr, uword count) {
         ; reverse the bytes of 'count' 32-bit longs in place
-        uword i = 0
-        while i < count {
-            pokel(addr + i*4, bswap32(peekl(addr + i*4)))
-            i++
+        pointer p = addr
+        repeat count {
+            pokel(p, bswap32(peekl(p)))
+            p += 4
         }
     }
 }

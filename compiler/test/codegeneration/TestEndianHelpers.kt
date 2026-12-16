@@ -100,6 +100,44 @@ class TestEndianHelpers : FunSpec({
         }
     }
 
+    test("pointer walking loop advances the pointer by exactly 2 (new codegen)") {
+        // `pokew(p, x); p += 2` exercises the fusePointerPostInc fusion in the new 6502
+        // codegen, which used to leave one of the two incm instructions behind and advanced
+        // the pointer by 3 instead of 2. The bswap*_array helpers use this exact pattern.
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+
+            main {
+                &ubyte poweroff = $f203
+                &uword[3] @nosplit res = $02
+
+                sub start() {
+                    uword[3] @nosplit buf
+                    pointer p = &buf
+                    pokew(p, $1234)
+                    p += 2
+                    pokew(p, $5678)
+                    p += 2
+                    pokew(p, $9abc)
+                    ubyte i
+                    for i in 0 to len(buf)-1 {
+                        res[i] = buf[i]
+                    }
+                    poweroff = 1
+                }
+            }
+        """.trimIndent()
+
+        val result = compileText(Cx16Target(), true, src, outputDir, newCodegen = true)
+        val machine = result!!.simulate()
+        // stored little-endian: word 0 = 34 12, word 1 = 78 56, word 2 = bc 9a
+        listOf(0x34, 0x12, 0x78, 0x56, 0xbc, 0x9a).forEachIndexed { i, b ->
+            machine.assertMemory(0x02 + i, b)
+        }
+    }
+
     test("m68k endian helpers are inline assembly in the generated code") {
         val src = $$"""
             main {

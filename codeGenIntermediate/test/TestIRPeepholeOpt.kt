@@ -729,4 +729,105 @@ class TestIRPeepholeOpt: FunSpec({
         // LOAD r1 must be kept because r1 is live-out; whether LOADR is forwarded to LOAD r2 is secondary.
         all.count { it.opcode == Opcode.LOAD && it.dest?.register == VirtualRegister.int(1) } shouldBe 1
     }
+
+    // ---- pointer post-inc fusion (LOADP_INC / STOREP_INC) ----
+
+    // The IR lowering of `pokew(p, x); p += 2` on the 6502 targets: loadm of the pointer
+    // variable, the access through it, then two incm instructions (there is no add-2-to-memory op).
+    fun pIncSequence(accessOpcode: Opcode, accessType: IRDataType, numIncm: Int): List<IRInstruction> {
+        val instrs = mutableListOf(
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.LONG, 7, IRMemory.direct("p"))
+        )
+        if(accessOpcode == Opcode.LOADI)
+            instrs += IRInstructions.loadMemory(Opcode.LOADI, accessType, 1, IRMemory.indirect(7))
+        else
+            instrs += IRInstructions.storeMemory(Opcode.STOREI, accessType, 1, IRMemory.indirect(7))
+        repeat(numIncm) {
+            instrs += IRInstructions.memoryOp(Opcode.INCM, IRDataType.LONG, IRMemory.direct("p"))
+        }
+        instrs += IRInstructions.returnVoid()
+        return instrs
+    }
+
+    test("storep_inc fusion consumes both incm of a p += 2 after a word store") {
+        // STOREP_INC.w advances the pointer by 2, so both incm instructions must be consumed;
+        // leaving one behind would advance the pointer by 3 (the fusePointerPostInc bug).
+        val irProg = makeIRProgram(pIncSequence(Opcode.STOREI, IRDataType.WORD, 2))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.map { it.opcode } shouldBe listOf(Opcode.STOREP_INC, Opcode.RETURN)
+        instr[0].type shouldBe IRDataType.WORD
+        instr[0].requireMemory().symbolName shouldBe "p"
+    }
+
+    test("loadp_inc fusion consumes both incm of a p += 2 after a word load") {
+        val irProg = makeIRProgram(pIncSequence(Opcode.LOADI, IRDataType.WORD, 2))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.map { it.opcode } shouldBe listOf(Opcode.LOADP_INC, Opcode.RETURN)
+        instr[0].type shouldBe IRDataType.WORD
+        instr[0].requireMemory().symbolName shouldBe "p"
+    }
+
+    test("p += 1 after a word access is not fused") {
+        // A single incm after a word access is `p += 1`, but the fused instruction would
+        // advance the pointer by sizeof(word) = 2. The fusion must not apply.
+        val irProg = makeIRProgram(pIncSequence(Opcode.STOREI, IRDataType.WORD, 1))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.map { it.opcode } shouldBe listOf(Opcode.LOADM, Opcode.STOREI, Opcode.INCM, Opcode.RETURN)
+    }
+
+    test("p += 2 after a byte access fuses and consumes one incm") {
+        // STOREP_INC.b advances by 1; one incm of the two is consumed, the other remains,
+        // so the total pointer advance is still exactly 2.
+        val irProg = makeIRProgram(pIncSequence(Opcode.STOREI, IRDataType.BYTE, 2))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.map { it.opcode } shouldBe listOf(Opcode.STOREP_INC, Opcode.INCM, Opcode.RETURN)
+        instr[0].type shouldBe IRDataType.BYTE
+    }
+
+    test("pointer fusion does not hoist the advance across a read of the pointer") {
+        // `x = *p ; q = p ; p += 2`: fusing would move the pointer advance to the access
+        // position, before `q = p`, which would then read the already-advanced pointer.
+        val irProg = makeIRProgram(listOf(
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.LONG, 7, IRMemory.direct("p")),
+            IRInstructions.storeMemory(Opcode.STOREI, IRDataType.WORD, 1, IRMemory.indirect(7)),
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.LONG, 9, IRMemory.direct("p")),
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.LONG, 9, IRMemory.direct("q")),
+            IRInstructions.memoryOp(Opcode.INCM, IRDataType.LONG, IRMemory.direct("p")),
+            IRInstructions.memoryOp(Opcode.INCM, IRDataType.LONG, IRMemory.direct("p")),
+            IRInstructions.returnVoid()
+        ))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.map { it.opcode } shouldBe listOf(Opcode.LOADM, Opcode.STOREI, Opcode.LOADM, Opcode.STOREM, Opcode.INCM, Opcode.INCM, Opcode.RETURN)
+    }
+
+    test("pointer fusion does not hoist the advance across a branch") {
+        // A branch between the access and the incm run can skip the increments;
+        // fusing would move the advance to before the branch.
+        val c1 = IRCodeChunk("p8b_main.p8s_start", null)
+        listOf(
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.LONG, 7, IRMemory.direct("p")),
+            IRInstructions.storeMemory(Opcode.STOREI, IRDataType.WORD, 1, IRMemory.indirect(7)),
+            IRInstructions.branch(Opcode.BSTEQ, codeLabel("p8b_main.p8s_skip")),
+            IRInstructions.memoryOp(Opcode.INCM, IRDataType.LONG, IRMemory.direct("p")),
+            IRInstructions.memoryOp(Opcode.INCM, IRDataType.LONG, IRMemory.direct("p")),
+            IRInstructions.returnVoid()
+        ).forEach { c1 += it }
+        val c2 = IRCodeChunk("p8b_main.p8s_skip", null)
+        c2 += IRInstructions.returnVoid()
+        val irProg = makeIRProgram(listOf(c1, c2))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().first().instructions
+        instr.map { it.opcode } shouldBe listOf(Opcode.LOADM, Opcode.STOREI, Opcode.BSTEQ, Opcode.INCM, Opcode.INCM, Opcode.RETURN)
+    }
 })

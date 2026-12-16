@@ -853,7 +853,7 @@ private fun AsmGen.isDeadExtendBeforeShift(loadInsn: IRInstruction, nextInsn: IR
     val loadDest = loadInsn.dest?.registerNumber ?: return false
     if (nextInsn.dest?.registerNumber != loadDest) return false
 
-    val (sourceBits, resultBits) = when (loadInsn.opcode) {
+    val [sourceBits, resultBits] = when (loadInsn.opcode) {
         Opcode.LOADMZ, Opcode.LOADMS, Opcode.LOADIZ, Opcode.LOADIS -> when (loadInsn.type) {
             IRDataType.BYTE -> 8 to 16
             IRDataType.WORD -> 16 to 32

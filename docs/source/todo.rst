@@ -42,7 +42,6 @@ Libraries
 Optimizations
 ^^^^^^^^^^^^^
 - new6502 codegen: use virtual-register liveness or write tracking to remove the retained register-file store when an immediate value is forwarded directly into all arguments of a call.
-- new6502 codegen: ``fusePointerPostInc`` in ``IRPeepholeOptimizer`` can miscompile ``*p = value; p += 2`` patterns. ``p += 2`` lowers to two ``incm`` instructions, but ``STOREP_INC.w`` already advances the pointer by 2, so the fusion leaves one extra increment behind (and a ``LOADP_INC`` fused with the later ``incm`` moves the increment before a second read of ``p``). Minimal repro: a loop doing ``pokew(p, x); p += 2``. ``shared_endian_helpers.p8`` works around it by indexing instead of advancing a pointer. When this bug is fixed, revert that workaround to pointer-walking (it currently recomputes ``addr + i*2`` for both the peek and the poke of each element) and let ``TestEndianHelpers`` verify the reverted form.
 - new6502 codegen: implement equivalent optimization ideas as the m68k codegen gained since the register allocator got merged
 - Compilation speed: try to join multiple modifications in 1 result in the AST processors instead of returning it straight away every time
 - the remaining 6502-specific AST optimizations can't be removed: the old 6502 codegen is still the default backend (``-newcodegen`` is opt-in), so it still depends on them. Revisit once the IR-based 6502 codegen becomes the default.
