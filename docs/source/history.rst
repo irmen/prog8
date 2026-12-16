@@ -287,6 +287,7 @@ Major breaking changes that require code modifications when upgrading:
 **v14.1** - in development
     - **Signed ``divmod()`` and signed remainder ``%`` on the 6502 targets** - ``byte`` and ``word`` operands were previously rejected by the 6502 backends. Division now truncates toward zero and the remainder takes the sign of the dividend, the same as on the virtual and m68k targets. Covers both the classic and the new 6502 code generator.
     - **Remainder operator ``%`` on ``long`` values on the 6502 targets** - previously rejected by the classic code generator and unsupported by the new one. The ``%=`` operator on ``long`` values also returned the wrong sign for negative dividends (the magnitude of the remainder); that is fixed too.
+    - **Endian helpers** - ``sys.bswap16``/``bswap32``, ``sys.read_le_uword``/``read_be_uword``/``read_le_long``/``read_be_long`` and ``sys.bswap16_array``/``bswap32_array`` for file and network code that needs an explicit byte order. The m68k versions are hand-written assembly.
 
 
 *This document summarizes major and minor releases. Bugfix releases (e.g., v12.0.1, v12.1.1) are omitted for brevity.*

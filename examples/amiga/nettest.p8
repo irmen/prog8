@@ -59,7 +59,7 @@ main {
             uword csum = 0
             uword j
             for j in 0 to 31 {
-                uword w = (pkt[j*2] as uword) << 8 | (pkt[j*2+1] as uword)
+                uword w = peekw(&pkt[j*2])
                 csum += w
             }
             csum = ~csum

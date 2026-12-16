@@ -1,6 +1,6 @@
 
 Prog8 compiler v14.1-SNAPSHOT by Irmen de Jong (irmen@razorvine.net)
-Prerelease version from git commit 338857de in branch master
+Prerelease version from git commit 395cf80d in branch master
 This software is licensed under the GNU GPL 3.0, see https://www.gnu.org/licenses/gpl.html
 
 Compiling program import-all-virtual.p8
@@ -478,6 +478,10 @@ sys  {
     const ubyte  SIZEOF_UWORD
     const ubyte  SIZEOF_WORD
     const ubyte  target
+    bswap16  (uword value) -> uword
+    bswap16_array  (long addr, uword count)
+    bswap32  (long value) -> long
+    bswap32_array  (long addr, uword count)
     clear_carry  ()
     clear_irqd  ()
     cpu_is_65816  () -> bool
@@ -497,7 +501,11 @@ sys  {
     poweroff_system  ()
     progend  () -> uword
     progstart  () -> uword
+    read_be_long  (long addr) -> long
+    read_be_uword  (long addr) -> uword
     read_flags  () -> ubyte
+    read_le_long  (long addr) -> long
+    read_le_uword  (long addr) -> uword
     reset_system  ()
     restore_prog8_internals  ()
     save_prog8_internals  ()

@@ -90,7 +90,7 @@ adpcm {
         ; The input buffer (nibblesptr) must hold at least 256 bytes.
         ; The output buffer (outptr) must hold at least 1010 bytes.
         ; Decoded data is 16 bit mono PCM, 505 samples = 1010 bytes (big-endian).
-        init(read_le_uword(nibblesptr), @(nibblesptr+2))
+        init(sys.read_le_uword(nibblesptr), @(nibblesptr+2))
         outptr[0] = (predict >> 8) as ubyte
         outptr[1] = predict as ubyte
         outptr += 2
@@ -275,10 +275,10 @@ adpcm {
         ; The output buffer (outptr) must hold at least 996 bytes.
         ; Decoded data is 16 bit stereo PCM, 498 samples = 996 bytes (big-endian,
         ; interleaved L,R,L,R,...).
-        init(read_le_uword(nibblesptr), @(nibblesptr+2))
+        init(sys.read_le_uword(nibblesptr), @(nibblesptr+2))
         outptr[0] = (predict >> 8) as ubyte
         outptr[1] = predict as ubyte
-        init_second(read_le_uword(nibblesptr+4), @(nibblesptr+6))
+        init_second(sys.read_le_uword(nibblesptr+4), @(nibblesptr+6))
         outptr[2] = (predict_2 >> 8) as ubyte
         outptr[3] = predict_2 as ubyte
         outptr += 4
@@ -518,11 +518,6 @@ adpcm {
         movem.l (sp)+,d2-d7/a2-a4
         rts
         }}
-    }
-
-    sub read_le_uword(pointer addr) -> uword {
-        ; read a 16-bit little-endian value from memory (ADPCM wav data is LE)
-        return ((addr[1] as uword) << 8) | addr[0] as uword
     }
 
     sub init(uword startPredict, ubyte startIndex) {

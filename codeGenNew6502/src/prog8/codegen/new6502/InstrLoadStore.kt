@@ -158,15 +158,15 @@ internal fun AsmGen.translateLoadStore(insn: IRInstruction, nextInstruction: IRI
             val dst = insn.requireIntDest().intNumber
             val ptrVar = resolveAddress(insn.requireMemory())
             // r1 = *ptrVar; ptrVar += sizeof(type)  (post-inc)
-            // Use $22/$23 as temp pointer
+            // use the scratch pointer as temp
             emitLine("lda  $ptrVar")
-            emitLine("sta  $$22")
+            emitLine("sta  $ZP_TEMP")
             emitLine("lda  ${ptrVar}+1")
-            emitLine("sta  $$23")
+            emitLine("sta  ${ZP_TEMP}+1")
             emitLine("ldy  #0")
             when (type) {
                 IRDataType.BYTE -> {
-                    emitLine("lda  ($$22),y")
+                    emitLine("lda  ($ZP_TEMP),y")
                     emitLine("sta  ${regAddr(dst)}")
                     emitLine("inc  $ptrVar")
                     emitLine("bne  +")
@@ -174,10 +174,10 @@ internal fun AsmGen.translateLoadStore(insn: IRInstruction, nextInstruction: IRI
                     emitLine("+")
                 }
                 IRDataType.WORD, IRDataType.POINTER -> {
-                    emitLine("lda  ($$22),y")
+                    emitLine("lda  ($ZP_TEMP),y")
                     emitLine("sta  ${regAddr(dst)}")
                     emitLine("iny")
-                    emitLine("lda  ($$22),y")
+                    emitLine("lda  ($ZP_TEMP),y")
                     emitLine("sta  ${regAddr(dst)}+1")
                     emitLine("lda  $ptrVar")
                     emitLine("clc")
@@ -189,16 +189,16 @@ internal fun AsmGen.translateLoadStore(insn: IRInstruction, nextInstruction: IRI
                 }
                 IRDataType.LONG -> {
                     // long not used on 6502 for pointer post-inc, fallback to 4-byte inc
-                    emitLine("lda  ($$22),y")
+                    emitLine("lda  ($ZP_TEMP),y")
                     emitLine("sta  ${regAddr(dst)}")
                     emitLine("iny")
-                    emitLine("lda  ($$22),y")
+                    emitLine("lda  ($ZP_TEMP),y")
                     emitLine("sta  ${regAddr(dst)}+1")
                     emitLine("iny")
-                    emitLine("lda  ($$22),y")
+                    emitLine("lda  ($ZP_TEMP),y")
                     emitLine("sta  ${regAddr(dst)}+2")
                     emitLine("iny")
-                    emitLine("lda  ($$22),y")
+                    emitLine("lda  ($ZP_TEMP),y")
                     emitLine("sta  ${regAddr(dst)}+3")
                     emitLine("lda  $ptrVar")
                     emitLine("clc")
@@ -216,14 +216,14 @@ internal fun AsmGen.translateLoadStore(insn: IRInstruction, nextInstruction: IRI
             val ptrVar = resolveAddress(insn.requireMemory())
             // *ptrVar = r1; ptrVar += sizeof(type)
             emitLine("lda  $ptrVar")
-            emitLine("sta  $$22")
+            emitLine("sta  $ZP_TEMP")
             emitLine("lda  ${ptrVar}+1")
-            emitLine("sta  $$23")
+            emitLine("sta  ${ZP_TEMP}+1")
             emitLine("ldy  #0")
             when (type) {
                 IRDataType.BYTE -> {
                     emitLine("lda  ${regAddr(src)}")
-                    emitLine("sta  ($$22),y")
+                    emitLine("sta  ($ZP_TEMP),y")
                     emitLine("inc  $ptrVar")
                     emitLine("bne  +")
                     emitLine("inc  ${ptrVar}+1")
@@ -231,10 +231,10 @@ internal fun AsmGen.translateLoadStore(insn: IRInstruction, nextInstruction: IRI
                 }
                 IRDataType.WORD, IRDataType.POINTER -> {
                     emitLine("lda  ${regAddr(src)}")
-                    emitLine("sta  ($$22),y")
+                    emitLine("sta  ($ZP_TEMP),y")
                     emitLine("iny")
                     emitLine("lda  ${regAddr(src)}+1")
-                    emitLine("sta  ($$22),y")
+                    emitLine("sta  ($ZP_TEMP),y")
                     emitLine("lda  $ptrVar")
                     emitLine("clc")
                     emitLine("adc  #2")
@@ -245,16 +245,16 @@ internal fun AsmGen.translateLoadStore(insn: IRInstruction, nextInstruction: IRI
                 }
                 IRDataType.LONG -> {
                     emitLine("lda  ${regAddr(src)}")
-                    emitLine("sta  ($$22),y")
+                    emitLine("sta  ($ZP_TEMP),y")
                     emitLine("iny")
                     emitLine("lda  ${regAddr(src)}+1")
-                    emitLine("sta  ($$22),y")
+                    emitLine("sta  ($ZP_TEMP),y")
                     emitLine("iny")
                     emitLine("lda  ${regAddr(src)}+2")
-                    emitLine("sta  ($$22),y")
+                    emitLine("sta  ($ZP_TEMP),y")
                     emitLine("iny")
                     emitLine("lda  ${regAddr(src)}+3")
-                    emitLine("sta  ($$22),y")
+                    emitLine("sta  ($ZP_TEMP),y")
                     emitLine("lda  $ptrVar")
                     emitLine("clc")
                     emitLine("adc  #4")

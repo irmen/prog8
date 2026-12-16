@@ -1,6 +1,6 @@
 
 Prog8 compiler v14.1-SNAPSHOT by Irmen de Jong (irmen@razorvine.net)
-Prerelease version from git commit 338857de in branch master
+Prerelease version from git commit 395cf80d in branch master
 This software is licensed under the GNU GPL 3.0, see https://www.gnu.org/licenses/gpl.html
 
 Compiling program import-all-pet32.p8
@@ -687,6 +687,10 @@ sys  {
     const ubyte  SIZEOF_UWORD
     const ubyte  SIZEOF_WORD
     const ubyte  target
+    bswap16  (uword value) -> uword
+    bswap16_array  (uword addr, uword count)
+    bswap32  (long value) -> long
+    bswap32_array  (uword addr, uword count)
     clear_carry  ()
     clear_irqd  ()
     cpu_is_65816  () -> bool
@@ -706,7 +710,11 @@ sys  {
     progend  () -> uword @AY
     progstart  () -> uword @AY
     push_returnaddress  (uword address @XY)
+    read_be_long  (uword addr) -> long
+    read_be_uword  (uword addr) -> uword
     read_flags  () -> ubyte @A
+    read_le_long  (uword addr) -> long
+    read_le_uword  (uword addr) -> uword
     reset_system  ()
     restore_irq  () clobbers (A)
     restore_prog8_internals  ()

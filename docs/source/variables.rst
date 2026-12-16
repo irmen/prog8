@@ -392,6 +392,8 @@ which is the PETSCII value for that character. You can prefix it with the desire
 *Endianness:* on the 6502-family targets all integers are stored in *little endian* byte order: the Least Significant Byte first and the Most Significant Byte last.
 The m68k targets (amiga500, amiga1200, qemu68k) are the exception: the 68000/68020 CPUs are *big endian*, so there integers
 (and pointers, which are wider on those targets - see :ref:`pointer_size`) are stored Most Significant Byte first.
+When a file format or protocol dictates a byte order, use the ``sys.read_le_uword``/``read_be_uword``/``read_le_long``/``read_be_long``
+helpers (and ``bswap16``/``bswap32`` for writing), which are available on every target.
 
 **bytes versus words versus longs:**
 

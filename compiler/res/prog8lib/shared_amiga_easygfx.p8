@@ -382,7 +382,7 @@ easygfx {
         aspect = 1
         pointer vp = viewport()
         if vp != 0 {
-            uword modes = (@(vp+32) as uword) << 8 | @(vp+33)
+            uword modes = peekw(vp+32)
             if (modes & graphics.SUPERHIRES) != 0 {
                 aspect = 4
                 if (modes & graphics.INTERLACE) != 0

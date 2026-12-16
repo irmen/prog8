@@ -512,6 +512,7 @@ sub set80() {
 }
 
 %import shared_sys_functions
+%import shared_endian_helpers
 
 sys {
     ; ------- lowlevel system routines --------

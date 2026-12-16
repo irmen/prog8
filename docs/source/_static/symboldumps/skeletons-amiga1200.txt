@@ -1,6 +1,6 @@
 
 Prog8 compiler v14.1-SNAPSHOT by Irmen de Jong (irmen@razorvine.net)
-Prerelease version from git commit 338857de in branch master
+Prerelease version from git commit 395cf80d in branch master
 This software is licensed under the GNU GPL 3.0, see https://www.gnu.org/licenses/gpl.html
 
 Compiling program import-all-amiga1200.p8
@@ -6193,6 +6193,10 @@ sys  {
     long @shared  UtilityBase
     ^^ubyte @shared  arguments
     const ubyte  target
+    bswap16  (uword value @D0) -> uword @D0
+    bswap16_array  (long addr @A0, uword count @D1)
+    bswap32  (long value @D0) -> long @D0
+    bswap32_array  (long addr @A0, uword count @D1)
     clear_carry  ()
     cpuAtLeast68020  () -> bool @Pz
     die  (uword code, str message)
@@ -6205,6 +6209,10 @@ sys  {
     memsetw  (long mem @D0, uword numwords @D1, uword value @D2)
     progend  () -> long @A0
     progstart  () -> long @A0
+    read_be_long  (long addr @A0) -> long @D0
+    read_be_uword  (long addr @A0) -> uword @D0
+    read_le_long  (long addr @A0) -> long @D0
+    read_le_uword  (long addr @A0) -> uword @D0
     reset_system  ()
     set_carry  ()
     stack_size  () -> long @D0
@@ -6504,7 +6512,6 @@ wavfile  {
     convert_8bit_stereo  (long src @A0, long dst_left @A1, long dst_right @A2, long nframes @D0)
     deinterleave_16bit_stereo_be  (long src @A0, long dst_left @A1, long dst_right @A2, long nframes @D0)
     parse_header  (^^ubyte wav_data) -> bool
-    read_le_word  (long addr) -> uword
 }
 
 

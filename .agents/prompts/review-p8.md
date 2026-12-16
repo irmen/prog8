@@ -221,7 +221,12 @@ syntax feature that you could not verify against one of these sources.
      constants (`sys.MAX_*`, `sys.MIN_*`, `sys.SIZEOF_*`, `sys.target`), and
      `sys.progstart` / `sys.progend` / `sys.push_returnaddress` /
      `sys.get_as_returnaddress` / `sys.exit` / `sys.die` replace a surprising
-     amount of hand-written code.
+     amount of hand-written code. Hand-assembled endian reads (byte
+     combinations such as `(p[0] as uword) << 8 | p[1]`) and byte-swap loops
+     should use `sys.read_le_uword` / `read_be_uword` / `read_le_long` /
+     `read_be_long` and `sys.bswap16` / `bswap32` / `bswap16_array` /
+     `bswap32_array`; plain `peek`/`poke` already follow the target's native
+     order.
    Also scan for re-implementations of the smaller modules: `conv`
    (number-to-string and string-to-number conversions such as `str_ub`,
    `str_uwhex`, `str_ulhex`, `str2uword`), `sorting` (gnome and shell sort, including

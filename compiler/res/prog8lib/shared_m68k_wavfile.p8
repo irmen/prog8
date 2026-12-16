@@ -59,12 +59,12 @@ wavfile {
             return false
         }
         ; uword filesize = peekw(header+4)
-        ; note: the wav data is little-endian, so read the words manually
-        uword chunksize = read_le_word(header+16)
+        ; note: the wav data is little-endian
+        uword chunksize = sys.read_le_uword(header+16)
         wavefmt = peek(header+20)
         nchannels = peek(header+22)
-        sample_rate = read_le_word(header+24)    ; we assume sample rate <= 65535 so we can ignore the upper word
-        block_align = read_le_word(header+32)
+        sample_rate = sys.read_le_uword(header+24)    ; we assume sample rate <= 65535 so we can ignore the upper word
+        block_align = sys.read_le_uword(header+32)
         bits_per_sample = peek(header+34)
         if wavefmt==Format::DVI_ADPCM or wavefmt==Format::ADPCM
             bits_per_sample *= 4
@@ -72,20 +72,15 @@ wavfile {
         ; skip chunks until we reach the 'data' chunk, but limit to avoid going off the end
         header += chunksize + 20
         repeat 20 {
-            chunksize = read_le_word(header+4)        ; assume chunk size never exceeds 64kb so ignore upper word
+            chunksize = sys.read_le_uword(header+4)        ; assume chunk size never exceeds 64kb so ignore upper word
             if header[0]==iso:'d' and header[1]==iso:'a' and header[2]==iso:'t' and header[3]==iso:'a' {
-                data_size = mklong2(read_le_word(header+6), chunksize)
+                data_size = mklong2(sys.read_le_uword(header+6), chunksize)
                 data_offset = header as long + 8 - start as long
                 return true
             }
             header += 8 + chunksize
         }
         return false
-    }
-
-    sub read_le_word(pointer addr) -> uword {
-        ; read a 16-bit little-endian value from memory
-        return ((addr[1] as uword) << 8) | addr[0] as uword
     }
 
     ; ===== PCM sample helpers (Paula playback preparation) =====

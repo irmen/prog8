@@ -111,7 +111,7 @@ main {
         long camgMode = 0
         if camg!=0 and camg.Data!=0 and camg.Size>=4 {
             ^^ubyte p = camg.Data
-            camgMode = ((p[0] as long) << 24) | ((p[1] as long) << 16) | ((p[2] as long) << 8) | (p[3] as long)
+            camgMode = peekl(p)
         }
 
         bool ham = (camgMode & graphics.HAM_KEY) != 0

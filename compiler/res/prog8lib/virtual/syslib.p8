@@ -1,6 +1,7 @@
 ; Prog8 definitions for the Virtual Machine
 
 %option ignore_unused
+%import shared_endian_helpers
 
 sys {
     ; ------- lowlevel system routines --------

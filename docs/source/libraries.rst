@@ -232,14 +232,19 @@ Miscellaneous
     6502 targets but 32-bit longs on m68k targets).
     Caution: when using peekw to get words out of an array pointer, make sure the array is *not* a split word array
     (peekw requires the LSB and MSB of the word value to be consecutive in memory).
+    On m68k targets the address must be even: a 68000 raises an address error on an odd address
+    (a 68020 or later allows it, but slower). Use ``sys.read_be_uword`` if the address may be odd.
 
 :index:`peekp` (address)  **experimental, may change or be removed**
     reads a pointer value at the given address in memory. This is the portable way to read an address:
     On 16-bit targets this reads 2 bytes (like peekw), on 32-bit targets this reads 4 bytes (like peekl).
+    On m68k targets the address must be even (see ``peekl``).
 
 :index:`peekl` (address)
     reads the signed long value at the given address in memory. Long is read in the target's native byte order:
     little-endian (lsb first) on the 6502 targets, big-endian (msb first) on the m68k targets.
+    On m68k targets the address must be even: a 68000 raises an address error on an odd address
+    (a 68020 or later allows it, but slower). Use ``sys.read_be_long`` if the address may be odd.
 
 :index:`peekf` (address)
     reads the float value at the given address in memory. On CBM machines, this reads 5 bytes.
@@ -255,10 +260,12 @@ Miscellaneous
     writes the word value at the given address in memory, in the target's native byte order:
     little-endian (lsb first) on the 6502 targets, big-endian (msb first) on the m68k targets.
     To write addresses or pointers portably, use ``pokep`` instead.
+    On m68k targets the address must be even: a 68000 raises an address error on an odd address.
 
 :index:`pokel` (address, value)
     writes the signed long value at the given address in memory, in the target's native byte order:
     little-endian (lsb first) on the 6502 targets, big-endian (msb first) on the m68k targets.
+    On m68k targets the address must be even: a 68000 raises an error on an odd address.
 
 :index:`pokef` (address, value)
     writes the float value at the given address in memory. On CBM machines, this writes 5 bytes.
@@ -266,6 +273,7 @@ Miscellaneous
 :index:`pokep` (address, value)  **experimental, may change or be removed**
     writes the pointer value at the given address in memory.
     On 16-bit targets this writes 2 bytes (like pokew), on 32-bit targets this writes 4 bytes (like pokel).
+    On m68k targets the address must be even (see ``pokel``).
 
 :index:`pokemon` (address, value)
     Like poke(), but also returns the previous value in the given address.
@@ -2169,6 +2177,41 @@ miscellaneous
     busy wait till the raster position has reached the bottom screen border (approximately)
     can be used to avoid screen flicker/tearing when updating screen contents.
     note: a more accurate way to do this is by using a raster irq handler instead.
+
+
+endian handling
+~~~~~~~~~~~~~~~
+.. index:: pair: Libraries; endian handling
+
+These helpers read or convert values with an explicitly chosen byte order,
+independent of the target's native order (6502-based targets and the virtual
+machine are little-endian, the m68k targets are big-endian). Useful for file
+formats and network data.
+
+``bswap16 (value) -> uword``
+    Swaps the two bytes of a 16-bit value.
+
+``bswap32 (value) -> long``
+    Reverses all four bytes of a 32-bit value.
+
+``read_le_uword (address) -> uword`` and ``read_be_uword (address) -> uword``
+    Read a 16-bit value from memory in little-endian or big-endian byte order.
+    These use byte accesses only, so unlike ``peekw`` they also work on odd addresses.
+
+``read_le_long (address) -> long`` and ``read_be_long (address) -> long``
+    Read a 32-bit value from memory in little-endian or big-endian byte order.
+    These use byte accesses only, so unlike ``peekl`` they also work on odd addresses.
+
+``bswap16_array (address, count)``
+    Swaps the bytes of ``count`` 16-bit words in place.
+    Note: on m68k targets the address must be word-aligned (even).
+
+``bswap32_array (address, count)``
+    Reverses the bytes of ``count`` 32-bit longs in place.
+    Note: on m68k targets the address must be word-aligned (even).
+
+To write a value in a specific byte order, combine ``bswap16``/``bswap32``
+with the regular ``pokew``/``pokel`` builtins.
 
 
 processor status flags

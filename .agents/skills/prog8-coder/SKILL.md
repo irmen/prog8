@@ -95,7 +95,11 @@ runtime values unless its documented argument constraints say otherwise.
   `math.mul32`, `log2l`, `popcount(long)`, `ctzl`, `reversel`, `crc32` for bit
   work. Long `%` is rejected on 6502 targets.
 - M68000 targets are big-endian and use 32-bit pointers. Load the `m68k-coder`
-  skill for assembly details.
+  skill for assembly details. `peek`/`peekw`/`peekl` and `poke*` use the
+  target's native order; when a file or protocol dictates an order, use
+  `sys.read_le_uword` / `read_be_uword` / `read_le_long` / `read_be_long`, and
+  `sys.bswap16` / `bswap32` (or `bswap16_array` / `bswap32_array`) for the
+  value swaps.
 - `float` requires `%import floats`.
 - On 6502 and virtual targets, variables are statically allocated and
   zero-initialized. There is no normal call stack for locals, so recursion

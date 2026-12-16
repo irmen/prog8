@@ -151,7 +151,7 @@ the two related improvements in Scope below are done and merged.
 
 ### Problem
 
-The wavc `read_le_word` subroutine (and similar byte-pair readers in `shared_m68k_wavfile.p8`) loads its `pointer addr` argument from the stack twice:
+The `read_le_word` subroutine that used to live in `shared_m68k_wavfile.p8` loaded its `pointer addr` argument from the stack twice (the routine was since removed in favour of `sys.read_le_uword`, but the optimizer behaviour is unchanged):
 
 ```asm
 p8b_wavfile.p8s_read_le_word:
@@ -224,9 +224,8 @@ The IR-level fix is preferred because it benefits every backend and removes the 
 
 ### Testing
 
-1. Recompile `examples/amiga/wavc.p8` and verify `p8b_wavfile.p8s_read_le_word` loads `8(a5)` only once.
-2. Recompile `readle_test.p8` and check the generated IR no longer contains two `loadm` instructions for `addr`.
-3. Run the existing compiler tests and the m68k instruction-selection tests.
+1. Compile a small m68k program whose subroutine loads its `pointer` argument from the stack twice and check the generated IR contains a single `loadm`.
+2. Run the existing compiler tests and the m68k instruction-selection tests.
 
 ## Assembly codegen improvements
 
