@@ -646,7 +646,7 @@ internal class AstChecker(private val program: Program,
             val unsaved = M68kSaveRules.unsavedWrites(body, returns, isAmiga)
             if(unsaved.isNotEmpty())
                 errors.warn("'${subroutine.name}' changes ${unsaved.map { it.uppercase() }.sorted().joinToString(", ")} without saving it: " +
-                    "m68k subroutines must save and restore every D2-D7, A2-A5 and FP2-FP7 register they change (an OS call through A6 also changes D6)",
+                    "m68k subroutines must save and restore every D2-D7, A2-A5${if (isAmiga) "" else ", A6"} and FP2-FP7 register they change${if (isAmiga) " (an OS call through A6 also changes D6)" else ""}",
                     subroutine.position)
         }
 

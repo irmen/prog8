@@ -5,7 +5,8 @@ package prog8.compiler.astprocessing
 // through anything except an AmigaOS vector call, or through aliases, are not seen.
 // A jsr/jmp through (a6) is an AmigaOS library call: only D2-D5 and A2-A5 survive it, so D6 changes.
 internal object M68kSaveRules {
-    private val watched = (2..7).map { "d$it" } + (2..5).map { "a$it" } + (2..7).map { "fp$it" }
+    private val amigaWatched = (2..7).map { "d$it" } + (2..5).map { "a$it" } + (2..7).map { "fp$it" }
+    private val qemuWatched = amigaWatched + "a6"
     private val registerName = Regex("^(d[0-7]|a[0-7]|fp[0-7])$")
     private val pushOperand = Regex("^-\\((sp|a7)\\)$")
     private val autoIncDec = Regex("^(?:\\((a[0-7])\\)\\+|-\\((a[0-7])\\))$")
@@ -17,6 +18,7 @@ internal object M68kSaveRules {
 
     // returns: result registers (lowercase names) that the body may write without saving.
     fun unsavedWrites(asm: String, returns: Set<String>, isAmiga: Boolean = true): Set<String> {
+        val watched = if (isAmiga) amigaWatched else qemuWatched
         val saved = mutableSetOf<String>()
         val written = mutableSetOf<String>()
         for (raw in asm.lineSequence()) {

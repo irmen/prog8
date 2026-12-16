@@ -194,7 +194,7 @@ The unoptimized IR already had both loads typed as `loadm.p`; the optimizer rewr
 This plan is **only** about the double reload. Two related improvements are tracked separately and implemented first:
 
 1. ~~Remove the dead `and.w #$ff` before a left shift by 8.~~ **Done.** The IR pattern is `loadiz.b X; lsli.w #N` (and the sign/zero-extending variants). For a left shift by `N >= resultSize - sourceSize`, the extension is dead because the shift discards all extended/sign-replicated bits. Implemented in the M68K backend (`InstrLoadStore.kt`): an extending load immediately followed by such a shift now emits just `move.<srcSize> M, dN` and lets the following shift operate on the narrow value directly. The temporary assembly peephole was removed.
-2. ~~Use the shorter `moveq #0, dN; move.b M, dN` idiom instead of `move.b M, dN; and.w #$ff, dN` for zero extension.~~ **Partial.** The masking was removed and loads now use `moveq #0, d0; move.<size> M, d0`. When the destination register is not `d0`, the backend still emits an extra `move.<size> d0, dN`. A further improvement is to target an allocated data register directly when the address resolution does not clobber it.
+2. ~~Use the shorter `moveq #0, dN; move.b M, dN` idiom instead of `move.b M, dN; and.w #$ff, dN` for zero extension.~~ **Done** (see A.8). The masking was removed and loads target an allocated data register directly when the address resolution does not clobber it; the `d0` path remains only for non-data-register destinations and index-register destinations.
 
 ### Proposed solution
 
@@ -276,26 +276,35 @@ The IR-level fix is preferred because it benefits every backend and removes the 
 - Effort: medium-high.
 
 ### A.10 Direct push from memory for call arguments [DONE]
-- **Done.** A stack argument whose register is defined by an immediately
-  preceding `LOADM`/`LOADX`/`LOADI` is pushed directly from the memory operand
-  (`move.s source,-(sp)`), and the dead load is suppressed. Address/index
-  registers must remain unchanged; unsafe forms fall back to the register push.
-- Tests: `TestInstructionSelectionOptimizations` ("stack call argument pushes directly from memory (A.10)").
+- **Done.** Each stack argument whose register is defined by a
+  `LOADM`/`LOADX` earlier in the same chunk is pushed directly from
+  the memory operand (`move.s source,-(sp)`), and the dead load is suppressed.
+  (`LOADI`'s indirect operand is never pushable, so it is not considered.)
+  Address/index registers must remain unchanged between the load and the call;
+  this includes any other vreg that shares an index register's physical
+  register, since the push re-reads that register at the call. Intervening
+  memory writes and unsafe forms fall back to the register push.
+- Tests: `TestInstructionSelectionOptimizations` ("stack call argument pushes
+  directly from memory (A.10)", "all stack call arguments push directly from
+  memory (A.10)", "stack call argument is not pushed directly when memory
+  changes after the load (A.10)", "stack call argument is not pushed directly
+  when the index register is reused before the call (A.10)", "earlier stack
+  argument falls back to a register push when a later load reuses its index
+  register (A.10)").
 
-### A.11 Target-gate the D6/A6 AmigaOS handling
-- The `(a6)` D6-write heuristic in `M68kSaveRules.unsavedWrites` is now
-  target-gated (fixed): `AstChecker` skips it on non-Amiga targets, so
-  `qemu68k` no longer warns on ordinary indirect calls through A6.
-- Optional related win still open: make `M68kRegisterConvention.RESERVED`
-  target-dependent so `a6` joins the allocatable address pool on `qemu68k` (no
-  OS calls exist there, so nothing reloads it). On the amiga targets
-  un-reserving `a6` is also mechanically possible (d6 already lives the
-  "allocatable but killed at every OS call site" life), but hand-written asm in
-  `asmsub` bodies may use a6 for OS calls without the compiler knowing, so it
-  would need an inline-asm a6 guard like the existing A5 frame-pointer check;
-  benefit on amiga is modest because the library-base reload kills a6 at every
-  OS call anyway.
-- Effort: small-medium for the a6 un-reserving.
+### A.11 Target-gate the D6/A6 AmigaOS handling [DONE]
+- The `(a6)` D6-write heuristic in `M68kSaveRules.unsavedWrites` is
+  target-gated: `AstChecker` skips it on non-Amiga targets, so `qemu68k` does
+  not warn on ordinary indirect calls through A6.
+- `a6` joins the allocatable address pool on every non-Amiga m68k target
+  (`M68kRegisterConvention.reservedRegisters` uses the same Amiga500/Amiga1200
+  name check as `AstChecker`'s `isAmiga`), where no OS calls reload it;
+  `M68kSaveRules` and the allocator tests enforce that it is saved on those
+  targets. It stays reserved on the Amiga targets because asmsub bodies may use
+  a6 for OS calls without the compiler knowing.
+- Tests: `TestM68kRegisterAllocator` ("a6 joins the address pool on qemu68k but
+  stays reserved on Amiga"), `TestInstructionSelectionOptimizations` ("a6 is
+  allocatable on qemu68k (A.11)"), `TestM68kSaveRules`.
 
 ## Decisions (won't do)
 

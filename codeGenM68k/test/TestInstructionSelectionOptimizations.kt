@@ -2845,4 +2845,147 @@ class TestInstructionSelectionOptimizations : FunSpec({
         indexedSub.none { it == "move.b  (a0,d3.w),d2" } shouldBe true
         indexedSub.none { it == "move.b  d2,-(sp)" } shouldBe true
     }
+
+    test("all stack call arguments push directly from memory (A.10)") {
+        val site = callSite(
+            "test.consume",
+            listOf(
+                Calls.argument(3, IRDataType.BYTE, CallLocation.FrameSlot(8)),
+                Calls.argument(4, IRDataType.BYTE, CallLocation.FrameSlot(10)),
+                Calls.argument(5, IRDataType.BYTE, CallLocation.FrameSlot(12))
+            )
+        )
+        val lines = generateAsm(
+            tempRoot.resolve("test-m68k-call-push-multi"),
+            listOf(
+                IRInstructions.loadMemory(Opcode.LOADM, IRDataType.BYTE, 3, IRMemory.direct("p8b_test.p8v_g")),
+                IRInstructions.loadMemory(Opcode.LOADM, IRDataType.BYTE, 4, IRMemory.direct("p8b_test.p8v_h")),
+                IRInstructions.loadMemory(
+                    Opcode.LOADX, IRDataType.BYTE, 5,
+                    IRMemory.indexed("p8b_test.p8v_arr", 7, IRDataType.WORD)
+                ),
+                IRInstructions.call(site)
+            ),
+            regAllocation = mapOf(
+                VirtualRegister.int(3) to "d2",
+                VirtualRegister.int(4) to "d3",
+                VirtualRegister.int(5) to "d4",
+                VirtualRegister.int(7) to "d5"
+            )
+        )
+        val sub = lines.subroutineLines().map { it.substringBefore(';').trim() }
+        sub.any { it == "move.b  p8b_test.p8v_g,-(sp)" } shouldBe true
+        sub.any { it == "move.b  p8b_test.p8v_h,-(sp)" } shouldBe true
+        sub.any { it == "move.b  (a0,d5.w),-(sp)" } shouldBe true
+        sub.none { it == "move.b  p8b_test.p8v_g,d2" } shouldBe true
+        sub.none { it == "move.b  p8b_test.p8v_h,d3" } shouldBe true
+        sub.none { it == "move.b  (a0,d5.w),d4" } shouldBe true
+        sub.none { it == "move.b  d2,-(sp)" || it == "move.b  d3,-(sp)" || it == "move.b  d4,-(sp)" } shouldBe true
+    }
+
+    test("stack call argument is not pushed directly when memory changes after the load (A.10)") {
+        val site = callSite(
+            "test.consume",
+            listOf(Calls.argument(3, IRDataType.BYTE, CallLocation.FrameSlot(8)))
+        )
+        val lines = generateAsm(
+            tempRoot.resolve("test-m68k-call-push-intervening-store"),
+            listOf(
+                IRInstructions.loadMemory(Opcode.LOADM, IRDataType.BYTE, 3, IRMemory.direct("p8b_test.p8v_g")),
+                IRInstructions.storeImmediate(IRDataType.BYTE, 7, IRMemory.direct("p8b_test.p8v_g")),
+                IRInstructions.call(site)
+            ),
+            regAllocation = mapOf(VirtualRegister.int(3) to "d2")
+        )
+        val sub = lines.subroutineLines().map { it.substringBefore(';').trim() }
+        sub.any { it == "move.b  p8b_test.p8v_g,d2" } shouldBe true
+        sub.any { it == "move.b  d2,-(sp)" } shouldBe true
+        sub.none { it == "move.b  p8b_test.p8v_g,-(sp)" } shouldBe true
+    }
+
+    test("stack call argument is not pushed directly when the index register is reused before the call (A.10)") {
+        val site = callSite(
+            "test.consume",
+            listOf(Calls.argument(3, IRDataType.BYTE, CallLocation.FrameSlot(8)))
+        )
+        val lines = generateAsm(
+            tempRoot.resolve("test-m68k-call-push-index-reuse"),
+            listOf(
+                IRInstructions.loadMemory(
+                    Opcode.LOADX, IRDataType.BYTE, 3,
+                    IRMemory.indexed("p8b_test.p8v_arr", 7, IRDataType.WORD)
+                ),
+                IRInstructions.load(IRDataType.WORD, 8, 42),
+                IRInstructions.call(site)
+            ),
+            regAllocation = mapOf(
+                VirtualRegister.int(3) to "d2",
+                VirtualRegister.int(7) to "d5",
+                VirtualRegister.int(8) to "d5"
+            )
+        )
+        val sub = lines.subroutineLines().map { it.substringBefore(';').trim() }
+        // the direct push would read d5 after the intervening load overwrote it with v8's value,
+        // so the load stays and the argument is pushed from the register instead
+        sub.any { it == "move.b  (a0,d5.w),d2" } shouldBe true
+        sub.any { it == "move.b  d2,-(sp)" } shouldBe true
+        sub.none { it == "move.b  (a0,d5.w),-(sp)" } shouldBe true
+    }
+
+    test("earlier stack argument falls back to a register push when a later load reuses its index register (A.10)") {
+        val site = callSite(
+            "test.consume",
+            listOf(
+                Calls.argument(3, IRDataType.BYTE, CallLocation.FrameSlot(8)),
+                Calls.argument(4, IRDataType.BYTE, CallLocation.FrameSlot(10))
+            )
+        )
+        val lines = generateAsm(
+            tempRoot.resolve("test-m68k-call-push-index-reuse-two-args"),
+            listOf(
+                IRInstructions.loadMemory(Opcode.LOADM, IRDataType.WORD, 7, IRMemory.direct("p8b_test.p8v_i")),
+                IRInstructions.loadMemory(
+                    Opcode.LOADX, IRDataType.BYTE, 3,
+                    IRMemory.indexed("p8b_test.p8v_arr", 7, IRDataType.WORD)
+                ),
+                IRInstructions.loadMemory(Opcode.LOADM, IRDataType.WORD, 8, IRMemory.direct("p8b_test.p8v_j")),
+                IRInstructions.loadMemory(
+                    Opcode.LOADX, IRDataType.BYTE, 4,
+                    IRMemory.indexed("p8b_test.p8v_arr2", 8, IRDataType.WORD)
+                ),
+                IRInstructions.call(site)
+            ),
+            regAllocation = mapOf(
+                VirtualRegister.int(3) to "d2",
+                VirtualRegister.int(4) to "d4",
+                VirtualRegister.int(7) to "d3",
+                VirtualRegister.int(8) to "d3"
+            )
+        )
+        val sub = lines.subroutineLines().map { it.substringBefore(';').trim() }
+        // both index vregs share d3; the j load rewrites it before any push is emitted, so
+        // argument 1 keeps its load and pushes from d2, while argument 2 (whose index j is
+        // still in d3 at the call) pushes directly from memory
+        sub.any { it == "move.w  p8b_test.p8v_j,d3" } shouldBe true
+        sub.any { it == "move.b  (a0,d3.w),d2" } shouldBe true
+        sub.any { it == "move.b  d2,-(sp)" } shouldBe true
+        sub.any { it == "move.b  (a0,d3.w),-(sp)" } shouldBe true
+        sub.none { it == "move.b  (a0,d3.w),d4" } shouldBe true
+    }
+
+    test("a6 is allocatable on qemu68k (A.11)") {
+        val lines = generateAsm(
+            tempRoot.resolve("test-m68k-a6-allocatable"),
+            listOf(
+                IRInstructions.storeMemory(Opcode.STOREI, IRDataType.BYTE, 1, IRMemory.indirect(6))
+            ),
+            Qemu68kTarget(),
+            regAllocation = mapOf(
+                VirtualRegister.int(1) to "d2",
+                VirtualRegister.int(6) to "a6"
+            )
+        )
+        val sub = lines.subroutineLines()
+        sub.any { it == "move.b  d2,(a6)" } shouldBe true
+    }
 })

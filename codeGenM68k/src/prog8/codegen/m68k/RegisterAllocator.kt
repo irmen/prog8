@@ -54,7 +54,7 @@ class M68kRegisterAllocator(val program: IRProgram) {
     )
 
     private val dataRegs = ALLOCATABLE_DATA_REGS
-    private val addrRegs = ALLOCATABLE_ADDR_REGS
+    private val addrRegs = ALLOCATABLE_ADDR_REGS.filter { it !in M68kRegisterConvention.reservedRegisters(program.options.compTarget) }
     private val fpRegs = ALLOCATABLE_FP_REGS
 
     private val allocatablePool = (dataRegs + addrRegs + fpRegs).toSet()

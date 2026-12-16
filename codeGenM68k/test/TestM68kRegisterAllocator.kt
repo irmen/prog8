@@ -4,6 +4,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import prog8.code.core.*
+import prog8.code.target.Amiga1200Target
 import prog8.code.target.Qemu68kTarget
 import prog8.codegen.m68k.LOOP_COUNTER
 import prog8.codegen.m68k.M68kRegisterAllocator
@@ -1297,5 +1298,33 @@ class TestM68kRegisterAllocator : FunSpec({
         alloc[VirtualRegister.int(1)] shouldNotBe null
         alloc[VirtualRegister.int(9)] shouldNotBe null
         alloc[VirtualRegister.int(9)] shouldNotBe alloc[VirtualRegister.int(1)]
+    }
+
+    test("a6 joins the address pool on qemu68k but stays reserved on Amiga") {
+        fun allocateFourPointers(target: ICompilationTarget): Map<VirtualRegister, String> {
+            val options = CompilationOptions.builder(target)
+                .output(OutputType.RAW).zeropage(ZeropageType.FLOATSAFE)
+                .compilerVersion("test").memtopAddress(0xffffu).optimize(true).build()
+            val program = IRProgram("test", IRSymbolTable(), options, DummyStringEncoder)
+            val chunk = IRCodeChunk(null, null)
+            for (i in 0..3) {
+                chunk.instructions.add(
+                    IRInstructions.loadMemory(Opcode.LOADI, IRDataType.BYTE, 1 + i, IRMemory.indirect(5 + i))
+                )
+            }
+            val sub = IRSubroutine("test.start", emptyList(), emptyList(), Position.DUMMY)
+            sub.chunks.add(chunk)
+            val block = IRBlock("test", false, IRBlock.Options(), Position.DUMMY)
+            block.children.add(sub)
+            program.blocks.add(block)
+            return M68kRegisterAllocator(program).allocate().mapBySub[sub] ?: emptyMap()
+        }
+
+        val qemu = allocateFourPointers(Qemu68kTarget())
+        (5..8).map { qemu[VirtualRegister.int(it)] }.toSet() shouldBe setOf("a2", "a3", "a4", "a6")
+
+        val amiga = allocateFourPointers(Amiga1200Target())
+        (5..8).count { amiga[VirtualRegister.int(it)] != null } shouldBe 3
+        amiga.values.none { it == "a6" } shouldBe true
     }
 })

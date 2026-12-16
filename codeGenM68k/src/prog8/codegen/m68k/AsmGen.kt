@@ -3,6 +3,8 @@ package prog8.codegen.m68k
 import prog8.code.assembly.assemblerCommandComment
 import prog8.code.core.*
 import prog8.code.sanitize
+import prog8.code.target.Amiga1200Target
+import prog8.code.target.Amiga500Target
 import prog8.intermediate.*
 import kotlin.math.max
 
@@ -24,7 +26,7 @@ internal const val LOOP_COUNTER = "d7"
 
 // Allocatable (callee-saved) register pools, shared by allocator and codegen.
 internal val ALLOCATABLE_DATA_REGS = listOf("d2", "d3", "d4", "d5", "d6")
-internal val ALLOCATABLE_ADDR_REGS = listOf("a2", "a3", "a4")
+internal val ALLOCATABLE_ADDR_REGS = listOf("a2", "a3", "a4", "a6")
 internal val ALLOCATABLE_FP_REGS = listOf("fp2", "fp3", "fp4", "fp5", "fp6", "fp7")
 
 /**
@@ -37,6 +39,10 @@ object M68kRegisterConvention {
     val CALLER_SAVED = setOf(SCRATCH_D0, SCRATCH_D1, SCRATCH_A0, SCRATCH_A1, SCRATCH_FP0, SCRATCH_FP1)
     /** Registers that must never hold a vreg; this is not the caller/callee-saved split. */
     val RESERVED = CALLER_SAVED + setOf(LOOP_COUNTER, "a5", "a6", "a7")
+
+    /** Registers that must never hold a vreg on [target]; a6 is the AmigaOS library base on the Amiga targets only. */
+    fun reservedRegisters(target: ICompilationTarget): Set<String> =
+        if (target.name == Amiga500Target.NAME || target.name == Amiga1200Target.NAME) RESERVED else RESERVED - "a6"
     const val RETURN_INT = "d0"
     const val RETURN_FLOAT = "fp0"
     // The assembler-visible symbol for an IR label.
@@ -185,8 +191,8 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
 
     // Scratch and reserved registers must never hold an allocated vreg: SCRATCH_* are permanent
     // translator scratch, d7 is the repeat-loop counter, a5 the frame pointer, a6 the AmigaOS
-    // library base, a7 the hardware stack pointer.
-    private val nonAllocatableRegs = M68kRegisterConvention.RESERVED
+    // library base (on the Amiga targets only), a7 the hardware stack pointer.
+    private val nonAllocatableRegs = M68kRegisterConvention.reservedRegisters(target)
 
     private fun assertAllocatable(phys: String?) {
         if (phys != null && phys.lowercase() in nonAllocatableRegs)
@@ -406,19 +412,32 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
     private fun movemRegList(regs: Set<String>): String {
         val d = regs.filter { it.startsWith("d") }.map { it.drop(1).toInt() }.sorted()
         val a = regs.filter { it.startsWith("a") }.map { it.drop(1).toInt() }.sorted()
-        fun range(nums: List<Int>, prefix: String): String? = when {
-            nums.isEmpty() -> null
-            nums.size == 1 -> "$prefix${nums[0]}"
-            else -> "$prefix${nums.first()}-$prefix${nums.last()}"
+        val parts = listOfNotNull(rangeList(d, "d"), rangeList(a, "a"))
+        return parts.joinToString("/")
+    }
+
+    private fun rangeList(nums: List<Int>, prefix: String): String? {
+        if (nums.isEmpty()) return null
+        val parts = mutableListOf<String>()
+        var start = nums[0]
+        var prev = nums[0]
+        for (n in nums.drop(1)) {
+            if (n == prev + 1) {
+                prev = n
+            } else {
+                parts += if (start == prev) "$prefix$start" else "$prefix$start-$prefix$prev"
+                start = n
+                prev = n
+            }
         }
-        val parts = listOfNotNull(range(d, "d"), range(a, "a"))
+        parts += if (start == prev) "$prefix$start" else "$prefix$start-$prefix$prev"
         return parts.joinToString("/")
     }
 
     /** formats a set of floating-point registers as an fmovem register list. */
     private fun fmovemRegList(regs: Set<String>): String {
         val fp = regs.filter { it.startsWith("fp") }.map { it.drop(2).toInt() }.sorted()
-        return if (fp.size == 1) "fp${fp[0]}" else "fp${fp.first()}-fp${fp.last()}"
+        return rangeList(fp, "fp") ?: ""
     }
 
     /** emits the callee-saved register save (movem into the stack) for the current subroutine. */
@@ -1557,33 +1576,54 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         val directPushes = mutableMapOf<Int, MemoryReference>()
         val deadPushLoads = mutableListOf<IRInstruction>()
         if (allowDirectPush && chunkIndex > 0 && callSite.target !is CallTarget.SystemCall) {
-            val prev = chunk.instructions[chunkIndex - 1]
-            val destReg = prev.dest?.takeIf { !it.isFloat }?.register
-            if (destReg != null &&
-                prev.opcode in setOf(Opcode.LOADM, Opcode.LOADX, Opcode.LOADI) &&
-                prev.type != IRDataType.FLOAT
-            ) {
-                val matchingArgs = callSite.arguments.withIndex().filter { (_, arg) ->
-                    val source = arg.source as? RegisterCallSource
-                    source != null && source.register.register == destReg &&
-                        source.type == prev.type && arg.location is CallLocation.FrameSlot
+            for ((argIndex, arg) in callSite.arguments.withIndex()) {
+                if (arg.location !is CallLocation.FrameSlot) continue
+                val source = arg.source as? RegisterCallSource ?: continue
+                if (source.type == IRDataType.FLOAT || source.register.isFloat) continue
+                val destReg = source.register.register
+                val regArgs = callSite.arguments.count { (it.source as? RegisterCallSource)?.register?.register == destReg }
+                if (regArgs != 1) continue
+                val earlierNonHwArePushes = callSite.arguments.take(argIndex).all {
+                    it.location is CallLocation.HardwareRegister || it.location is CallLocation.FrameSlot
                 }
-                val regArgs = callSite.arguments.withIndex().filter { (_, arg) ->
-                    (arg.source as? RegisterCallSource)?.register?.register == destReg
+                if (!earlierNonHwArePushes) continue
+
+                var loadIndex = -1
+                var load: IRInstruction? = null
+                for (idx in chunkIndex - 1 downTo 0) {
+                    val insn = chunk.instructions[idx]
+                    if (insn.controlFlow != ControlFlowEffect.FALLTHROUGH) break
+                    if (destReg in insn.definitions) {
+                        if (insn.exclusiveDestination() == destReg &&
+                            insn.opcode in setOf(Opcode.LOADM, Opcode.LOADX) &&
+                            insn.type == source.type && insn.type != IRDataType.FLOAT
+                        ) {
+                            loadIndex = idx
+                            load = insn
+                        }
+                        break
+                    }
                 }
-                if (matchingArgs.size == 1 && regArgs.size == 1) {
-                    val argIndex = matchingArgs.single().index
-                    val earlierNonHwArePushes = callSite.arguments.take(argIndex).all {
-                        it.location is CallLocation.HardwareRegister || it.location is CallLocation.FrameSlot
-                    }
-                    val memory = prev.requireMemory()
-                    val usedElsewhere = subInstructions.any { other ->
-                        other !== prev && other !== chunk.instructions[chunkIndex] && destReg in other.uses
-                    }
-                    if (earlierNonHwArePushes && directPushMemoryAllowed(memory) && !usedElsewhere) {
-                        directPushes[argIndex] = memory
-                        deadPushLoads.add(prev)
-                    }
+                if (loadIndex < 0 || load == null) continue
+                val memory = load.requireMemory()
+                if (!directPushMemoryAllowed(memory)) continue
+                val memoryRegs = memory.registers.map { it.register }.toSet()
+                if (destReg in memoryRegs) continue
+                // the push re-reads the memory registers at the call: no interval instruction may redefine a vreg sharing their physical register
+                val memoryPhys = memoryRegs.mapNotNull { regAllocation[it] }.toSet()
+                val stableInterval = (loadIndex + 1 until chunkIndex).all { idx ->
+                    val between = chunk.instructions[idx]
+                    between.controlFlow == ControlFlowEffect.FALLTHROUGH &&
+                        (between.memoryEffect == MemoryEffect.NONE || between.memoryEffect == MemoryEffect.READ) &&
+                        between.definitions.none { it in memoryRegs || regAllocation[it] in memoryPhys }
+                }
+                if (!stableInterval) continue
+                val usedElsewhere = subInstructions.any { other ->
+                    other !== load && other !== chunk.instructions[chunkIndex] && destReg in other.uses
+                }
+                if (!usedElsewhere) {
+                    directPushes[argIndex] = memory
+                    deadPushLoads.add(load)
                 }
             }
         }

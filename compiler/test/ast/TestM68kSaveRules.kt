@@ -75,9 +75,10 @@ class TestM68kSaveRules: FunSpec({
         M68kSaveRules.unsavedWrites("jsr sys.memclear\njmp label\nrts", emptySet()).shouldBeEmpty()
     }
 
-    test("on non-Amiga targets jsr and jmp through A6 are ordinary indirect calls") {
-        M68kSaveRules.unsavedWrites("move.l sys.DOSBase,a6\njsr -942(a6)\nrts", emptySet(), isAmiga = false).shouldBeEmpty()
-        M68kSaveRules.unsavedWrites("move.l sys.GfxBase,a6\njmp -270(a6)\nrts", emptySet(), isAmiga = false).shouldBeEmpty()
+    test("on non-Amiga targets jsr and jmp through A6 are ordinary indirect calls and A6 must be saved") {
+        M68kSaveRules.unsavedWrites("move.l sys.DOSBase,a6\njsr -942(a6)\nrts", emptySet(), isAmiga = false) shouldBe setOf("a6")
+        M68kSaveRules.unsavedWrites("move.l sys.GfxBase,a6\njmp -270(a6)\nrts", emptySet(), isAmiga = false) shouldBe setOf("a6")
+        M68kSaveRules.unsavedWrites("move.l a6,-(sp)\nmove.l sys.DOSBase,a6\njsr -942(a6)\nmove.l (sp)+,a6\nrts", emptySet(), isAmiga = false).shouldBeEmpty()
     }
 
     test("link and unlk write their register") {
@@ -124,6 +125,7 @@ private val allowed = setOf(
     "a3" to "init_system_phase2",
     "a4" to "init_system_phase2",
     "a5" to "init_system_phase2",
+    "a6" to "init_system_phase2",
     "a2" to "die",                          // never returns: shows the alert, then jumps to sys.exit
     "a3" to "die",
     "d2" to "die",
