@@ -6,6 +6,7 @@ import prog8.code.core.Position
 import prog8.code.core.ZeropageType
 import prog8.code.target.VMTarget
 import prog8.code.target.Qemu68kTarget
+import prog8.code.target.C64Target
 import prog8.code.core.ICompilationTarget
 import prog8.codegen.intermediate.IRPeepholeOptimizer
 import prog8.intermediate.*
@@ -33,10 +34,10 @@ class TestIRPeepholeOpt: FunSpec({
         return prog
     }
 
-    fun makeIRProgram(instructions: List<IRInstruction>): IRProgram {
+    fun makeIRProgram(instructions: List<IRInstruction>, target: ICompilationTarget = VMTarget()): IRProgram {
         val chunk = IRCodeChunk("p8b_main.p8s_start", null)
         instructions.forEach { chunk += it }
-        return makeIRProgram(listOf(chunk))
+        return makeIRProgram(listOf(chunk), target)
     }
 
     fun IRProgram.chunks(): List<IRCodeChunkBase> = this.allSubs().flatMap { it.chunks }.toList()
@@ -808,6 +809,256 @@ class TestIRPeepholeOpt: FunSpec({
         opt.optimize(true, ErrorReporterForTests())
         val instr = irProg.chunks().single().instructions
         instr.map { it.opcode } shouldBe listOf(Opcode.LOADM, Opcode.STOREI, Opcode.LOADM, Opcode.STOREM, Opcode.INCM, Opcode.INCM, Opcode.RETURN)
+    }
+
+    // ---- redundant memory load elimination ----
+
+    test("redundant LOADM from same symbol becomes LOADR (POINTER then LONG on 4-byte pointers)") {
+        val irProg = makeIRProgram(listOf(
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.POINTER, 14, IRMemory.direct("addr")),
+            IRInstructions.loadMemory(Opcode.LOADI, IRDataType.BYTE, 15, IRMemory.indirect(14, 1)),
+            IRInstructions.unary(Opcode.INC, IRDataType.BYTE, 15),
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.LONG, 17, IRMemory.direct("addr")),
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.LONG, 17, IRMemory.direct("out")),
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.BYTE, 15, IRMemory.direct("out2")),
+            IRInstructions.returnVoid()
+        ), Qemu68kTarget())
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.count { it.opcode == Opcode.LOADM } shouldBe 1
+        val move = instr.single { it.opcode == Opcode.LOADR }
+        move.type shouldBe IRDataType.LONG
+        move.requireDest().register shouldBe VirtualRegister.int(17)
+        move.requireSrcA().register shouldBe VirtualRegister.int(14)
+    }
+
+    test("redundant LOADM frame slot into another register becomes LOADR") {
+        val irProg = makeIRProgram(listOf(
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.WORD, 1, IRMemory.frameDirect(8)),
+            IRInstructions.load(IRDataType.WORD, 9, 5),
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.WORD, 2, IRMemory.frameDirect(8)),
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.WORD, 2, IRMemory.direct("out")),
+            IRInstructions.returnVoid()
+        ))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.count { it.opcode == Opcode.LOADM } shouldBe 1
+        val move = instr.single { it.opcode == Opcode.LOADR }
+        move.type shouldBe IRDataType.WORD
+        move.requireDest().register shouldBe VirtualRegister.int(2)
+        move.requireSrcA().register shouldBe VirtualRegister.int(1)
+    }
+
+    test("redundant LOADM into the same register is removed") {
+        val irProg = makeIRProgram(listOf(
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.WORD, 1, IRMemory.frameDirect(8)),
+            IRInstructions.load(IRDataType.WORD, 9, 5),
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.WORD, 1, IRMemory.frameDirect(8)),
+            IRInstructions.returnVoid()
+        ))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.count { it.opcode == Opcode.LOADM } shouldBe 1
+        instr.count { it.opcode == Opcode.LOADR } shouldBe 0
+        instr.last().opcode shouldBe Opcode.RETURN
+    }
+
+    test("redundant LOADI from same indirect memory becomes LOADR") {
+        val irProg = makeIRProgram(listOf(
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.POINTER, 7, IRMemory.direct("p")),
+            IRInstructions.loadMemory(Opcode.LOADI, IRDataType.WORD, 1, IRMemory.indirect(7)),
+            IRInstructions.load(IRDataType.WORD, 9, 5),
+            IRInstructions.loadMemory(Opcode.LOADI, IRDataType.WORD, 2, IRMemory.indirect(7)),
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.WORD, 2, IRMemory.direct("out")),
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.WORD, 1, IRMemory.direct("out2")),
+            IRInstructions.returnVoid()
+        ))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.count { it.opcode == Opcode.LOADI } shouldBe 1
+        val move = instr.single { it.opcode == Opcode.LOADR }
+        move.type shouldBe IRDataType.WORD
+        move.requireDest().register shouldBe VirtualRegister.int(2)
+        move.requireSrcA().register shouldBe VirtualRegister.int(1)
+    }
+
+    test("do not eliminate redundant LOADM across a memory write") {
+        val irProg = makeIRProgram(listOf(
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.WORD, 1, IRMemory.direct("x")),
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.WORD, 3, IRMemory.direct("y")),
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.WORD, 2, IRMemory.direct("x")),
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.WORD, 2, IRMemory.direct("out")),
+            IRInstructions.returnVoid()
+        ))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.count { it.opcode == Opcode.LOADM } shouldBe 2
+        instr.count { it.opcode == Opcode.LOADR } shouldBe 0
+    }
+
+    test("do not eliminate redundant LOADM across a side-effecting instruction") {
+        val irProg = makeIRProgram(listOf(
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.WORD, 1, IRMemory.direct("x")),
+            IRInstructions.push(IRDataType.WORD, 9),
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.WORD, 2, IRMemory.direct("x")),
+            IRInstructions.pop(IRDataType.WORD, 9),
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.WORD, 2, IRMemory.direct("out")),
+            IRInstructions.returnVoid()
+        ))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.count { it.opcode == Opcode.LOADM } shouldBe 2
+        instr.count { it.opcode == Opcode.LOADR } shouldBe 0
+    }
+
+    test("do not eliminate redundant LOADM when the loaded register is redefined") {
+        val irProg = makeIRProgram(listOf(
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.WORD, 1, IRMemory.direct("x")),
+            IRInstructions.binary(Opcode.ADDR, IRDataType.WORD, 9, 1),
+            IRInstructions.load(IRDataType.WORD, 1, 77),
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.WORD, 2, IRMemory.direct("x")),
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.WORD, 2, IRMemory.direct("out")),
+            IRInstructions.returnVoid()
+        ))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.count { it.opcode == Opcode.LOADM } shouldBe 2
+        instr.count { it.opcode == Opcode.LOADR } shouldBe 0
+    }
+
+    test("do not eliminate redundant LOADM with incompatible types") {
+        val irProg = makeIRProgram(listOf(
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.WORD, 1, IRMemory.direct("x")),
+            IRInstructions.load(IRDataType.WORD, 9, 5),
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.BYTE, 2, IRMemory.direct("x")),
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.BYTE, 2, IRMemory.direct("out")),
+            IRInstructions.returnVoid()
+        ))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.count { it.opcode == Opcode.LOADM } shouldBe 2
+        instr.count { it.opcode == Opcode.LOADR } shouldBe 0
+    }
+
+    test("do not eliminate redundant LOADM from a raw absolute address") {
+        val irProg = makeIRProgram(listOf(
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.BYTE, 1, IRMemory.direct(0x1000u)),
+            IRInstructions.load(IRDataType.BYTE, 9, 5),
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.BYTE, 2, IRMemory.direct(0x1000u)),
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.BYTE, 2, IRMemory.direct("out")),
+            IRInstructions.returnVoid()
+        ))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.count { it.opcode == Opcode.LOADM } shouldBe 2
+        instr.count { it.opcode == Opcode.LOADR } shouldBe 0
+    }
+
+    test("do not eliminate redundant LOADM from different memory locations") {
+        val irProg = makeIRProgram(listOf(
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.WORD, 1, IRMemory.direct("x", 0)),
+            IRInstructions.load(IRDataType.WORD, 9, 5),
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.WORD, 2, IRMemory.direct("x", 1)),
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.WORD, 2, IRMemory.direct("out")),
+            IRInstructions.returnVoid()
+        ))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.count { it.opcode == Opcode.LOADM } shouldBe 2
+        instr.count { it.opcode == Opcode.LOADR } shouldBe 0
+    }
+
+    test("do not eliminate redundant LOADI when the pointer register is redefined") {
+        val irProg = makeIRProgram(listOf(
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.POINTER, 7, IRMemory.direct("p")),
+            IRInstructions.loadMemory(Opcode.LOADI, IRDataType.WORD, 1, IRMemory.indirect(7)),
+            IRInstructions.load(IRDataType.POINTER, 7, 0),
+            IRInstructions.loadMemory(Opcode.LOADI, IRDataType.WORD, 2, IRMemory.indirect(7)),
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.WORD, 2, IRMemory.direct("out")),
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.WORD, 1, IRMemory.direct("out2")),
+            IRInstructions.returnVoid()
+        ))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.count { it.opcode == Opcode.LOADI } shouldBe 2
+        instr.count { it.opcode == Opcode.LOADR } shouldBe 0
+    }
+
+    test("do not eliminate redundant LOADI when the first load writes its own pointer register") {
+        val irProg = makeIRProgram(listOf(
+            IRInstructions.loadMemory(Opcode.LOADI, IRDataType.LONG, 7, IRMemory.indirect(7)),
+            IRInstructions.load(IRDataType.LONG, 9, 5),
+            IRInstructions.loadMemory(Opcode.LOADI, IRDataType.LONG, 8, IRMemory.indirect(7)),
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.LONG, 8, IRMemory.direct("out")),
+            IRInstructions.returnVoid()
+        ))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.count { it.opcode == Opcode.LOADI } shouldBe 2
+        instr.count { it.opcode == Opcode.LOADR } shouldBe 0
+    }
+
+    test("POINTER and LONG loads from same memory are compatible on 4-byte pointer targets") {
+        val irProg = makeIRProgram(listOf(
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.LONG, 14, IRMemory.direct("addr")),
+            IRInstructions.load(IRDataType.BYTE, 9, 5),
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.POINTER, 17, IRMemory.direct("addr")),
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.POINTER, 17, IRMemory.direct("out")),
+            IRInstructions.returnVoid()
+        ), Qemu68kTarget())
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.count { it.opcode == Opcode.LOADM } shouldBe 1
+        val move = instr.single { it.opcode == Opcode.LOADR }
+        move.type shouldBe IRDataType.POINTER
+        move.requireDest().register shouldBe VirtualRegister.int(17)
+        move.requireSrcA().register shouldBe VirtualRegister.int(14)
+    }
+
+    test("POINTER and WORD loads from same memory are compatible on 2-byte pointer targets") {
+        val irProg = makeIRProgram(listOf(
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.WORD, 14, IRMemory.direct("addr")),
+            IRInstructions.load(IRDataType.BYTE, 9, 5),
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.POINTER, 17, IRMemory.direct("addr")),
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.POINTER, 17, IRMemory.direct("out")),
+            IRInstructions.returnVoid()
+        ), C64Target())
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.count { it.opcode == Opcode.LOADM } shouldBe 1
+        val move = instr.single { it.opcode == Opcode.LOADR }
+        move.type shouldBe IRDataType.POINTER
+        move.requireDest().register shouldBe VirtualRegister.int(17)
+        move.requireSrcA().register shouldBe VirtualRegister.int(14)
+    }
+
+    test("POINTER and WORD loads from same memory are not compatible on 4-byte pointer targets") {
+        val irProg = makeIRProgram(listOf(
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.POINTER, 14, IRMemory.direct("addr")),
+            IRInstructions.load(IRDataType.BYTE, 9, 5),
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.WORD, 17, IRMemory.direct("addr")),
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.WORD, 17, IRMemory.direct("out")),
+            IRInstructions.returnVoid()
+        ), Qemu68kTarget())
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.count { it.opcode == Opcode.LOADM } shouldBe 2
+        instr.count { it.opcode == Opcode.LOADR } shouldBe 0
     }
 
     test("pointer fusion does not hoist the advance across a branch") {

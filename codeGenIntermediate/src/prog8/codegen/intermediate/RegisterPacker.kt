@@ -124,7 +124,7 @@ object RegisterPacker {
             return
 
         val successors = buildCFG(sub, irProg)
-        val (_, liveOut) = computeLiveness(sub, successors)
+        val [_, liveOut] = computeLiveness(sub, successors)
 
         val codeChunks = sub.chunks.filterIsInstance<IRCodeChunk>()
         if (codeChunks.isEmpty())
@@ -430,6 +430,17 @@ object RegisterPacker {
     private fun typesCompatible(t1: IRDataType, t2: IRDataType): Boolean {
         return t1 == t2 || (t1 == IRDataType.POINTER && t2 in setOf(IRDataType.WORD, IRDataType.LONG)) ||
             (t2 == IRDataType.POINTER && t1 in setOf(IRDataType.WORD, IRDataType.LONG))
+    }
+
+    fun memoryLoadTypesCompatible(t1: IRDataType, t2: IRDataType, pointerSizeBytes: Int): Boolean {
+        if (t1 == t2) return true
+        val pointerCompatibleType = when (pointerSizeBytes) {
+            2 -> IRDataType.WORD
+            4 -> IRDataType.LONG
+            else -> return false
+        }
+        return (t1 == IRDataType.POINTER && t2 == pointerCompatibleType) ||
+            (t2 == IRDataType.POINTER && t1 == pointerCompatibleType)
     }
 
     private fun conflictsWithRegister(

@@ -65,8 +65,8 @@ internal fun AsmGen.translateLoadStore(insn: IRInstruction, nextInstruction: IRI
             val mem = insn.requireMemory() as MemoryReference.Indexed
             val idxReg = mem.index.intNumber
             val baseAddress = resolveAddress(mem.base, mem.displacement)
-            scaleIndexRegIfNeeded(idxReg, mem.scale)
-            indexedLoad(dst, idxReg, baseAddress, type)
+            val idxAddress = scaledIndexAddress(idxReg, mem.scale)
+            indexedLoad(dst, idxAddress, baseAddress, type)
         }
 
         Opcode.LOADHR -> {
@@ -114,8 +114,8 @@ internal fun AsmGen.translateLoadStore(insn: IRInstruction, nextInstruction: IRI
             val mem = insn.requireMemory() as MemoryReference.Indexed
             val idxReg = mem.index.intNumber
             val target = resolveAddress(mem.base, mem.displacement)
-            scaleIndexRegIfNeeded(idxReg, mem.scale)
-            storeExchange(src, idxReg, target, type)
+            val idxAddress = scaledIndexAddress(idxReg, mem.scale)
+            storeExchange(src, idxAddress, target, type)
         }
 
         Opcode.STOREZM -> {
@@ -138,8 +138,8 @@ internal fun AsmGen.translateLoadStore(insn: IRInstruction, nextInstruction: IRI
             val mem = insn.requireMemory() as MemoryReference.Indexed
             val idxReg = mem.index.intNumber
             val target = resolveAddress(mem.base, mem.displacement)
-            scaleIndexRegIfNeeded(idxReg, mem.scale)
-            zeroMemoryIndexed(idxReg, target, type)
+            val idxAddress = scaledIndexAddress(idxReg, mem.scale)
+            zeroMemoryIndexed(idxAddress, target, type)
         }
 
         Opcode.STOREHR -> {
@@ -275,24 +275,22 @@ internal fun AsmGen.translateLoadStore(insn: IRInstruction, nextInstruction: IRI
     }
 }
 
-private fun AsmGen.scaleIndexRegIfNeeded(idxReg: Int, scale: Int) {
-    if(scale==1) return
+private fun AsmGen.scaledIndexAddress(idxReg: Int, scale: Int): String {
+    if(scale==1) return regAddrLo(idxReg)
+    emitLine("lda  ${regAddrLo(idxReg)}")
     when(scale) {
-        2 -> {
-            emitLine("asl  ${regAddrLo(idxReg)}")
-        }
+        2 -> emitLine("asl  a")
         4 -> {
-            emitLine("asl  ${regAddrLo(idxReg)}")
-            emitLine("asl  ${regAddrLo(idxReg)}")
+            emitLine("asl  a")
+            emitLine("asl  a")
         }
         else -> {
-            // generic scale fallback: use the existing 8-bit multiply helper (A * Y -> A)
-            emitLine("lda  ${regAddrLo(idxReg)}")
             emitLine("ldy  #$scale")
             emitLine("jsr  prog8_math.multiply_bytes")
-            emitLine("sta  ${regAddrLo(idxReg)}")
         }
     }
+    emitLine("sta  P8ZP_SCRATCH_REG")
+    return "P8ZP_SCRATCH_REG"
 }
 
 private fun AsmGen.emitFloatIndexScaled(idxReg: Int, scale: Int, ptr: String) {
@@ -971,13 +969,13 @@ internal fun AsmGen.storeToMemory(reg: Int, target: String, type: IRDataType) {
     }
 }
 
-internal fun AsmGen.indexedLoad(dstReg: Int, idxReg: Int, baseAddress: String, type: IRDataType) {
+internal fun AsmGen.indexedLoad(dstReg: Int, idxAddress: String, baseAddress: String, type: IRDataType) {
     val ptr = ZP_TEMP
     emitLine("lda  #<$baseAddress")
     emitLine("sta  $ptr")
     emitLine("lda  #>$baseAddress")
     emitLine("sta  ${ptr}+1")
-    emitLine("lda  ${regAddrLo(idxReg)}")
+    emitLine("lda  $idxAddress")
     emitLine("clc")
     emitLine("adc  $ptr")
     emitLine("sta  $ptr")
@@ -1049,18 +1047,18 @@ internal fun AsmGen.indirectLoad(dstReg: Int, baseReg: Int, offset: Int, type: I
     }
 }
 
-internal fun AsmGen.storeExchange(valueReg: Int, indexReg: Int, target: String, type: IRDataType) {
+internal fun AsmGen.storeExchange(valueReg: Int, indexAddress: String, target: String, type: IRDataType) {
     // STOREX: indexed store -- mem[target + index] = value
     // TODO can this be simplified?
     when (type) {
         IRDataType.BYTE -> {
-            emitLine("ldx  ${regAddrLo(indexReg)}")
+            emitLine("ldx  $indexAddress")
             emitLine("lda  ${regAddrLo(valueReg)}")
             emitLine("sta  $target,x")
         }
         IRDataType.WORD -> {
             // Index register is a BYTE (pre-multiplied by 2). Keep X once for both bytes.
-            emitLine("ldx  ${regAddrLo(indexReg)}")
+            emitLine("ldx  $indexAddress")
             emitLine("lda  ${regAddrLo(valueReg)}")
             emitLine("sta  $target,x")
             emitLine("lda  ${regAddrHi(valueReg)}")
@@ -1068,7 +1066,7 @@ internal fun AsmGen.storeExchange(valueReg: Int, indexReg: Int, target: String, 
         }
         IRDataType.LONG -> {
             // Index register is a BYTE (pre-multiplied by 4). Keep X once for all 4 bytes.
-            emitLine("ldx  ${regAddrLo(indexReg)}")
+            emitLine("ldx  $indexAddress")
             emitLine("lda  ${regAddrLo(valueReg)}")
             emitLine("sta  $target,x")
             emitLine("lda  ${regAddrHi(valueReg)}")
@@ -1079,7 +1077,7 @@ internal fun AsmGen.storeExchange(valueReg: Int, indexReg: Int, target: String, 
             emitLine("sta  ${target}+3,x")
         }
         else -> {
-            TODO("STOREX r$valueReg, r$indexReg, $target ${type.name}")
+            TODO("STOREX r$valueReg, $indexAddress, $target ${type.name}")
         }
     }
 }
@@ -1141,8 +1139,8 @@ internal fun AsmGen.zeroIndexed(baseReg: Int, offset: Int, type: IRDataType) {
     }
 }
 
-internal fun AsmGen.zeroMemoryIndexed(reg: Int, baseAddress: String, type: IRDataType) {
-    emitLine("ldx  ${regAddrLo(reg)}")
+internal fun AsmGen.zeroMemoryIndexed(indexAddress: String, baseAddress: String, type: IRDataType) {
+    emitLine("ldx  $indexAddress")
     when (type) {
         IRDataType.BYTE -> {
             emitStoreZero("$baseAddress,x")

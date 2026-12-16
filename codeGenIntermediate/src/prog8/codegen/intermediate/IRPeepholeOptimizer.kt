@@ -75,6 +75,7 @@ class IRPeepholeOptimizer(private val irprog: IRProgram, private val retainSSA: 
                                 || simplifyShiftByZero(chunk1, indexedInstructions)
                                 || cancelAdjacentOps(chunk1, indexedInstructions)
                                 || fusePointerPostInc(chunk1, indexedInstructions)
+                                || removeRedundantLoads(chunk1, indexedInstructions)
                                 || removeNops(chunk1, indexedInstructions)   // last time, in case one of the optimizers replaced something with a nop
                     } while (changed)
                 }
@@ -1036,6 +1037,72 @@ jump p8_label_gen_2
             // detect multiple registers being assigned the same value (and not changed) - use only 1 of them  (hard!)
             // ...
 */
+        }
+        return changed
+    }
+
+    private fun removeRedundantLoads(chunk: IRCodeChunk, indexedInstructions: List<IndexedValue<IRInstruction>>): Boolean {
+        if(chunk.instructions.size < 2) return false
+        val pointerSize = irprog.options.compTarget.POINTER_MEM_SIZE.toInt()
+
+        fun isSafeMemory(memory: MemoryReference): Boolean = when(memory) {
+            is MemoryReference.Direct -> memory.base is AddressBase.FrameSlot || memory.base is AddressBase.Symbol
+            is MemoryReference.Indirect -> true
+            is MemoryReference.Indexed -> false
+        }
+
+        fun isBarrier(ins: IRInstruction): Boolean {
+            if(ins.opcode in OpcodesWithSideEffects) return true
+            if(ins.controlFlow != ControlFlowEffect.FALLTHROUGH) return true
+            return ins.memoryEffect != MemoryEffect.NONE && ins.memoryEffect != MemoryEffect.READ
+        }
+
+        val replaced = mutableSetOf<Int>()
+        var changed = false
+
+        for([currPos, currEntry] in indexedInstructions.withIndex()) {
+            val currIdx = currEntry.index
+            val currIns = currEntry.value
+            if(currIdx in replaced) continue
+            if(currIns.opcode != Opcode.LOADM && currIns.opcode != Opcode.LOADI) continue
+            val currMemory = currIns.memory ?: continue
+            if(!isSafeMemory(currMemory)) continue
+            val currDest = currIns.dest ?: continue
+            val currType = currIns.type ?: continue
+
+            val memoryRegs = currMemory.registers.mapTo(mutableSetOf()) { it.register }
+            val midDefined = mutableSetOf<VirtualRegister>()
+
+            for(prevPos in currPos - 1 downTo 0) {
+                val prevEntry = indexedInstructions[prevPos]
+                val prevIdx = prevEntry.index
+                val prevIns = prevEntry.value
+                if(isBarrier(prevIns)) break
+
+                val prevDest = prevIns.dest
+                val prevType = prevIns.type
+                val canReuse = prevIdx !in replaced &&
+                    prevIns.opcode == currIns.opcode &&
+                    prevIns.memory == currMemory &&
+                    prevDest != null && prevType != null &&
+                    RegisterPacker.memoryLoadTypesCompatible(prevType, currType, pointerSize) &&
+                    memoryRegs.none { it in midDefined } &&
+                    prevDest.register !in midDefined &&
+                    prevDest.register !in memoryRegs
+
+                if(canReuse) {
+                    if(prevDest.register == currDest.register) {
+                        chunk.instructions[currIdx] = IRInstructions.simple(Opcode.NOP)
+                    } else {
+                        chunk.instructions[currIdx] = IRInstructions.move(currType, currDest.registerNumber, prevDest.registerNumber)
+                    }
+                    replaced.add(currIdx)
+                    changed = true
+                    break
+                }
+
+                midDefined += prevIns.definitions
+            }
         }
         return changed
     }
