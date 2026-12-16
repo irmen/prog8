@@ -947,7 +947,7 @@ private fun AsmGen.translateCall(fnLabel: String, callSite: CallSite, forwardedI
         if (arg.location is CallLocation.HardwareRegister) continue
         if (arg.source !is RegisterCallSource) continue
         if (arg.registerSource.register in forwardedRegs) continue
-        translateArgument(arg, fnLabel, forwardedImmediateCall, paramNameFor(index))
+        translateArgument(arg, fnLabel, forwardedImmediateCall, paramNameFor(index), index)
         preEmittedArguments.add(index)
     }
 
@@ -975,16 +975,16 @@ private fun AsmGen.translateCall(fnLabel: String, callSite: CallSite, forwardedI
         if (!targetReadLater) hoisted.add(index)
     }
     for (index in hoisted)
-        translateArgument(callSite.arguments[index], fnLabel, forwardedImmediateCall, paramNameFor(index))
+        translateArgument(callSite.arguments[index], fnLabel, forwardedImmediateCall, paramNameFor(index), index)
     scheduleHardwareRegisterMoves(registerMoves, unavailableScratchRegisters)
     for ((index, arg) in callSite.arguments.withIndex()) {
         if (index in hoisted || index in scheduledArguments || index in preEmittedArguments) continue
         if (arg.source is RegisterCallSource && arg.registerSource.register in forwardedRegs) continue
-        translateArgument(arg, fnLabel, forwardedImmediateCall, paramNameFor(index))
+        translateArgument(arg, fnLabel, forwardedImmediateCall, paramNameFor(index), index)
     }
     for ((index, arg) in callSite.arguments.withIndex()) {
         if (arg.source !is RegisterCallSource || arg.registerSource.register !in forwardedRegs) continue
-        translateArgument(arg, fnLabel, forwardedImmediateCall, paramNameFor(index))
+        translateArgument(arg, fnLabel, forwardedImmediateCall, paramNameFor(index), index)
     }
 
     // Check if this call targets an inline asmsub — emit its body directly instead of jsr
@@ -1108,7 +1108,8 @@ private fun AsmGen.translateArgument(
     arg: CallArgument,
     fnLabel: String? = null,
     forwardedImmediateCall: ImmediateCallOptimization? = null,
-    paramName: String? = null
+    paramName: String? = null,
+    argIndex: Int = -1
 ) {
     // If the argument has a calling convention slot, load it into that hardware register
     val slot = (arg.location as? CallLocation.HardwareRegister)?.slot
@@ -1148,6 +1149,16 @@ private fun AsmGen.translateArgument(
 
         // Stack argument: push into the parameter's word-packed slot, landing at the slot's base byte.
         if (arg.location is CallLocation.FrameSlot) {
+            val directMemory = if (argIndex >= 0) forwardedImmediateCall?.directMemoryPushes?.get(argIndex) else null
+            if (directMemory != null) {
+                val target = resolveMemory(directMemory)
+                val comment = when (argReg.type) {
+                    IRDataType.BYTE -> (if (paramName != null) "$paramName " else "") + "(note: pushed as a word)"
+                    else -> paramName.orEmpty()
+                }
+                emitLine("move${dtSuffix(argReg.type)}  $target,-(sp)", comment)
+                return
+            }
             if (argReg.isFloat) {
                 // the FPU has no absolute-long addressing mode, so the value travels via fp0; the push reserves the slot
                 emitFmoveFloat(floatOperand(argReg.floatNumber), FP_ACC)

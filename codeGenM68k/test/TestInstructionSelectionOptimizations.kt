@@ -2739,4 +2739,110 @@ class TestInstructionSelectionOptimizations : FunSpec({
         lines.any { it == "eori.l #-2,d0" } shouldBe true
         lines.any { it == "move.l d0,a2" } shouldBe true
     }
+
+    test("extending loads target an allocated data register directly (A.8)") {
+        val lines = generateAsm(
+            tempRoot.resolve("test-m68k-extending-load-direct"),
+            listOf(
+                IRInstructions.loadMemory(Opcode.LOADMZ, IRDataType.BYTE, 1, IRMemory.direct("p8b_test.p8v_value")),
+                IRInstructions.loadMemory(Opcode.LOADMS, IRDataType.BYTE, 2, IRMemory.direct("p8b_test.p8v_other"))
+            ),
+            regAllocation = mapOf(
+                VirtualRegister.int(1) to "d2",
+                VirtualRegister.int(2) to "d3"
+            )
+        )
+        val sub = lines.subroutineLines()
+        sub.any { it == "moveq  #0,d2" } shouldBe true
+        sub.any { it == "move.b  p8b_test.p8v_value,d2" } shouldBe true
+        sub.any { it == "move.b  p8b_test.p8v_other,d3" } shouldBe true
+        sub.any { it == "ext.w  d3" } shouldBe true
+        sub.none { it == "move.w  d0,d2" || it == "move.w  d0,d3" } shouldBe true
+    }
+
+    test("constant indexed store writes the immediate directly (A.7)") {
+        val lines = generateAsm(
+            tempRoot.resolve("test-m68k-constant-indexed-store"),
+            listOf(
+                IRInstructions.load(IRDataType.BYTE, 1, 99),
+                IRInstructions.storeMemory(
+                    Opcode.STOREX, IRDataType.BYTE, 1,
+                    IRMemory.indexed("p8b_test.p8v_arr", 3, IRDataType.WORD)
+                )
+            ),
+            regAllocation = mapOf(
+                VirtualRegister.int(1) to "d2",
+                VirtualRegister.int(3) to "d3"
+            )
+        )
+        val sub = lines.subroutineLines()
+        sub.any { it == "move.b  #99,(a0,d3.w)" } shouldBe true
+        sub.none { it == "move.b  #99,d2" } shouldBe true
+        sub.none { it.contains("d1") } shouldBe true
+    }
+
+    test("constant store whose value register is also the index is not folded") {
+        // r1 is both the stored value and the index of the same store: folding would
+        // suppress its load and leave the index uninitialized.
+        val lines = generateAsm(
+            tempRoot.resolve("test-m68k-constant-store-same-index"),
+            listOf(
+                IRInstructions.load(IRDataType.WORD, 1, 99),
+                IRInstructions.storeMemory(
+                    Opcode.STOREX, IRDataType.WORD, 1,
+                    IRMemory.indexed("p8b_test.p8v_arr", 1, IRDataType.WORD)
+                )
+            ),
+            regAllocation = mapOf(
+                VirtualRegister.int(1) to "d2"
+            )
+        )
+        val sub = lines.subroutineLines()
+        sub.any { it == "moveq  #99,d2" } shouldBe true
+        sub.none { it == "move.w  #99,(a0,d2.w)" } shouldBe true
+        sub.any { it == "move.w  d1,(a0,d2.w)" } shouldBe true
+    }
+
+    test("stack call argument pushes directly from memory (A.10)") {
+        val directSite = callSite(
+            "test.consume",
+            listOf(Calls.argument(3, IRDataType.BYTE, CallLocation.FrameSlot(8)))
+        )
+        val directLines = generateAsm(
+            tempRoot.resolve("test-m68k-call-push-direct"),
+            listOf(
+                IRInstructions.loadMemory(Opcode.LOADM, IRDataType.BYTE, 3, IRMemory.direct("p8b_test.p8v_g")),
+                IRInstructions.call(directSite)
+            ),
+            regAllocation = mapOf(VirtualRegister.int(3) to "d2")
+        )
+        val directSub = directLines.subroutineLines().map { it.substringBefore(';').trim() }
+        directSub.any { it == "move.b  p8b_test.p8v_g,-(sp)" } shouldBe true
+        directSub.none { it == "move.b  p8b_test.p8v_g,d2" } shouldBe true
+        directSub.none { it == "move.b  d2,-(sp)" } shouldBe true
+
+        val indexedSite = callSite(
+            "test.consume",
+            listOf(Calls.argument(4, IRDataType.BYTE, CallLocation.FrameSlot(8)))
+        )
+        val indexedLines = generateAsm(
+            tempRoot.resolve("test-m68k-call-push-indexed"),
+            listOf(
+                IRInstructions.loadMemory(
+                    Opcode.LOADX, IRDataType.BYTE, 4,
+                    IRMemory.indexed("p8b_test.p8v_arr", 5, IRDataType.WORD)
+                ),
+                IRInstructions.call(indexedSite)
+            ),
+            regAllocation = mapOf(
+                VirtualRegister.int(4) to "d2",
+                VirtualRegister.int(5) to "d3"
+            )
+        )
+        val indexedSub = indexedLines.subroutineLines().map { it.substringBefore(';').trim() }
+        indexedSub.any { it == "lea  p8b_test.p8v_arr,a0" } shouldBe true
+        indexedSub.any { it == "move.b  (a0,d3.w),-(sp)" } shouldBe true
+        indexedSub.none { it == "move.b  (a0,d3.w),d2" } shouldBe true
+        indexedSub.none { it == "move.b  d2,-(sp)" } shouldBe true
+    }
 })

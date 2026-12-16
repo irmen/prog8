@@ -113,7 +113,9 @@ internal fun IRInstruction.forwardableImmediateFor(register: VirtualRegister, ty
  */
 internal data class ImmediateCallOptimization(
     val loads: Map<VirtualRegister, IRInstruction>,
-    val deadRegisters: Set<VirtualRegister>
+    val deadRegisters: Set<VirtualRegister>,
+    val directMemoryPushes: Map<Int, MemoryReference> = emptyMap(),
+    val deadPushLoads: List<IRInstruction> = emptyList()
 )
 
 /**
@@ -1175,6 +1177,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         }
         emitCalleeSave()
         val livenessInstructions = sub.chunks.filterIsInstance<IRCodeChunk>().flatMap { it.instructions }
+        val subInstructions = mutableListOf<IRInstruction>().also { all -> sub.forEachInstruction { all.add(it) } }
         val deadStoreSuppressionAllowed = canSuppressDeadStores(sub)
         var instructionOffset = 0
         for (chunk in sub.chunks) {
@@ -1183,11 +1186,12 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
                     val chunkLabel = chunk.label?.let { fixNameSymbols(it) }
                     if (chunkLabel != null && chunkLabel != subLabel && chunkLabel != subUnscoped)
                         emitLabel(chunkLabel)
-                    translateChunk(chunk, livenessInstructions, instructionOffset, deadStoreSuppressionAllowed)
+                    translateChunk(chunk, livenessInstructions, instructionOffset, deadStoreSuppressionAllowed,
+                        subInstructions = subInstructions)
                     instructionOffset += chunk.instructions.size
                 }
                 is IRLoopChunk -> {
-                    translateLoopChunk(chunk)
+                    translateLoopChunk(chunk, deadStoreSuppressionAllowed, subInstructions)
                     // loops contain no top-level instructions accounted in liveness offset
                 }
                 is IRInlineAsmChunk -> {
@@ -1257,7 +1261,11 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         return REGFILE_LABEL in chunk.assembly || FLOAT_REGFILE_LABEL in chunk.assembly
     }
 
-    private fun translateLoopChunk(loop: IRLoopChunk) {
+    private fun translateLoopChunk(
+        loop: IRLoopChunk,
+        deadStoreSuppressionAllowed: Boolean = true,
+        subInstructions: List<IRInstruction> = emptyList()
+    ) {
         // Preserve counted loop as efficient m68k dbra; d7 is the loop register, nesting saved on the stack.
         invalidateD0Cache()                 // loop entry is a control-flow target
         val label = fixNameSymbols(loop.label!!)
@@ -1275,9 +1283,11 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
                 is IRCodeChunk -> {
                     val cl = chunk.label?.let { fixNameSymbols(it) }
                     if(cl!=null && cl!=label) emitLabel(cl)
-                    translateChunk(chunk, preserveLoopCounter = true)
+                    translateChunk(chunk, preserveLoopCounter = true,
+                        deadStoreSuppressionAllowed = deadStoreSuppressionAllowed,
+                        subInstructions = subInstructions)
                 }
-                is IRLoopChunk -> translateLoopChunk(chunk)
+                is IRLoopChunk -> translateLoopChunk(chunk, deadStoreSuppressionAllowed, subInstructions)
                 is IRInlineAsmChunk -> {
                     val cl = chunk.label?.let { fixNameSymbols(it) }
                     if(cl!=null) emitLabel(cl)
@@ -1303,22 +1313,75 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         livenessInstructions: List<IRInstruction> = chunk.instructions,
         instructionOffset: Int = 0,
         deadStoreSuppressionAllowed: Boolean = true,
-        preserveLoopCounter: Boolean = false
+        preserveLoopCounter: Boolean = false,
+        subInstructions: List<IRInstruction> = livenessInstructions
     ) {
         previousInsn = null
         invalidateD0Cache()                 // new basic block / branch target
         emitSourceComment(chunk.sourceLinesPositions)
         val callOptimizations = mutableMapOf<Int, ImmediateCallOptimization>()
         val deadLoadIndices = mutableSetOf<Int>()
+        val storeImmediateValues = mutableMapOf<Int, Int>()
+
+        // Constant stores: fold a LOAD immediate used only by memory stores directly into the store.
+        data class ConstantStore(val load: IRInstruction, val loadIndex: Int, val value: Int)
+        val constantStores = mutableMapOf<Int, ConstantStore>()
+        for ((index, insn) in chunk.instructions.withIndex()) {
+            if (insn.type == IRDataType.FLOAT) continue
+            if (insn.opcode !in setOf(Opcode.STOREX, Opcode.STOREI)) continue
+            val src = insn.srcA ?: continue
+            if (src.isFloat) continue
+            val reg = src.register
+            // folding drops the srcA read; if the register also addresses through this store
+            // (index or pointer), its load must stay: the memory reference still needs it.
+            if (insn.memory?.registers.orEmpty().any { it.register == reg }) continue
+            for (j in index - 1 downTo 0) {
+                val prev = chunk.instructions[j]
+                if (reg in prev.definitions) {
+                    if (prev.exclusiveDestination() == reg && prev.opcode == Opcode.LOAD && prev.type == insn.type) {
+                        val imm = prev.immediate as? ImmediateOperand.Integer
+                        if (imm != null) {
+                            constantStores[index] = ConstantStore(prev, j, imm.value)
+                            storeImmediateValues[index] = imm.value
+                        }
+                    }
+                    break
+                }
+                if (prev.controlFlow in setOf(ControlFlowEffect.BRANCH, ControlFlowEffect.JUMP, ControlFlowEffect.RETURN))
+                    break
+            }
+        }
+        val optimizedStores = constantStores.keys.map { chunk.instructions[it] }
+        for ((loadIndex, load) in constantStores.values.associateBy({ it.loadIndex }, { it.load })) {
+            val reg = load.dest?.takeIf { !it.isFloat }?.register ?: continue
+            val usedElsewhere = subInstructions.any { other ->
+                other !== load && optimizedStores.none { it === other } && reg in other.uses
+            }
+            if (!usedElsewhere && deadStoreSuppressionAllowed)
+                deadLoadIndices.add(loadIndex)
+        }
+
         for (index in chunk.instructions.indices) {
             val insn = chunk.instructions[index]
             if (insn.opcode != Opcode.CALL)
                 continue
-            val optimization = immediateLoadsForCall(livenessInstructions, instructionOffset + index, instructionOffset, insn.callSite)
-                ?: continue
+            val optimization = optimizeCallArguments(
+                livenessInstructions,
+                instructionOffset + index,
+                instructionOffset,
+                chunk,
+                index,
+                insn.callSite,
+                subInstructions,
+                insn.labelTarget != "sys.memcopy"
+            ) ?: continue
             val effectiveOptimization =
                 if (deadStoreSuppressionAllowed) optimization
-                else optimization.copy(deadRegisters = emptySet())
+                else optimization.copy(
+                    deadRegisters = emptySet(),
+                    directMemoryPushes = emptyMap(),
+                    deadPushLoads = emptyList()
+                )
             callOptimizations[index] = effectiveOptimization
             // Mark the defining LOAD immediates for dead registers as dead; they may be non-contiguous with the CALL.
             for (register in effectiveOptimization.deadRegisters) {
@@ -1338,6 +1401,11 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
                     // If we hit another write to the same register, the forwarded LOAD is not in this chunk
                     if (load.exclusiveDestination() == register) break
                 }
+            }
+            for (deadLoad in effectiveOptimization.deadPushLoads) {
+                val loadIndex = chunk.instructions.indexOfFirst { it === deadLoad }
+                if (loadIndex >= 0)
+                    deadLoadIndices.add(loadIndex)
             }
         }
         var index = 0
@@ -1361,7 +1429,8 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
                 insn,
                 callOptimizations[index],
                 index in deadLoadIndices,
-                nextInsn
+                nextInsn,
+                storeImmediateValues[index]
             )
             previousInsn = insn
             if (clobbersLoopCounter)
@@ -1452,40 +1521,87 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         return false
     }
 
-    private fun immediateLoadsForCall(
+    private fun optimizeCallArguments(
         instructions: List<IRInstruction>,
         callIndex: Int,
         chunkStartIndex: Int,
-        callSite: CallSite?
+        chunk: IRCodeChunk,
+        chunkIndex: Int,
+        callSite: CallSite?,
+        subInstructions: List<IRInstruction>,
+        allowDirectPush: Boolean
     ): ImmediateCallOptimization? {
-        if (callSite == null || callSite.arguments.isEmpty() || callSite.arguments.any { it.location !is CallLocation.HardwareRegister })
-            return null
+        if (callSite == null) return null
 
         val loads = mutableMapOf<VirtualRegister, IRInstruction>()
-        // Find the most recent LOAD immediate defining each call argument, allowing gaps but no intervening write.
-        for (arg in callSite.arguments) {
-            if (arg.source !is RegisterCallSource) continue
-            val register = arg.registerSource.register
-            // Immediate forwarding applies to spilled operands only; register-resident args go through call marshalling.
-            if (register in regAllocation) continue
-            // search backwards for the defining LOAD immediate
-            for (idx in callIndex - 1 downTo chunkStartIndex) {
-                val insn = instructions[idx]
-                // If this instruction writes to the same register, it's the defining write
-                if (insn.exclusiveDestination() == register) {
-                    if (insn.forwardableImmediateFor(register, arg.registerSource.type) != null)
-                        loads[register] = insn
-                    break // found the defining write, whether immediate or not
+        if (callSite.arguments.isNotEmpty() && callSite.arguments.all { it.location is CallLocation.HardwareRegister }) {
+            // Find the most recent LOAD immediate defining each call argument, allowing gaps but no intervening write.
+            for (arg in callSite.arguments) {
+                if (arg.source !is RegisterCallSource) continue
+                val register = arg.registerSource.register
+                // Immediate forwarding applies to spilled operands only; register-resident args go through call marshalling.
+                if (register in regAllocation) continue
+                // search backwards for the defining LOAD immediate
+                for (idx in callIndex - 1 downTo chunkStartIndex) {
+                    val insn = instructions[idx]
+                    // If this instruction writes to the same register, it's the defining write
+                    if (insn.exclusiveDestination() == register) {
+                        if (insn.forwardableImmediateFor(register, arg.registerSource.type) != null)
+                            loads[register] = insn
+                        break // found the defining write, whether immediate or not
+                    }
                 }
             }
         }
 
-        if (loads.isEmpty()) return null
+        val directPushes = mutableMapOf<Int, MemoryReference>()
+        val deadPushLoads = mutableListOf<IRInstruction>()
+        if (allowDirectPush && chunkIndex > 0 && callSite.target !is CallTarget.SystemCall) {
+            val prev = chunk.instructions[chunkIndex - 1]
+            val destReg = prev.dest?.takeIf { !it.isFloat }?.register
+            if (destReg != null &&
+                prev.opcode in setOf(Opcode.LOADM, Opcode.LOADX, Opcode.LOADI) &&
+                prev.type != IRDataType.FLOAT
+            ) {
+                val matchingArgs = callSite.arguments.withIndex().filter { (_, arg) ->
+                    val source = arg.source as? RegisterCallSource
+                    source != null && source.register.register == destReg &&
+                        source.type == prev.type && arg.location is CallLocation.FrameSlot
+                }
+                val regArgs = callSite.arguments.withIndex().filter { (_, arg) ->
+                    (arg.source as? RegisterCallSource)?.register?.register == destReg
+                }
+                if (matchingArgs.size == 1 && regArgs.size == 1) {
+                    val argIndex = matchingArgs.single().index
+                    val earlierNonHwArePushes = callSite.arguments.take(argIndex).all {
+                        it.location is CallLocation.HardwareRegister || it.location is CallLocation.FrameSlot
+                    }
+                    val memory = prev.requireMemory()
+                    val usedElsewhere = subInstructions.any { other ->
+                        other !== prev && other !== chunk.instructions[chunkIndex] && destReg in other.uses
+                    }
+                    if (earlierNonHwArePushes && directPushMemoryAllowed(memory) && !usedElsewhere) {
+                        directPushes[argIndex] = memory
+                        deadPushLoads.add(prev)
+                    }
+                }
+            }
+        }
 
+        if (loads.isEmpty() && directPushes.isEmpty()) return null
         val deadRegisters = loads.keys.filterTo(mutableSetOf()) {
             !isRegisterReadElsewhere(instructions, callIndex, it)
         }
-        return ImmediateCallOptimization(loads, deadRegisters)
+        return ImmediateCallOptimization(loads, deadRegisters, directPushes, deadPushLoads)
+    }
+
+    private fun directPushMemoryAllowed(memory: MemoryReference): Boolean {
+        fun spRelative(base: AddressBase): Boolean = framePointerOmitted && base is AddressBase.FrameSlot
+        return when (memory) {
+            is MemoryReference.Direct -> !spRelative(memory.base)
+            is MemoryReference.Indexed -> !spRelative(memory.base) && operandAsDataReg(memory.index) != null
+            is MemoryReference.Indirect -> false
+        }
     }
 
     // === instruction dispatch ===
@@ -1494,7 +1610,8 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         insn: IRInstruction,
         forwardedImmediateCall: ImmediateCallOptimization? = null,
         suppressRegfileStore: Boolean = false,
-        nextInstruction: IRInstruction? = null
+        nextInstruction: IRInstruction? = null,
+        storedImmediate: Int? = null
     ) {
         // No IR echo for zero-clear stores: prologue clear runs would drown in "; storezm" noise.
         // IR echo comments are opt-in via -ircomments (off by default); source-line comments are unaffected.
@@ -1511,7 +1628,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
             Opcode.STOREM, Opcode.STOREX, Opcode.STOREZM, Opcode.STOREZI, Opcode.STOREIM, Opcode.STOREZX, Opcode.STOREHR, Opcode.STOREI,
             Opcode.LOADHFACZERO, Opcode.LOADHFACONE,
             Opcode.STOREHFACZERO, Opcode.STOREHFACONE ->
-                translateLoadStore(insn, suppressRegfileStore, nextInstruction)
+                translateLoadStore(insn, suppressRegfileStore, nextInstruction, storedImmediate)
 
             Opcode.INC, Opcode.INCM, Opcode.DEC, Opcode.DECM,
             Opcode.NEG, Opcode.NEGM,

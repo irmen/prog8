@@ -1,7 +1,7 @@
 # M68k Codegen Quality Improvements (open items)
 
-Trimmed to the items still open. Completed tiers and their measurement notes
-have been removed; see git history for the full record. Ordered roughly by
+Trimmed to the items still open; newly completed items are marked [DONE].
+Completed tiers and their measurement notes have been removed; see git history for the full record. Ordered roughly by
 complexity/impact.
 
 ## Tier 4 - Register allocation & spilling (weeks)
@@ -244,51 +244,20 @@ The IR-level fix is preferred because it benefits every backend and removes the 
   risks regressions across all m68k programs. Cannot be closed by AsmOptimizer
   passes alone.
 
-### A.7 Constant indexed store as an immediate
-- Problem: `STOREX` stages the value in `d1` and then stores it:
-  `move.s d1,(a0,dN.w*scale)`. When the stored value is a compile-time
-  constant, the value register is unnecessary.
-- Example from `examples/test.p8`:
-  ```asm
-  move.b  #99,d2
-  move.b  d2,(a0,d3.w)
-  ```
-  could become:
-  ```asm
-  move.b  #99,(a0,d3.w)
-  ```
-- Fix: in `InstrLoadStore.kt`, recognize `STOREX` whose value register is
-  defined by an immediately preceding `LOAD` immediate and emit the immediate
-  directly to the resolved target. Keep the `d1` staging for non-constant
-  values. The indexed target must still be resolved first, including any
-  address/index setup.
-- Scope/gate: backend-only optimization; no IR change. Must preserve I/O
-  address handling and must not reorder across side effects.
-- Benefit: one fewer instruction and one fewer register per constant indexed
-  store.
-- Effort: small-medium.
+### A.7 Constant indexed store as an immediate [DONE]
+- **Done.** `LOAD` immediate definitions feeding `STOREX`/`STOREI` are emitted
+  directly as immediate memory stores; the dead `LOAD` is suppressed when the
+  register has no other uses. `d1` staging remains for non-constant values.
+  A store whose value register is also its index is never folded, so the
+  register's defining load survives for the memory reference.
+- Tests: `TestInstructionSelectionOptimizations` ("constant indexed store writes the immediate directly (A.7)").
 
-### A.8 Zero-extension directly into the destination register
-- Problem: `LOADMZ` and `LOADMS` currently load into `d0` and then move to
-  the destination:
-  ```asm
-  moveq   #0,d0
-  move.b  M,d0
-  move.w  d0,dN
-  ```
-  The `and.w #$ff` masking was already removed, but the `d0` staging remains.
-- Fix: when the destination is an allocated data register and address
-  resolution does not clobber that register, emit:
-  ```asm
-  moveq   #0,dN
-  move.b  M,dN
-  ```
-  Keep the `d0` path for address-register or memory destinations, or when
-  the address resolution needs `d0`.
-- Scope/gate: backend-only. Must invalidate the `d0` cache correctly and
-  preserve the existing dead-extension optimization.
-- Benefit: one fewer move per zero-extending load.
-- Effort: small.
+### A.8 Zero-extension directly into the destination register [DONE]
+- **Done.** `LOADMZ`/`LOADMS`/`LOADMZL`/`LOADMSL` and the indirect extending
+  loads target an allocated data register directly (`moveq #0,dN; move.b M,dN`,
+  or load + `ext`), avoiding the `d0` bounce. The `d0` path remains for
+  non-data-register destinations and when the destination is the index register.
+- Tests: `TestInstructionSelectionOptimizations` ("extending loads target an allocated data register directly (A.8)").
 
 ### A.9 Caller-saved temporaries for values dead across calls
 - Problem: the allocator only colors into `d2-d6` and `a2-a4`; `d0` and
@@ -306,23 +275,12 @@ The IR-level fix is preferred because it benefits every backend and removes the 
 - Benefit: smaller prologues/epilogues and less register pressure.
 - Effort: medium-high.
 
-### A.10 Direct push from memory for call arguments
-- Problem: an argument register is often loaded from memory and then pushed:
-  ```asm
-  move.b  (a0,d2.w),d3
-  move.b  d3,-(sp)
-  ```
-  M68K can push directly from memory:
-  ```asm
-  move.b  (a0,d2.w),-(sp)
-  ```
-- Fix: a narrow backend peephole or argument-emission special case when the
-  argument register is defined by an immediately preceding memory load and
-  the address/index registers are unchanged.
-- Scope/gate: backend-only; must not cross calls, stores, or address
-  register updates.
-- Benefit: one fewer instruction and register per such argument.
-- Effort: medium.
+### A.10 Direct push from memory for call arguments [DONE]
+- **Done.** A stack argument whose register is defined by an immediately
+  preceding `LOADM`/`LOADX`/`LOADI` is pushed directly from the memory operand
+  (`move.s source,-(sp)`), and the dead load is suppressed. Address/index
+  registers must remain unchanged; unsafe forms fall back to the register push.
+- Tests: `TestInstructionSelectionOptimizations` ("stack call argument pushes directly from memory (A.10)").
 
 ### A.11 Target-gate the D6/A6 AmigaOS handling
 - The `(a6)` D6-write heuristic in `M68kSaveRules.unsavedWrites` is now
