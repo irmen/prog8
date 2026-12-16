@@ -8,9 +8,29 @@ import prog8.code.core.CpuType
 
 internal fun optimizeAssembly(lines: MutableList<String>, cpu: CpuType = CpuType.M68000) {
     val pretrimmed = lines.map { it.trimStart() }.toMutableList()
+    var filt = filteredLines(pretrimmed)
+
+    /** Applies modifications and refreshes the filtered instruction view. */
+    fun apply(mods: List<Modification>): Boolean {
+        if (mods.isEmpty()) return false
+        applyModifications(mods, lines, pretrimmed)
+        filt = filteredLines(pretrimmed)
+        return true
+    }
 
     while (true) {
         var modified = false
+
+        fun applyAndMark(mods: List<Modification>): Boolean {
+            if (!apply(mods)) return false
+            modified = true
+            return true
+        }
+
+        /** Runs a standalone pass until it no longer finds modifications, so self-cascading patterns converge within the round. */
+        fun runToFixpoint(pass: (List<IndexedValue<String>>) -> List<Modification>) {
+            while (applyAndMark(pass(filt))) { }
+        }
 
         /** Runs a single optimization pass: applies any modifications, then recomputes the line windows. */
         fun runPass(
@@ -18,15 +38,12 @@ internal fun optimizeAssembly(lines: MutableList<String>, cpu: CpuType = CpuType
             windowSize: Int,
             currentLines: List<List<TrimmedLine>>
         ): List<List<TrimmedLine>> {
-            if (mods.isNotEmpty()) {
-                applyModifications(mods, lines, pretrimmed)
-                modified = true
-                return getLinesBy(pretrimmed, lines, windowSize)
-            }
+            if (applyAndMark(mods))
+                return getLinesBy(filt, lines, windowSize)
             return currentLines
         }
 
-        var by2 = getLinesBy(pretrimmed, lines, 2)
+        var by2 = getLinesBy(filt, lines, 2)
         by2 = runPass(optimizeJmpToNextLabel(by2), 2, by2)
         by2 = runPass(optimizeTailCall(by2), 2, by2)
         by2 = runPass(optimizeRedundantTst(by2), 2, by2)
@@ -37,106 +54,47 @@ internal fun optimizeAssembly(lines: MutableList<String>, cpu: CpuType = CpuType
         // pointer-indexed staging cleanups: collapse the pointer-stage/D0-bounce/add trio into
         // one add.l, and drop the first of two consecutive identical An stagings. Applied before
         // the window-based passes so branch removals can then join straight-line runs.
-        val collapseMods = optimizeStagedAddCollapse(lines, pretrimmed)
-        if (collapseMods.isNotEmpty()) {
-            applyModifications(collapseMods, lines, pretrimmed)
-            modified = true
-            by2 = getLinesBy(pretrimmed, lines, 2)
-        }
-        val stagedMoveMods = optimizeRedundantStagedMove(pretrimmed)
-        if (stagedMoveMods.isNotEmpty()) {
-            applyModifications(stagedMoveMods, lines, pretrimmed)
-            modified = true
-            by2 = getLinesBy(pretrimmed, lines, 2)
-        }
-        val stagedPairMods = optimizeStagedAddPair(lines, pretrimmed)
-        if (stagedPairMods.isNotEmpty()) {
-            applyModifications(stagedPairMods, lines, pretrimmed)
-            modified = true
-            by2 = getLinesBy(pretrimmed, lines, 2)
-        }
-        val loadCmpMods = optimizeLoadIntoCompare(lines, pretrimmed)
-        if (loadCmpMods.isNotEmpty()) {
-            applyModifications(loadCmpMods, lines, pretrimmed)
-            modified = true
-            by2 = getLinesBy(pretrimmed, lines, 2)
-        }
-        val deadWritebackMods = optimizeDeadZeroExtendWriteback(pretrimmed)
-        if (deadWritebackMods.isNotEmpty()) {
-            applyModifications(deadWritebackMods, lines, pretrimmed)
-            modified = true
-            by2 = getLinesBy(pretrimmed, lines, 2)
-        }
-        val peaMods = optimizePeaForStackArgs(lines, pretrimmed)
-        if (peaMods.isNotEmpty()) {
-            applyModifications(peaMods, lines, pretrimmed)
-            modified = true
-            by2 = getLinesBy(pretrimmed, lines, 2)
-        }
-        val branchChainMods = optimizeBranchToBranchChain(lines, pretrimmed)
-        if (branchChainMods.isNotEmpty()) {
-            applyModifications(branchChainMods, lines, pretrimmed)
-            modified = true
-            by2 = getLinesBy(pretrimmed, lines, 2)
-        }
-        val stagedStoreMods = optimizeSourceStagingBeforeStore(lines, pretrimmed)
-        if (stagedStoreMods.isNotEmpty()) {
-            applyModifications(stagedStoreMods, lines, pretrimmed)
-            modified = true
-            by2 = getLinesBy(pretrimmed, lines, 2)
-        }
-        val indexedLeaMods = optimizeIndexedPointerLea(lines, pretrimmed, cpu)
-        if (indexedLeaMods.isNotEmpty()) {
-            applyModifications(indexedLeaMods, lines, pretrimmed)
-            modified = true
-            by2 = getLinesBy(pretrimmed, lines, 2)
-        }
+        runToFixpoint { optimizeStagedAddCollapse(lines, it) }
+        runToFixpoint { optimizeRedundantStagedMove(it) }
+        runToFixpoint { optimizeStagedAddPair(lines, it) }
+        runToFixpoint { optimizeLoadIntoCompare(lines, it) }
+        runToFixpoint { optimizeDeadZeroExtendWriteback(it) }
+        runToFixpoint { optimizePeaForStackArgs(lines, it) }
+        runToFixpoint { optimizeBranchToBranchChain(lines, it) }
+        runToFixpoint { optimizeSourceStagingBeforeStore(lines, it) }
+        runToFixpoint { optimizeIndexedPointerLea(lines, it, cpu) }
         // single-line immediate-form rewrites: provably safe, no context needed.
         // plus single-line true no-ops (movea/exg with identical operands)
         // and the lsl #1 -> add dN,dN strength reduction.
-        val quickMods = optimizeMoveqLongForm(lines, pretrimmed) + optimizeAddSubQuick(lines, pretrimmed) +
-            optimizeMoveSelfNoOps(pretrimmed) + optimizeLslOneToDouble(lines, pretrimmed) +
-            optimizeCmpZeroToTst(lines, pretrimmed)
-        if (quickMods.isNotEmpty()) {
-            applyModifications(quickMods, lines, pretrimmed)
-            modified = true
+        runToFixpoint {
+            optimizeMoveqLongForm(lines, it) + optimizeAddSubQuick(lines, it) +
+                optimizeMoveSelfNoOps(it) + optimizeLslOneToDouble(lines, it) +
+                optimizeCmpZeroToTst(lines, it)
         }
-        var by3 = getLinesBy(pretrimmed, lines, 3)
+        var by3 = getLinesBy(filt, lines, 3)
         by3 = runPass(optimizeConditionalOverJump(by3), 3, by3)
         // drop a `lea base,a0` when a0 already holds that same base.
         // a0 is a real CPU register, so this pass is independent of the
         // p8_regfile layout and of the register allocator. Runs inside the
         // loop: branch removals above can join straight-line runs and reveal
         // more, and lea removals can in turn enable further branch removals.
-        val leaMods = optimizeRedundantLea(pretrimmed)
-        if (leaMods.isNotEmpty()) {
-            applyModifications(leaMods, lines, pretrimmed)
-            modified = true
-        }
+        runToFixpoint { optimizeRedundantLea(it) }
         // fold move+address-arithmetic into lea; creates lea lines the pass above may trim next round.
-        val addrMods = optimizeAddressArithmetic(lines, pretrimmed)
-        if (addrMods.isNotEmpty()) {
-            applyModifications(addrMods, lines, pretrimmed)
-            modified = true
-        }
+        runToFixpoint { optimizeAddressArithmetic(lines, it) }
 
         // DBRA peephole for repeat loops is now obsolete: counted loops are emitted as IRLoopChunk and directly translated to dbra.
         // The old REGFILE-DEPENDENT pattern (move #N,p8_regfile+slot / label: body / subq #1,slot / bne label) no longer occurs.
 
         // fold move-#N plus operate into the immediate form; creates addi/andi/ori
         // lines other passes (tst removal, moveq forms) consume next round.
-        val constMods = optimizeConstOperateFold(lines, pretrimmed)
-        if (constMods.isNotEmpty()) {
-            applyModifications(constMods, lines, pretrimmed)
-            modified = true
-        }
+        runToFixpoint { optimizeConstOperateFold(lines, it) }
 
         if (!modified)
             break
     }
     // A5 .w form: rewrite move.w #N,dK to moveq #N,dK when safe (no longword read of dK
     // before a full write or block boundary in the same basic block).
-    val moveqMods = optimizeMoveqWordForm(lines, pretrimmed)
+    val moveqMods = optimizeMoveqWordForm(lines, filt)
     if (moveqMods.isNotEmpty()) {
         applyModifications(moveqMods, lines, pretrimmed)
     }
@@ -147,7 +105,7 @@ internal fun optimizeAssembly(lines: MutableList<String>, cpu: CpuType = CpuType
  * itself is required (the m68k has no absolute-indexed addressing), but a sequence of accesses
  * to the same array reloads the base several times over.
  */
-private fun optimizeRedundantLea(allPretrimmed: List<String>): List<Modification> {
+private fun optimizeRedundantLea(filtered: List<IndexedValue<String>>): List<Modification> {
     // Control transfers end the tracked value (a call clobbers a0); conditional branches
     // are included via dbcc and the unconditional set, their label resets it.
     // A lea whose destination is a0, and the value it leaves there.
@@ -161,15 +119,12 @@ private fun optimizeRedundantLea(allPretrimmed: List<String>): List<Modification
         return parts[0].trim()
     }
 
-    val filtered = allPretrimmed.withIndex()
-        .filter { it.value.isNotBlank() && !it.value.trimStart().startsWith(';') }
-        .map { TrimmedLine(it.value.trimStart(), it.value.trimStart(), it.index) }
-
     val mods = mutableListOf<Modification>()
     var a0Base: String? = null
-    for (line in filtered) {
-        val instr = line.instruction
-        if (hasLabel(line.value)) {
+    for (entry in filtered) {
+        val value = entry.value
+        val instr = value.instructionPart()
+        if (hasLabel(value)) {
             // fallthrough into a label is fine, but the label may also be entered from elsewhere
             a0Base = null
             continue
@@ -182,7 +137,7 @@ private fun optimizeRedundantLea(allPretrimmed: List<String>): List<Modification
         val base = leaBase(instr.lowercase())
         if (base != null) {
             if (base == a0Base)
-                mods.add(Modification(line.index, remove = true, replacement = null))
+                mods.add(Modification(entry.index, remove = true, replacement = null))
             else
                 a0Base = base
             continue
@@ -217,11 +172,7 @@ private fun parseImmediate(imm: String): Long? {
  * forward scan: both are full 32-bit writes with identical flags. Symbol immediates
  * (`#label`) fail parsing and are skipped.
  */
-private fun optimizeMoveqLongForm(lines: List<String>, allPretrimmed: List<String>): List<Modification> {
-    val filtered = allPretrimmed.withIndex()
-        .filter { it.value.isNotBlank() && !it.value.trimStart().startsWith(';') }
-        .map { IndexedValue(it.index, it.value.trimStart()) }
-        .toList()
+private fun optimizeMoveqLongForm(lines: List<String>, filtered: List<IndexedValue<String>>): List<Modification> {
 
     val mods = mutableListOf<Modification>()
 
@@ -240,7 +191,7 @@ private fun optimizeMoveqLongForm(lines: List<String>, allPretrimmed: List<Strin
         val signed = if (value > 0x7fffffffL) value - 0x100000000L else value
         if (signed !in -128..127)
             continue
-        val originalLine = lines.getOrNull(entry.index) ?: allPretrimmed[entry.index]
+        val originalLine = lines[entry.index]
         val originalIndent = originalLine.takeWhile { it.isWhitespace() }
         val label = keepLabel(entry.value)
         val labelPrefix = if (label.isNotEmpty()) "$label  " else ""
@@ -257,11 +208,7 @@ private fun optimizeMoveqLongForm(lines: List<String>, allPretrimmed: List<Strin
  * non-numeric immediates. Validity of everything else is preserved: the rewrite keeps
  * the size, and addq/subq accept every destination the plain forms accept.
  */
-private fun optimizeAddSubQuick(lines: List<String>, allPretrimmed: List<String>): List<Modification> {
-    val filtered = allPretrimmed.withIndex()
-        .filter { it.value.isNotBlank() && !it.value.trimStart().startsWith(';') }
-        .map { IndexedValue(it.index, it.value.trimStart()) }
-        .toList()
+private fun optimizeAddSubQuick(lines: List<String>, filtered: List<IndexedValue<String>>): List<Modification> {
 
     val mods = mutableListOf<Modification>()
 
@@ -287,7 +234,7 @@ private fun optimizeAddSubQuick(lines: List<String>, allPretrimmed: List<String>
             }
             else -> continue
         }
-        val originalLine = lines.getOrNull(entry.index) ?: allPretrimmed[entry.index]
+        val originalLine = lines[entry.index]
         val originalIndent = originalLine.takeWhile { it.isWhitespace() }
         val label = keepLabel(entry.value)
         val labelPrefix = if (label.isNotEmpty()) "$label  " else ""
@@ -370,11 +317,7 @@ private fun parseLeaBase(src: String): LeaBase? {
  * (`movea` sets no flags); `move.l` sources additionally need the flag scan, since
  * the move sets N/Z that the folded `lea` would not.
  */
-private fun optimizeAddressArithmetic(lines: List<String>, allPretrimmed: List<String>): List<Modification> {
-    val filtered = allPretrimmed.withIndex()
-        .filter { it.value.isNotBlank() && !it.value.trimStart().startsWith(';') }
-        .map { IndexedValue(it.index, it.value.trimStart()) }
-        .toList()
+private fun optimizeAddressArithmetic(lines: List<String>, filtered: List<IndexedValue<String>>): List<Modification> {
 
     val mods = mutableListOf<Modification>()
 
@@ -441,7 +384,7 @@ private fun optimizeAddressArithmetic(lines: List<String>, allPretrimmed: List<S
                 }
             }
         }
-        val originalLine = lines.getOrNull(filtered[i].index) ?: allPretrimmed[filtered[i].index]
+        val originalLine = lines[filtered[i].index]
         val originalIndent = originalLine.takeWhile { it.isWhitespace() }
         val label = keepLabel(filtered[i].value)
         val labelPrefix = if (label.isNotEmpty()) "$label  " else ""
@@ -457,14 +400,8 @@ private fun optimizeAddressArithmetic(lines: List<String>, allPretrimmed: List<S
  * (or $FF80..$FFFF unsigned), provided no subsequent longword read of dK occurs
  * before a full write or block boundary in the same basic block.
  */
-private fun optimizeMoveqWordForm(lines: MutableList<String>, allPretrimmed: List<String>): List<Modification> {
+private fun optimizeMoveqWordForm(lines: MutableList<String>, filtered: List<IndexedValue<String>>): List<Modification> {
     // all control transfers incl. conditional branches end the scan block here
-
-    // Filter to non-blank, non-comment lines
-    val filtered = allPretrimmed.withIndex()
-        .filter { it.value.isNotBlank() && !it.value.trimStart().startsWith(';') }
-        .map { IndexedValue(it.index, it.value.trimStart()) }
-        .toList()
 
     val mods = mutableListOf<Modification>()
 
@@ -529,7 +466,7 @@ private fun optimizeMoveqWordForm(lines: MutableList<String>, allPretrimmed: Lis
         }
 
         if (safe) {
-            val originalLine = lines.getOrNull(filtered[i].index) ?: allPretrimmed[filtered[i].index]
+            val originalLine = lines[filtered[i].index]
             val originalIndent = originalLine.takeWhile { it.isWhitespace() }
             val label = keepLabel(filtered[i].value)
             val labelPrefix = if (label.isNotEmpty()) "$label  " else ""
@@ -568,12 +505,8 @@ private fun constFoldMnemonic(op: String, size: Char, dst: String): String? {
  * its flag state); `addi`-family destinations exclude address registers (the
  * immediate form cannot target `An`, unlike the register form).
  */
-private fun optimizeConstOperateFold(lines: List<String>, allPretrimmed: List<String>): List<Modification> {
+private fun optimizeConstOperateFold(lines: List<String>, filtered: List<IndexedValue<String>>): List<Modification> {
     // all control transfers incl. conditional branches end the scan block here
-    val filtered = allPretrimmed.withIndex()
-        .filter { it.value.isNotBlank() && !it.value.trimStart().startsWith(';') }
-        .map { IndexedValue(it.index, it.value.trimStart()) }
-        .toList()
 
     val mods = mutableListOf<Modification>()
 
@@ -642,7 +575,7 @@ private fun optimizeConstOperateFold(lines: List<String>, allPretrimmed: List<St
         }
         if (!dead)
             continue
-        val originalLine = lines.getOrNull(filtered[i + 1].index) ?: allPretrimmed[filtered[i + 1].index]
+        val originalLine = lines[filtered[i + 1].index]
         val originalIndent = originalLine.takeWhile { it.isWhitespace() }
         mods.add(Modification(filtered[i].index, true, null))
         mods.add(Modification(filtered[i + 1].index, false, "$originalIndent$foldedMnemonic  $imm,$dst"))
@@ -713,10 +646,9 @@ private fun optimizeRedundantMovePair(linesBy: List<List<TrimmedLine>>): List<Mo
 }
 
 /** Single-line true no-ops: `movea.S aN,aN` (flag-free) and `exg r,r` (no flags). */
-private fun optimizeMoveSelfNoOps(allPretrimmed: List<String>): List<Modification> {
+private fun optimizeMoveSelfNoOps(filt: List<IndexedValue<String>>): List<Modification> {
     val mods = mutableListOf<Modification>()
-    for ((index, line) in allPretrimmed.withIndex()) {
-        if (line.isBlank() || line.trimStart().startsWith(';')) continue
+    for ((index, line) in filt) {
         val instr = line.instructionPart().trim().lowercase()
         if (instr.startsWith("movea.")) {
             val ops = instr.instructionOperands()?.let(::splitOperands) ?: continue
@@ -923,12 +855,8 @@ private fun flagsDeadAfter(filt: List<IndexedValue<String>>, pos: Int): Boolean 
  * For a comparison against zero the flags are identical (N/Z reflect the
  * register, V and C are cleared), and `tst` is smaller than `cmpi`.
  */
-private fun optimizeCmpZeroToTst(lines: List<String>, allPretrimmed: List<String>): List<Modification> {
+private fun optimizeCmpZeroToTst(lines: List<String>, filtered: List<IndexedValue<String>>): List<Modification> {
     val mods = mutableListOf<Modification>()
-    val filtered = allPretrimmed.withIndex()
-        .filter { it.value.isNotBlank() && !it.value.trimStart().startsWith(';') }
-        .map { IndexedValue(it.index, it.value.trimStart()) }
-        .toList()
 
     for (entry in filtered) {
         val line = entry.value
@@ -948,7 +876,7 @@ private fun optimizeCmpZeroToTst(lines: List<String>, allPretrimmed: List<String
         val dst = parts[1].trim().lowercase()
         if (!dst.isDataReg())
             continue
-        val originalLine = lines.getOrNull(entry.index) ?: allPretrimmed[entry.index]
+        val originalLine = lines[entry.index]
         val indent = originalLine.takeWhile { it.isWhitespace() }
         val label = keepLabel(originalLine)
         val labelPrefix = if (label.isNotEmpty()) "$label  " else ""
@@ -976,16 +904,34 @@ private class TrimmedLine(val value: String, val trimmed: String, val index: Int
     val instruction: String = trimmed.instructionPart()
 }
 
+private fun isEquateLine(line: String): Boolean {
+    val code = line.substringBefore(';')
+    val eq = code.indexOf('=')
+    if (eq <= 0 || ':' in code) return false
+    val name = code.substring(0, eq).trimEnd()
+    if (name.isEmpty()) return false
+    return name.none { it.isWhitespace() } && (name[0].isLetter() || name[0] == '_' || name[0] == '.')
+}
+
+private fun filteredLines(pretrimmed: List<String>): List<IndexedValue<String>> {
+    val result = ArrayList<IndexedValue<String>>(pretrimmed.size)
+    for ((index, line) in pretrimmed.withIndex()) {
+        if (line.isBlank()) continue
+        if (line.startsWith(';')) continue
+        if (isEquateLine(line)) continue
+        result.add(IndexedValue(index, line))
+    }
+    return result
+}
+
 /**
  * The instruction windows of the given size, one list per window.
  *
  * Materialized once per caller: the same sequence is consumed by every pass in a round, so a lazy
  * sequence would re-parse every line once per pass.
  */
-private fun getLinesBy(pretrimmed: MutableList<String>, originalLines: MutableList<String>, windowSize: Int): List<List<TrimmedLine>> =
-    pretrimmed.withIndex()
-        .filter { it.value.isNotBlank() && !it.value.startsWith(';') }
-        .map { TrimmedLine(originalLines[it.index], it.value, it.index) }
+private fun getLinesBy(filt: List<IndexedValue<String>>, originalLines: List<String>, windowSize: Int): List<List<TrimmedLine>> =
+    filt.map { TrimmedLine(originalLines[it.index], it.value, it.index) }
         .windowed(windowSize, partialWindows = false)
 
 private fun applyModifications(modifications: List<Modification>, lines: MutableList<String>, pretrimmed: MutableList<String>) {
@@ -1302,11 +1248,7 @@ private fun String.instrSize(): Char {
  * ADD sets it on overflow), but compiler-generated code never reads V after
  * a shift. Cheaper and smaller on 68000. Only immediate #1.
  */
-private fun optimizeLslOneToDouble(lines: List<String>, allPretrimmed: List<String>): List<Modification> {
-    val filtered = allPretrimmed.withIndex()
-        .filter { it.value.isNotBlank() && !it.value.trimStart().startsWith(';') }
-        .map { IndexedValue(it.index, it.value.trimStart()) }
-        .toList()
+private fun optimizeLslOneToDouble(lines: List<String>, filtered: List<IndexedValue<String>>): List<Modification> {
 
     val mods = mutableListOf<Modification>()
 
@@ -1326,7 +1268,7 @@ private fun optimizeLslOneToDouble(lines: List<String>, allPretrimmed: List<Stri
         val dst = parts[1].trim()
         if (!dst.isDataReg())
             continue
-        val originalLine = lines.getOrNull(entry.index) ?: allPretrimmed[entry.index]
+        val originalLine = lines[entry.index]
         val originalIndent = originalLine.takeWhile { it.isWhitespace() }
         val label = keepLabel(entry.value)
         val labelPrefix = if (label.isNotEmpty()) "$label  " else ""
@@ -1380,11 +1322,8 @@ private fun isRegisterNameChar(c: Char): Boolean =
  * labels and control transfers, where an outside jump could enter with register expectations
  * we cannot see.
  */
-private fun optimizeRedundantStagedMove(allPretrimmed: List<String>): List<Modification> {
+private fun optimizeRedundantStagedMove(filt: List<IndexedValue<String>>): List<Modification> {
     val mods = mutableListOf<Modification>()
-    val filt = allPretrimmed.withIndex()
-        .filter { it.value.isNotBlank() && !it.value.startsWith(';') }
-        .map { IndexedValue(it.index, it.value.trimStart()) }
 
     for ((pos, entry) in filt.withIndex()) {
         val stage = entry.value
@@ -1433,11 +1372,8 @@ private fun optimizeRedundantStagedMove(allPretrimmed: List<String>): List<Modif
  * address with identical flags. Replaces the trio with that single add when neither staged
  * data register is read afterwards before it is redefined, and the three lines carry no labels.
  */
-private fun optimizeStagedAddCollapse(lines: List<String>, allPretrimmed: List<String>): List<Modification> {
+private fun optimizeStagedAddCollapse(lines: List<String>, filt: List<IndexedValue<String>>): List<Modification> {
     val mods = mutableListOf<Modification>()
-    val filt = allPretrimmed.withIndex()
-        .filter { it.value.isNotBlank() && !it.value.startsWith(';') }
-        .map { IndexedValue(it.index, it.value.trimStart()) }
 
     for (i in 0 until filt.size - 2) {
         val l1 = filt[i].value
@@ -1503,8 +1439,8 @@ private fun optimizeStagedAddCollapse(lines: List<String>, allPretrimmed: List<S
  * overwritten without reading its old value before any read, or every path exits first.
  * Conservative: unknown writes, operand-less instructions, or a bounded scan that runs out mean alive.
  */
-private fun provenDeadAfter(filt: List<IndexedValue<String>>, pos: Int, reg: String): Boolean =
-    provenDeadAfter(filt, pos, reg, buildLabelMap(filt), 0, mutableSetOf())
+private fun provenDeadAfter(filt: List<IndexedValue<String>>, pos: Int, reg: String, labelMap: Map<String, Int>): Boolean =
+    provenDeadAfter(filt, pos, reg, labelMap, 0, mutableSetOf())
 
 private fun buildLabelMap(filt: List<IndexedValue<String>>): Map<String, Int> {
     val map = linkedMapOf<String, Int>()
@@ -1641,11 +1577,8 @@ private fun registerUnreadBeforeRedefinition(filt: List<IndexedValue<String>>, p
  * are saved (intermediate labels stay reachable by fall-through); this is a
  * runtime-only win.
  */
-private fun optimizeBranchToBranchChain(lines: List<String>, allPretrimmed: List<String>): List<Modification> {
+private fun optimizeBranchToBranchChain(lines: List<String>, filt: List<IndexedValue<String>>): List<Modification> {
     val mods = mutableListOf<Modification>()
-    val filt = allPretrimmed.withIndex()
-        .filter { it.value.isNotBlank() && !it.value.startsWith(';') }
-        .map { IndexedValue(it.index, it.value.trimStart()) }
     val labelMap = buildLabelMap(filt)
 
     for (pos in filt.indices) {
@@ -1694,11 +1627,9 @@ private fun optimizeBranchToBranchChain(lines: List<String>, allPretrimmed: List
  * symbol destination (`move.l d0,p8b_txt.p8v_fmt_value_l`) and the frame slot
  * destination (`move.w d4,-4(a5)`).
  */
-private fun optimizeSourceStagingBeforeStore(lines: List<String>, allPretrimmed: List<String>): List<Modification> {
+private fun optimizeSourceStagingBeforeStore(lines: List<String>, filt: List<IndexedValue<String>>): List<Modification> {
     val mods = mutableListOf<Modification>()
-    val filt = allPretrimmed.withIndex()
-        .filter { it.value.isNotBlank() && !it.value.startsWith(';') }
-        .map { IndexedValue(it.index, it.value.trimStart()) }
+    val labelMap = buildLabelMap(filt)
 
     for (pos in 0 until filt.size - 1) {
         val l1 = filt[pos].value
@@ -1725,7 +1656,7 @@ private fun optimizeSourceStagingBeforeStore(lines: List<String>, allPretrimmed:
         if (dst.lowercase().contains(staged)) continue
         if (src.lowercase().contains(staged)) continue
         // the staged register must be dead after the store
-        if (!provenDeadAfter(filt, pos + 2, staged)) continue
+        if (!provenDeadAfter(filt, pos + 2, staged, labelMap)) continue
 
         val indent = lines[filt[pos].index].takeWhile { it == ' ' }.ifEmpty { "        " }
         val label = keepLabel(l1)
@@ -1746,11 +1677,8 @@ private fun optimizeSourceStagingBeforeStore(lines: List<String>, allPretrimmed:
  *     move.w d0,dK        <- removed
  *     add.w  d0,d0        ; reads d0 directly and defines N/Z/V/C
  */
-private fun optimizeDeadZeroExtendWriteback(allPretrimmed: List<String>): List<Modification> {
+private fun optimizeDeadZeroExtendWriteback(filt: List<IndexedValue<String>>): List<Modification> {
     val mods = mutableListOf<Modification>()
-    val filt = allPretrimmed.withIndex()
-        .filter { it.value.isNotBlank() && !it.value.startsWith(';') }
-        .map { IndexedValue(it.index, it.value.trimStart()) }
 
     for (pos in 0 until filt.size - 3) {
         val l1 = filt[pos].value
@@ -1785,11 +1713,8 @@ private fun optimizeDeadZeroExtendWriteback(allPretrimmed: List<String>): List<M
  * The staged register must be dead after the push, and an intervening instruction must have
  * overwritten the flags the removed move set.
  */
-private fun optimizePeaForStackArgs(lines: List<String>, allPretrimmed: List<String>): List<Modification> {
+private fun optimizePeaForStackArgs(lines: List<String>, filt: List<IndexedValue<String>>): List<Modification> {
     val mods = mutableListOf<Modification>()
-    val filt = allPretrimmed.withIndex()
-        .filter { it.value.isNotBlank() && !it.value.startsWith(';') }
-        .map { IndexedValue(it.index, it.value.trimStart()) }
     val symbolImmediate = Regex("""^#[A-Za-z_.][A-Za-z0-9_.$@]*$""")
 
     for (pos in 0 until filt.size - 1) {
@@ -1846,11 +1771,9 @@ private fun optimizePeaForStackArgs(lines: List<String>, allPretrimmed: List<Str
  * scratch bounce) only one register's liveness has to be proven, so this also folds when
  * a conditional branch follows immediately - the usual case in pointer-indexed loops.
  */
-private fun optimizeStagedAddPair(lines: List<String>, allPretrimmed: List<String>): List<Modification> {
+private fun optimizeStagedAddPair(lines: List<String>, filt: List<IndexedValue<String>>): List<Modification> {
     val mods = mutableListOf<Modification>()
-    val filt = allPretrimmed.withIndex()
-        .filter { it.value.isNotBlank() && !it.value.startsWith(';') }
-        .map { IndexedValue(it.index, it.value.trimStart()) }
+    val labelMap = buildLabelMap(filt)
 
     for (pos in 0 until filt.size - 1) {
         val l1 = filt[pos].value
@@ -1876,7 +1799,7 @@ private fun optimizeStagedAddPair(lines: List<String>, allPretrimmed: List<Strin
         if (o2[1].lowercase() == staged) continue
 
         // the staged register must be dead after the add
-        if (!provenDeadAfter(filt, pos + 2, staged)) continue
+        if (!provenDeadAfter(filt, pos + 2, staged, labelMap)) continue
         // the removed move set N/Z; the ADDA replacement sets no flags.
         if (l1.instructionName() == "move.l" && !flagsDeadAfter(filt, pos + 2)) continue
 
@@ -1901,11 +1824,9 @@ private fun optimizeStagedAddPair(lines: List<String>, allPretrimmed: List<Strin
  * Both final forms set exactly the flags the pair set (the load's flag write was already
  * overwritten by the compare), and dK must be dead after the compare.
  */
-private fun optimizeLoadIntoCompare(lines: List<String>, allPretrimmed: List<String>): List<Modification> {
+private fun optimizeLoadIntoCompare(lines: List<String>, filt: List<IndexedValue<String>>): List<Modification> {
     val mods = mutableListOf<Modification>()
-    val filt = allPretrimmed.withIndex()
-        .filter { it.value.isNotBlank() && !it.value.startsWith(';') }
-        .map { IndexedValue(it.index, it.value.trimStart()) }
+    val labelMap = buildLabelMap(filt)
 
     for (pos in 0 until filt.size - 1) {
         val l1 = filt[pos].value
@@ -1939,7 +1860,7 @@ private fun optimizeLoadIntoCompare(lines: List<String>, allPretrimmed: List<Str
         } ?: continue
 
         // the loaded register must be dead after the compare
-        if (!provenDeadAfter(filt, pos + 2, loaded)) continue
+        if (!provenDeadAfter(filt, pos + 2, loaded, labelMap)) continue
 
         val indent = lines[filt[pos].index].takeWhile { it == ' ' }.ifEmpty { "        " }
         val label = keepLabel(l1)
@@ -1974,11 +1895,9 @@ private fun optimizeLoadIntoCompare(lines: List<String>, allPretrimmed: List<Str
  * The removed `add.l` set flags; the fold requires the very next instruction to set flags
  * itself, so no consumer can observe them.
  */
-private fun optimizeIndexedPointerLea(lines: List<String>, allPretrimmed: List<String>, cpu: CpuType): List<Modification> {
+private fun optimizeIndexedPointerLea(lines: List<String>, filt: List<IndexedValue<String>>, cpu: CpuType): List<Modification> {
     val mods = mutableListOf<Modification>()
-    val filt = allPretrimmed.withIndex()
-        .filter { it.value.isNotBlank() && !it.value.startsWith(';') }
-        .map { IndexedValue(it.index, it.value.trimStart()) }
+    val labelMap = buildLabelMap(filt)
     val scaled = cpu >= CpuType.M68020
 
     fun flagMaskAfter(pos: Int): Boolean {
@@ -2027,7 +1946,7 @@ private fun optimizeIndexedPointerLea(lines: List<String>, allPretrimmed: List<S
             val o5 = l5.operandsList()
             if (o5 != null && o5.size == 2 && o5[0].lowercase().isAddressReg() && o5[1].lowercase() == addrT && o5[0].lowercase() != addrT && flagMaskAfter(pos + 5)) {
                 // removing the scale changes idxReg from scaled to unscaled for later readers.
-                if (scaled && !provenDeadAfter(filt, pos + 5, idxReg)) { pos++; continue }
+                if (scaled && !provenDeadAfter(filt, pos + 5, idxReg, labelMap)) { pos++; continue }
                 mods.add(Modification(filt[pos + 3].index, true, null))   // movea
                 mods.add(Modification(filt[pos + 4].index, false, indent + leaLine(o5[0].lowercase())))
                 if (scaled) mods.add(Modification(filt[pos + 2].index, true, null))   // scale
@@ -2047,8 +1966,8 @@ private fun optimizeIndexedPointerLea(lines: List<String>, allPretrimmed: List<S
                 val staged = o5[1].lowercase()
                 if (staged.isDataReg() && staged != idxReg && o6[0].lowercase() == staged &&
                     !base.contains(staged) && !base.contains(idxReg) && !base.contains(addrT) &&
-                    provenDeadAfter(filt, pos + 6, staged) && flagMaskAfter(pos + 6) &&
-                    (!scaled || provenDeadAfter(filt, pos + 6, idxReg))) {
+                    provenDeadAfter(filt, pos + 6, staged, labelMap) && flagMaskAfter(pos + 6) &&
+                    (!scaled || provenDeadAfter(filt, pos + 6, idxReg, labelMap))) {
                     if (base.isAddressReg()) {
                         // base was staged through a data register: lea straight off the address register
                         mods.add(Modification(filt[pos + 3].index, true, null))   // movea

@@ -3092,7 +3092,7 @@ internal class AstChecker(private val program: Program,
                     if(cast==null || !cast.isValid)
                         -9999999
                     else
-                        cast.valueOrZero().number
+                        cast.valueOrZero().number.toInt()
                 }
                 is StaticStructInitializer -> it.structname.hashCode() and 0xffff
                 is MemorySlabRef -> it.slabName.hashCode() and 0xffff
@@ -3102,16 +3102,16 @@ internal class AstChecker(private val program: Program,
         val correct: Boolean
         when {
             targetDt.isUnsignedByteArray -> {
-                correct = array.all { it in 0..255 }
+                correct = array.all { it >= 0 && it <= 255 }
             }
             targetDt.isSignedByteArray -> {
-                correct = array.all { it in -128..127 }
+                correct = array.all { it >= -128 && it <= 127 }
             }
             targetDt.isUnsignedWordArray || targetDt.isSplitUnsignedWordArray -> {
-                correct = array.all { (it in 0..65535) }
+                correct = array.all { it >= 0 && it <= 65535 }
             }
             targetDt.isSignedWordArray || targetDt.isSplitSignedWordArray -> {
-                correct = array.all { it in -32768..32767 }
+                correct = array.all { it >= -32768 && it <= 32767 }
             }
             targetDt.isBoolArray -> {
                 correct = array.all { it==0 || it==1 }
