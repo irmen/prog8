@@ -442,8 +442,8 @@ main {
         val optimized = resOpt!!
         val p8ir = optimized.compilationOptions.outputDir.resolve("${optimized.compilerAst.name}.p8ir").toFile().readText()
         // check that the optimized IR uses the fused ops (single type specifier, no second type field)
-        (p8ir.contains("loadp_inc.b") || p8ir.contains("loadp_inc")) shouldBe true
-        (p8ir.contains("storep_inc.b") || p8ir.contains("storep_inc")) shouldBe true
+        p8ir.contains("loadp_inc.b") shouldBe true
+        p8ir.contains("storep_inc.b") shouldBe true
         // and that the m68k assembly uses post-increment addressing (a0)+
         val asm = optimized.compilationOptions.outputDir.resolve("${optimized.compilerAst.name}.asm").toFile().readText()
         val lines = asm.lines().map { it.trim() }
@@ -451,6 +451,69 @@ main {
         // cx16 must still compile (fallback lowers loadp_inc to $22 indirect + inc)
         val resCx16 = compileText(prog8.code.target.Cx16Target(), optimize = true, src, outputDir, writeAssembly = true, assemble = false)
         resCx16 shouldNotBe null
+    }
+
+    test("pointer pre-decrement fuses to -(a0) on qemu68k") {
+        // #5.5: decm+loadm+loadi and decm+loadm+storei on same pointer variable
+        // should fuse to loadp_dec/storep_dec and lower to m68k -(a0)
+        val src = """
+            main {
+                sub start() {
+                    ubyte[4] @shared src = [1,2,3,4]
+                    ubyte[4] @shared dst = [0,0,0,0]
+                    pointer pSrc = &src
+                    pointer pDst = &dst
+                    ubyte i
+                    for i in 0 to 3 {
+                        pSrc--
+                        pDst--
+                        @(pDst) = @(pSrc)
+                    }
+                    ubyte @shared dummy = dst[0]
+                }
+            }"""
+        // without optimization the peephole is disabled, so no pre-dec fusion
+        val resNoOpt = compileText(Qemu68kTarget(), optimize = false, src, outputDir, writeAssembly = true, assemble = false)
+        resNoOpt shouldNotBe null
+        // with optimization the IR should contain the new pre-dec ops
+        val resOpt = compileText(Qemu68kTarget(), optimize = true, src, outputDir, writeAssembly = true, assemble = false)
+        resOpt shouldNotBe null
+        val optimized = resOpt!!
+        val p8ir = optimized.compilationOptions.outputDir.resolve("${optimized.compilerAst.name}.p8ir").toFile().readText()
+        p8ir.contains("loadp_dec.b") shouldBe true
+        p8ir.contains("storep_dec.b") shouldBe true
+        // and that the m68k assembly uses pre-decrement addressing -(a0)
+        val asm = optimized.compilationOptions.outputDir.resolve("${optimized.compilerAst.name}.asm").toFile().readText()
+        val lines = asm.lines().map { it.trim() }
+        lines.any { it.contains("-(a0)") } shouldBe true
+        // cx16 must still compile (fallback lowers loadp_dec to decrement + $22 indirect)
+        val resCx16 = compileText(prog8.code.target.Cx16Target(), optimize = true, src, outputDir, writeAssembly = true, assemble = false)
+        resCx16 shouldNotBe null
+    }
+
+    test("typed word pointer pre-decrement fuses subim to -(a0) on qemu68k") {
+        val src = """
+            main {
+                sub start() {
+                    uword[4] @shared src = [1,2,3,4]
+                    uword[4] @shared dst = [0,0,0,0]
+                    ^^uword pSrc = &src
+                    ^^uword pDst = &dst
+                    uword @shared x
+                    pSrc--
+                    x = pSrc^^
+                    pDst--
+                    pDst^^ = x
+                }
+            }"""
+        val resOpt = compileText(Qemu68kTarget(), optimize = true, src, outputDir, writeAssembly = true, assemble = false)
+        resOpt shouldNotBe null
+        val optimized = resOpt!!
+        val p8ir = optimized.compilationOptions.outputDir.resolve("${optimized.compilerAst.name}.p8ir").toFile().readText()
+        p8ir.contains("loadp_dec.w") shouldBe true
+        p8ir.contains("storep_dec.w") shouldBe true
+        val asm = optimized.compilationOptions.outputDir.resolve("${optimized.compilerAst.name}.asm").toFile().readText()
+        asm.lines().any { it.trim().contains("-(a0)") } shouldBe true
     }
 
     test("struct and union type symbols are emitted for inline asm on m68k") {

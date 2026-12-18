@@ -318,6 +318,27 @@ internal fun AsmGen.translateLoadStore(
             invalidateD0CacheForAddress(target)
         }
 
+        Opcode.LOADP_DEC -> {
+            val dst = insn.requireIntDest().intNumber
+            // a -= sizeof(type); r1 = *a
+            val target = resolveMemory(insn.requireMemory())
+            emitLine("move.l  $target, $SCRATCH_A0")
+            emitMoveToIntRegister("-($SCRATCH_A0)", dst, type)
+            emitLine("move.l  $SCRATCH_A0, $target")
+            invalidateD0CacheForSlot(dst)
+            invalidateD0CacheForAddress(target)
+        }
+
+        Opcode.STOREP_DEC -> {
+            val value = insn.requireIntSourceA().intNumber
+            // a -= sizeof(type); *a = r1
+            val target = resolveMemory(insn.requireMemory())
+            emitLine("move.l  $target, $SCRATCH_A0")
+            emitLine("move$s  ${operand(value)}, -($SCRATCH_A0)")
+            emitLine("move.l  $SCRATCH_A0, $target")
+            invalidateD0CacheForAddress(target)
+        }
+
         else -> error("Unknown load/store opcode: ${insn.opcode}")
     }
 }

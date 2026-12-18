@@ -153,7 +153,7 @@ class TestVmOperandSchema: FunSpec({
         vm.registers.setUW(srcBReg, 7u)
         vm.registers.setFloat(srcAReg, 100.0)
         vm.registers.setFloat(srcBReg, 7.0)
-        // the pointer variable that LOADP_INC/STOREP_INC dereference
+        // the pointer variable that LOADP_INC/STOREP_INC/LOADP_DEC/STOREP_DEC dereference
         vm.memory.setSL(dataAddress, 0x3000)
         // enough bytes on the value stack for POP of any width
         repeat(16) { vm.valueStack.add(0u) }

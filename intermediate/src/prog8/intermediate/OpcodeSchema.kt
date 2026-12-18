@@ -415,6 +415,18 @@ object OpcodeSchemas {
                 mem(MemoryKind.DIRECT, MemoryEffect.READ_WRITE)
             )
         }
+        define(Opcode.LOADP_DEC, "BWL", memoryEffect = MemoryEffect.READ_WRITE) {
+            listOf(
+                ireg(InstructionSlot.DEST, OperandRole.RESULT, OperandDirection.DEF),
+                mem(MemoryKind.DIRECT, MemoryEffect.READ_WRITE)
+            )
+        }
+        define(Opcode.STOREP_DEC, "BWL", memoryEffect = MemoryEffect.READ_WRITE) {
+            listOf(
+                ireg(InstructionSlot.SRC_A, OperandRole.VALUE, OperandDirection.USE),
+                mem(MemoryKind.DIRECT, MemoryEffect.READ_WRITE)
+            )
+        }
 
         // ---- control flow ----
 

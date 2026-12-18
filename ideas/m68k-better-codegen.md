@@ -109,22 +109,16 @@ complexity/impact.
   pointer-indexed loops.
 - **Effort**: large.
 
-### 5.5 Pre-decrement load/store: `LOADP_DEC` / `STOREP_DEC`
-- **Problem**: backward traversal and stack-like access currently need a
-  separate decrement plus a load or store. M68K can do this in one
-  instruction with pre-decrement addressing, but the IR only has the
-  post-increment pair `LOADP_INC`/`STOREP_INC`. 
-- **Fix**: add `LOADP_DEC` and `STOREP_DEC`, mirroring `LOADP_INC` and
-  `STOREP_INC`. Semantics: decrement the pointer by `sizeof(type)` first,
-  then load or store at the new address. M68K lowers this to `move.s (-(An)),Dn`
-  or `move.s Dn,-(An)` (with staging if the pointer is not already in an
-  address register). new6502 lowers it to decrement plus indirect access.
-- Scope/gate: shared `intermediate` change - new opcodes, `IRTextCodec`,
-  reader/writer, validation, VM interpreter, and both codegens.
-- 68000 and 68020+ both support pre-decrement addressing.
-- **Benefit**: one IR instruction and one M68K instruction instead of a
-  separate decrement plus access; simpler codegen for backward walks.
-- **Effort**: medium.
+### 5.5 Pre-decrement load/store: `LOADP_DEC` / `STOREP_DEC` [DONE]
+- **Done.** `LOADP_DEC`/`STOREP_DEC` are in the IR schema, IR text codec,
+  VM, m68k (lowering to `-(a0)`), new6502 (decrement plus indirect
+  access), and the IR peephole optimizer (`fusePointerPreDec`, matching
+  `decm`/`subim` decrements plus the access).
+- Tests: `TestVm` ("vm execution: LOADP_DEC/STOREP_DEC pre-decrement the
+  pointer before the access"), `TestIRPeepholeOpt` pointer pre-decrement
+  fusion cases, and `TestM68k` ("pointer pre-decrement fuses to -(a0)
+  on qemu68k", "typed word pointer pre-decrement fuses subim to -(a0)
+  on qemu68k").
 
 ### 5.4 Memory-based multi-value return convention [low priority]
 - **Problem**: multi-return subroutines return their values in d0, d1, d2, ...

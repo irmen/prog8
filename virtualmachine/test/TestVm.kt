@@ -313,6 +313,39 @@ class TestVm: FunSpec( {
         vm.registers.getFloat(RegisterNum(3)) shouldBe 3.14
     }
 
+    test("vm execution: LOADP_DEC/STOREP_DEC pre-decrement the pointer before the access") {
+        val program = IRProgram("test", IRSymbolTable(), getTestOptions(), VMTarget())
+        val block = IRBlock("main", false, IRBlock.Options(), Position.DUMMY)
+        val startSub = IRSubroutine("main.test", emptyList(), emptyList(), Position.DUMMY)
+        val code = IRCodeChunk(startSub.label, null)
+
+        code += IRInstructions.loadMemory(Opcode.LOADP_DEC, IRDataType.WORD, 1, IRMemory.direct(2000u))
+        code += IRInstructions.storeMemory(Opcode.STOREP_DEC, IRDataType.WORD, 2, IRMemory.direct(2000u))
+        code += IRInstructions.loadMemory(Opcode.LOADP_DEC, IRDataType.BYTE, 3, IRMemory.direct(2010u))
+        code += IRInstructions.storeMemory(Opcode.STOREP_DEC, IRDataType.BYTE, 4, IRMemory.direct(2010u))
+        code += IRInstructions.returnVoid()
+
+        startSub += code
+        block += startSub
+        program.addBlock(block)
+
+        val vm = VirtualMachine(program)
+        vm.memory.setSL(2000u, 3004)
+        vm.memory.setUW(3002u, 0x1234u)
+        vm.registers.setUW(2, 0x5678u)
+        vm.memory.setSL(2010u, 4008)
+        vm.memory.setUB(4007u, 0x9au)
+        vm.registers.setUB(4, 0xbcu)
+        vm.run(false)
+
+        vm.registers.getUW(1) shouldBe 0x1234u
+        vm.memory.getSL(2000u) shouldBe 3000
+        vm.memory.getUW(3000u) shouldBe 0x5678u
+        vm.registers.getUB(3) shouldBe 0x9au
+        vm.memory.getSL(2010u) shouldBe 4006
+        vm.memory.getUB(4006u) shouldBe 0xbcu
+    }
+
     test("vm register usage: LOADX") {
         val program = IRProgram("test", IRSymbolTable(), getTestOptions(), VMTarget())
         val block = IRBlock("main", false, IRBlock.Options(), Position.DUMMY)

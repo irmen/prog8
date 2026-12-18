@@ -1665,6 +1665,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
             Opcode.LOADMZ, Opcode.LOADMS, Opcode.LOADMZL, Opcode.LOADMSL,
             Opcode.LOADIZ, Opcode.LOADIS, Opcode.LOADIZL, Opcode.LOADISL,
             Opcode.LOADP_INC, Opcode.STOREP_INC,
+            Opcode.LOADP_DEC, Opcode.STOREP_DEC,
             Opcode.STOREM, Opcode.STOREX, Opcode.STOREZM, Opcode.STOREZI, Opcode.STOREIM, Opcode.STOREZX, Opcode.STOREHR, Opcode.STOREI,
             Opcode.LOADHFACZERO, Opcode.LOADHFACONE,
             Opcode.STOREHFACZERO, Opcode.STOREHFACONE ->

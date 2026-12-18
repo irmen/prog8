@@ -266,12 +266,119 @@ internal fun AsmGen.translateLoadStore(insn: IRInstruction, nextInstruction: IRI
             }
         }
 
+        Opcode.LOADP_DEC -> {
+            val dst = insn.requireIntDest().intNumber
+            val ptrVar = resolveAddress(insn.requireMemory())
+            // ptrVar -= sizeof(type); r1 = *ptrVar  (pre-dec)
+            decrementPointerVar(ptrVar, type)
+            emitLine("lda  $ptrVar")
+            emitLine("sta  $ZP_TEMP")
+            emitLine("lda  ${ptrVar}+1")
+            emitLine("sta  ${ZP_TEMP}+1")
+            emitLine("ldy  #0")
+            when (type) {
+                IRDataType.BYTE -> {
+                    emitLine("lda  ($ZP_TEMP),y")
+                    emitLine("sta  ${regAddr(dst)}")
+                }
+                IRDataType.WORD, IRDataType.POINTER -> {
+                    emitLine("lda  ($ZP_TEMP),y")
+                    emitLine("sta  ${regAddr(dst)}")
+                    emitLine("iny")
+                    emitLine("lda  ($ZP_TEMP),y")
+                    emitLine("sta  ${regAddr(dst)}+1")
+                }
+                IRDataType.LONG -> {
+                    emitLine("lda  ($ZP_TEMP),y")
+                    emitLine("sta  ${regAddr(dst)}")
+                    emitLine("iny")
+                    emitLine("lda  ($ZP_TEMP),y")
+                    emitLine("sta  ${regAddr(dst)}+1")
+                    emitLine("iny")
+                    emitLine("lda  ($ZP_TEMP),y")
+                    emitLine("sta  ${regAddr(dst)}+2")
+                    emitLine("iny")
+                    emitLine("lda  ($ZP_TEMP),y")
+                    emitLine("sta  ${regAddr(dst)}+3")
+                }
+            }
+        }
+
+        Opcode.STOREP_DEC -> {
+            val src = insn.requireIntSourceA().intNumber
+            val ptrVar = resolveAddress(insn.requireMemory())
+            // ptrVar -= sizeof(type); *ptrVar = r1  (pre-dec)
+            decrementPointerVar(ptrVar, type)
+            emitLine("lda  $ptrVar")
+            emitLine("sta  $ZP_TEMP")
+            emitLine("lda  ${ptrVar}+1")
+            emitLine("sta  ${ZP_TEMP}+1")
+            emitLine("ldy  #0")
+            when (type) {
+                IRDataType.BYTE -> {
+                    emitLine("lda  ${regAddr(src)}")
+                    emitLine("sta  ($ZP_TEMP),y")
+                }
+                IRDataType.WORD, IRDataType.POINTER -> {
+                    emitLine("lda  ${regAddr(src)}")
+                    emitLine("sta  ($ZP_TEMP),y")
+                    emitLine("iny")
+                    emitLine("lda  ${regAddr(src)}+1")
+                    emitLine("sta  ($ZP_TEMP),y")
+                }
+                IRDataType.LONG -> {
+                    emitLine("lda  ${regAddr(src)}")
+                    emitLine("sta  ($ZP_TEMP),y")
+                    emitLine("iny")
+                    emitLine("lda  ${regAddr(src)}+1")
+                    emitLine("sta  ($ZP_TEMP),y")
+                    emitLine("iny")
+                    emitLine("lda  ${regAddr(src)}+2")
+                    emitLine("sta  ($ZP_TEMP),y")
+                    emitLine("iny")
+                    emitLine("lda  ${regAddr(src)}+3")
+                    emitLine("sta  ($ZP_TEMP),y")
+                }
+            }
+        }
+
         Opcode.LOADHFACZERO -> TODO("LOADHFACZERO (float)")
         Opcode.LOADHFACONE -> TODO("LOADHFACONE (float)")
         Opcode.STOREHFACZERO -> TODO("STOREHFACZERO (float)")
         Opcode.STOREHFACONE -> TODO("STOREHFACONE (float)")
 
         else -> error("Unknown load/store opcode: ${insn.opcode}")
+    }
+}
+
+private fun AsmGen.decrementPointerVar(ptrVar: String, type: IRDataType) {
+    when (type) {
+        IRDataType.BYTE -> {
+            emitLine("lda  $ptrVar")
+            emitLine("bne  +")
+            emitLine("dec  ${ptrVar}+1")
+            emitLine("+")
+            emitLine("dec  $ptrVar")
+        }
+        IRDataType.WORD, IRDataType.POINTER -> {
+            emitLine("lda  $ptrVar")
+            emitLine("sec")
+            emitLine("sbc  #2")
+            emitLine("sta  $ptrVar")
+            emitLine("bcs  +")
+            emitLine("dec  ${ptrVar}+1")
+            emitLine("+")
+        }
+        IRDataType.LONG -> {
+            emitLine("lda  $ptrVar")
+            emitLine("sec")
+            emitLine("sbc  #4")
+            emitLine("sta  $ptrVar")
+            emitLine("bcs  +")
+            emitLine("dec  ${ptrVar}+1")
+            emitLine("+")
+        }
+        IRDataType.FLOAT -> error("FLOAT pointer pre-decrement not supported")
     }
 }
 

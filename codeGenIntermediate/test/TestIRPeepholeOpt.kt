@@ -54,6 +54,20 @@ class TestIRPeepholeOpt: FunSpec({
         irProg.chunks().single().instructions.size shouldBe 1
     }
 
+    test("consecutive loadm/storem pairs to the same address are both removed") {
+        val irProg = makeIRProgram(listOf(
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.BYTE, 1, IRMemory.direct("a")),
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.BYTE, 1, IRMemory.direct("a")),
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.BYTE, 1, IRMemory.direct("a")),
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.BYTE, 1, IRMemory.direct("a")),
+            IRInstructions.returnVoid()
+        ))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.map { it.opcode } shouldBe listOf(Opcode.LOADM, Opcode.RETURN)
+    }
+
     test("remove jmp to label below but keep labels") {
         val c1 = IRCodeChunk("p8b_main.p8s_start", null)
         c1 += IRInstructions.jump(codeLabel("label"))
@@ -809,6 +823,103 @@ class TestIRPeepholeOpt: FunSpec({
         opt.optimize(true, ErrorReporterForTests())
         val instr = irProg.chunks().single().instructions
         instr.map { it.opcode } shouldBe listOf(Opcode.LOADM, Opcode.STOREI, Opcode.LOADM, Opcode.STOREM, Opcode.INCM, Opcode.INCM, Opcode.RETURN)
+    }
+
+    // ---- pointer pre-decrement fusion (LOADP_DEC / STOREP_DEC) ----
+
+    // The IR lowering of `p -= N; x = *p` / `p -= N; *p = x` on the 6502 targets:
+    // N decm instructions on the pointer variable, then loadm of the pointer, then the access.
+    // A store evaluates its value before loading the pointer, so a load sits between the
+    // decrements and the loadm in that case.
+    fun pDecSequence(accessOpcode: Opcode, accessType: IRDataType, numDecm: Int): List<IRInstruction> {
+        val instrs = mutableListOf<IRInstruction>()
+        repeat(numDecm) {
+            instrs += IRInstructions.memoryOp(Opcode.DECM, IRDataType.LONG, IRMemory.direct("p"))
+        }
+        if(accessOpcode == Opcode.STOREI)
+            instrs += IRInstructions.load(accessType, 1, 5)
+        instrs += IRInstructions.loadMemory(Opcode.LOADM, IRDataType.LONG, 7, IRMemory.direct("p"))
+        if(accessOpcode == Opcode.LOADI)
+            instrs += IRInstructions.loadMemory(Opcode.LOADI, accessType, 1, IRMemory.indirect(7))
+        else
+            instrs += IRInstructions.storeMemory(Opcode.STOREI, accessType, 1, IRMemory.indirect(7))
+        instrs += IRInstructions.returnVoid()
+        return instrs
+    }
+
+    test("storep_dec fusion consumes both decm of a p -= 2 before a word store") {
+        // STOREP_DEC.w decrements the pointer by 2, so both decm instructions must be consumed.
+        val irProg = makeIRProgram(pDecSequence(Opcode.STOREI, IRDataType.WORD, 2))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.map { it.opcode } shouldBe listOf(Opcode.LOAD, Opcode.STOREP_DEC, Opcode.RETURN)
+        instr[1].type shouldBe IRDataType.WORD
+        instr[1].requireMemory().symbolName shouldBe "p"
+    }
+
+    test("loadp_dec fusion consumes both decm of a p -= 2 before a word load") {
+        val irProg = makeIRProgram(pDecSequence(Opcode.LOADI, IRDataType.WORD, 2))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.map { it.opcode } shouldBe listOf(Opcode.LOADP_DEC, Opcode.RETURN)
+        instr[0].type shouldBe IRDataType.WORD
+        instr[0].requireMemory().symbolName shouldBe "p"
+    }
+
+    test("subim decrement before a word load fuses to loadp_dec") {
+        // On m68k a typed word pointer p-- lowers to subim.p #2 rather than two decm.
+        val irProg = makeIRProgram(listOf(
+            IRInstructions.memoryOpImmediate(Opcode.SUBIM, IRDataType.POINTER, IRMemory.direct("p"), 2),
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.POINTER, 7, IRMemory.direct("p")),
+            IRInstructions.loadMemory(Opcode.LOADI, IRDataType.WORD, 1, IRMemory.indirect(7)),
+            IRInstructions.returnVoid()
+        ))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.map { it.opcode } shouldBe listOf(Opcode.LOADP_DEC, Opcode.RETURN)
+        instr[0].type shouldBe IRDataType.WORD
+    }
+
+    test("p -= 1 before a word access is not fused") {
+        // A single decm before a word access is `p -= 1`, but the fused instruction would
+        // decrement the pointer by sizeof(word) = 2. The fusion must not apply.
+        val irProg = makeIRProgram(pDecSequence(Opcode.LOADI, IRDataType.WORD, 1))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.map { it.opcode } shouldBe listOf(Opcode.DECM, Opcode.LOADM, Opcode.LOADI, Opcode.RETURN)
+    }
+
+    test("p -= 2 before a byte access fuses and consumes one decm") {
+        // LOADP_DEC.b decrements by 1; one decm of the two is consumed, the other remains
+        // before it, so the total pointer decrement is still exactly 2.
+        val irProg = makeIRProgram(pDecSequence(Opcode.LOADI, IRDataType.BYTE, 2))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.map { it.opcode } shouldBe listOf(Opcode.DECM, Opcode.LOADP_DEC, Opcode.RETURN)
+        instr[1].type shouldBe IRDataType.BYTE
+    }
+
+    test("pointer fusion does not hoist the pre-decrement across a read of the pointer") {
+        // `p -= 1 ; q = p ; x = *p`: fusing would move the decrement to the access position,
+        // after `q = p`, which would then read the not-yet-decremented pointer.
+        val irProg = makeIRProgram(listOf(
+            IRInstructions.memoryOp(Opcode.DECM, IRDataType.LONG, IRMemory.direct("p")),
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.LONG, 9, IRMemory.direct("p")),
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.LONG, 9, IRMemory.direct("q")),
+            IRInstructions.loadMemory(Opcode.LOADM, IRDataType.LONG, 7, IRMemory.direct("p")),
+            IRInstructions.loadMemory(Opcode.LOADI, IRDataType.BYTE, 1, IRMemory.indirect(7)),
+            IRInstructions.returnVoid()
+        ))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.none { it.opcode == Opcode.LOADP_DEC || it.opcode == Opcode.STOREP_DEC } shouldBe true
+        instr.first().opcode shouldBe Opcode.DECM
     }
 
     // ---- redundant memory load elimination ----

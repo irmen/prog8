@@ -937,6 +937,7 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
             Opcode.LOADIZ, Opcode.LOADIS, Opcode.LOADIZL, Opcode.LOADISL,
             Opcode.STOREM, Opcode.STOREX, Opcode.STOREZM, Opcode.STOREZI, Opcode.STOREIM, Opcode.STOREZX, Opcode.STOREHR, Opcode.STOREI,
             Opcode.LOADP_INC, Opcode.STOREP_INC,
+            Opcode.LOADP_DEC, Opcode.STOREP_DEC,
             Opcode.LOADHFACZERO, Opcode.LOADHFACONE,
             Opcode.STOREHFACZERO, Opcode.STOREHFACONE -> translateLoadStore(insn, nextInstruction)
 

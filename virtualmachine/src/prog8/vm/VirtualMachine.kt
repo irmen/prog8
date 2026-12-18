@@ -295,6 +295,8 @@ class VirtualMachine(private val irProgram: IRProgram) {
             Opcode.LOADISL -> InsLOADISL(ins)
             Opcode.LOADP_INC -> InsLOADP_INC(ins)
             Opcode.STOREP_INC -> InsSTOREP_INC(ins)
+            Opcode.LOADP_DEC -> InsLOADP_DEC(ins)
+            Opcode.STOREP_DEC -> InsSTOREP_DEC(ins)
             Opcode.STOREM -> InsSTOREM(ins)
             Opcode.STOREX -> InsSTOREX(ins)
             Opcode.STOREI-> InsSTOREI(ins)
@@ -778,6 +780,48 @@ class VirtualMachine(private val irProgram: IRProgram) {
             else -> 0
         }
         memory.setSL(ptrVarAddr, (ptr + inc.toUInt()).toInt())
+        nextPc()
+    }
+
+    private fun InsLOADP_DEC(i: IRInstruction) {
+        val dest = i.requireDest().registerNumber
+        val ptrVarAddr = (i.requireMemory() as MemoryReference.Direct).resolvedAddress()
+        val dec = when(i.type!!) {
+            IRDataType.BYTE -> 1
+            IRDataType.WORD, IRDataType.POINTER -> if(i.type==IRDataType.POINTER && wordArrayIndex) 4 else 2
+            IRDataType.LONG -> 4
+            else -> 0
+        }
+        val ptr = (memory.getSL(ptrVarAddr) - dec).toUInt()
+        memory.setSL(ptrVarAddr, ptr.toInt())
+        when(i.type!!) {
+            IRDataType.BYTE -> registers.setUB(dest, memory.getUB(ptr))
+            IRDataType.WORD -> registers.setUW(dest, memory.getUW(ptr))
+            IRDataType.POINTER -> registers.setUL(dest, memory.getUL(ptr))
+            IRDataType.LONG -> registers.setSL(dest, memory.getSL(ptr))
+            IRDataType.FLOAT -> throw IllegalStateException("LOADP_DEC float not supported")
+        }
+        nextPc()
+    }
+
+    private fun InsSTOREP_DEC(i: IRInstruction) {
+        val src = i.requireSrcA().registerNumber
+        val ptrVarAddr = (i.requireMemory() as MemoryReference.Direct).resolvedAddress()
+        val dec = when(i.type!!) {
+            IRDataType.BYTE -> 1
+            IRDataType.WORD, IRDataType.POINTER -> if(i.type==IRDataType.POINTER && wordArrayIndex) 4 else 2
+            IRDataType.LONG -> 4
+            else -> 0
+        }
+        val ptr = (memory.getSL(ptrVarAddr) - dec).toUInt()
+        memory.setSL(ptrVarAddr, ptr.toInt())
+        when(i.type!!) {
+            IRDataType.BYTE -> memory.setUB(ptr, registers.getUB(src))
+            IRDataType.WORD -> memory.setUW(ptr, registers.getUW(src))
+            IRDataType.POINTER -> memory.setUL(ptr, registers.getUL(src))
+            IRDataType.LONG -> memory.setSL(ptr, registers.getSL(src))
+            IRDataType.FLOAT -> throw IllegalStateException("STOREP_DEC float not supported")
+        }
         nextPc()
     }
 
