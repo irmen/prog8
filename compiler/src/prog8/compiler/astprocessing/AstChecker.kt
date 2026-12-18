@@ -1950,14 +1950,19 @@ internal class AstChecker(private val program: Program,
         if(!rightDt.isNumeric && !rightDt.isString && !rightDt.isBool && !rightDt.isPointer)
             errors.err("invalid right operand type", expr.right.position)
         if(leftDt!=rightDt) {
+            val pointerVsUwordComparison = expr.operator in ComparisonOperators && options.compTarget.POINTER_MEM_SIZE > 2u
             if(leftDt.isPointer) {
                 if(!rightDt.isUnsignedWord && !rightDt.isLong && !rightDt.isPointer) {
                     errors.err("pointer arithmetic requires unsigned word or long operand", expr.right.position)
+                } else if(pointerVsUwordComparison && rightDt.isUnsignedWord) {
+                    errors.err("cannot compare $leftDt with uword on a 32-bit-pointer target; use an explicit typecast", expr.position)
                 }
             }
             else if(rightDt.isPointer) {
                 if(!leftDt.isUnsignedWord && !leftDt.isLong && !leftDt.isPointer) {
                     errors.err("pointer arithmetic requires unsigned word or long operand", expr.left.position)
+                } else if(pointerVsUwordComparison && leftDt.isUnsignedWord) {
+                    errors.err("cannot compare uword with $rightDt on a 32-bit-pointer target; use an explicit typecast", expr.position)
                 }
             }
             else if(leftDt.isString && rightDt.isInteger && expr.operator=="*") {

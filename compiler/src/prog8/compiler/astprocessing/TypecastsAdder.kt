@@ -213,6 +213,14 @@ class TypecastsAdder(val program: Program, val options: CompilationOptions, val 
                  if(expr.operator in ComparisonOperators) {
                     val pointerNumericType = options.compTarget.pointerType
                     val pointerNumericBasetype = options.compTarget.pointerBaseType
+                    // on 32-bit pointer targets, comparing a pointer with a uword value requires an explicit
+                    // typecast; leave the operands alone so the checker reports it instead of widening both
+                    if(options.compTarget.POINTER_MEM_SIZE > 2u) {
+                        val leftIsWordValue = leftDt.isUnsignedWord && expr.left !is NumericLiteral
+                        val rightIsWordValue = rightDt.isUnsignedWord && expr.right !is NumericLiteral
+                        if(leftDt.isPointer && rightIsWordValue || rightDt.isPointer && leftIsWordValue)
+                            return noModifications
+                    }
                     val modifications = mutableListOf<AstModification>()
                     if(leftDt.isNumeric && rightDt.isPointer) {
                         val cast = TypecastExpression(expr.right, pointerNumericType, true, expr.right.position)

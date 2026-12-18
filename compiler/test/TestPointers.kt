@@ -874,6 +874,49 @@ main {
         compileText(C64Target(), false, src, outputDir, writeAssembly = false) shouldNotBe null
     }
 
+    test("pointer-uword comparisons require explicit typecast on 32-bit targets") {
+        val src = """
+            main {
+                sub start() {
+                    ubyte @shared value = 42
+                    ^^ubyte @shared ptr = &&value
+                    uword @shared ptrAddr
+                    long @shared ptrLong
+                    bool @shared b
+                    b = ptr == ptrAddr
+                    b = ptrAddr == ptr
+                    b = ptr != ptrAddr
+                    b = ptr < ptrAddr
+                    b = ptr == ptrLong
+                    b = ptr == (ptrAddr as long)
+                    b = (ptr as uword) == ptrAddr
+                    b = ptr == 2000
+                }
+            }"""
+
+        for(target in listOf(Qemu68kTarget(), VMTarget())) {
+            val errors = ErrorReporterForTests()
+            compileText(target, false, src, outputDir, writeAssembly = false, errors = errors) shouldBe null
+            errors.errors.size shouldBe 4
+            errors.errors.all { it.contains("cannot compare") && it.contains("use an explicit typecast") } shouldBe true
+        }
+
+        val src16 = """
+            main {
+                sub start() {
+                    ubyte @shared value = 42
+                    ^^ubyte @shared ptr = &&value
+                    uword @shared ptrAddr
+                    bool @shared b
+                    b = ptr == ptrAddr
+                    b = ptrAddr == ptr
+                    b = ptr != ptrAddr
+                    b = ptr < ptrAddr
+                }
+            }"""
+        compileText(C64Target(), false, src16, outputDir, writeAssembly = false) shouldNotBe null
+    }
+
     test("pointer long compatibility") {
         val src="""
 main {

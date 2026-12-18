@@ -60,11 +60,6 @@ Dead Code Elimination bug in 64tass, for nested subroutines
 - Workaround: move nested subroutines to be top-level (block-level) subroutines instead (e.g. in gfx_lores.p8, the nested ``plot()`` inside ``line()`` caused unused ``line()`` to be included in programs that only used other gfx_lores functions like ``circle()``).
 
 
-Bugs
-^^^^
-- On 32-bit-pointer targets (virtual, m68k), comparing a pointer with an ``uword`` is still allowed without a typecast, inconsistent with the assignment rules that now reject implicit pointer-to-uword narrowing. Example that compiles cleanly on the virtual target: ``if &&v == someUword``. The checker allows pointer operands mixed with ``uword``/``long`` in ``AstChecker.visit(binaryExpression)`` (the ``pointer arithmetic requires unsigned word or long operand`` branch, around line 1952), so a 32-bit pointer gets compared against a possibly truncated 16-bit address with no diagnostic, while ``uword x = &&v`` correctly errors with "use an explicit typecast". Fix by requiring an explicit typecast for pointer-vs-uword comparisons when ``POINTER_MEM_SIZE > 2`` (pointer-vs-long stays allowed, as with assignments), and update the affected tests.
-
-
 Won't do's or deferred
 ^^^^^^^^^^^^^^^^^^^^^^
 - Deferred: support arrays-of-struct-instances as struct fields (e.g. ``struct Outer { Inner[4] inners }``). Currently rejected with an error.
