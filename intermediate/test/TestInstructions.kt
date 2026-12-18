@@ -122,6 +122,15 @@ class TestInstructions: FunSpec({
         val loadi = IRInstructions.loadMemory(Opcode.LOADI, IRDataType.BYTE, 3, IRMemory.indirect(4, 8))
         loadi.toString() shouldBe "loadi.b r3.b,[r4.p+8]"
 
+        val pointerIndexed = IRInstructions.loadMemory(
+            Opcode.LOADI, IRDataType.WORD, 3,
+            IRMemory.indirectIndexed(4, 5, IRDataType.WORD, scale = 2, displacement = 8)
+        )
+        pointerIndexed.toString() shouldBe "loadi.w r3.w,[r4.p+8+r5.w*2]"
+        pointerIndexed.opcode shouldBe Opcode.LOADI
+        pointerIndexed.uses shouldBe setOf(VirtualRegister.int(4), VirtualRegister.int(5))
+        pointerIndexed.definitions shouldBe setOf(VirtualRegister.int(3))
+
         val loadhr = IRInstructions.hardwareLoad(IRDataType.WORD, 5, CallingConventionSlot(10))
         loadhr.toString() shouldBe "loadhr.w r5.w,s10.w"
 

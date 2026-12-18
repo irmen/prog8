@@ -811,6 +811,11 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         }
     }
 
+    private fun loadIndexZeroExtendedToD0(idx: Int) {
+        val source = if (VirtualRegister.int(idx) in regAllocation) operand(idx) else regAddr(idx)
+        emitLoadD0ZeroExtendedFromAddress(source, if (regType(idx) == IRDataType.BYTE) IRDataType.BYTE else IRDataType.WORD)
+    }
+
     private fun addIndirectOffset(offset: Int) {
         when (offset) {
             in 1..8 -> emitLine("addq.l  #$offset, $SCRATCH_A0")
@@ -847,6 +852,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
             is MemoryReference.Direct -> memory.base
             is MemoryReference.Indexed -> memory.base
             is MemoryReference.Indirect -> return false
+            is MemoryReference.IndirectIndexed -> return false
         }
         return when (base) {
             is AddressBase.Absolute -> target.isIOAddress(base.address.value)
@@ -945,6 +951,49 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
                             else -> "($SCRATCH_A0,$idxPhys.w)"
                         }
                     }
+                }
+            }
+            is MemoryReference.IndirectIndexed -> {
+                val idx = memory.index.intNumber
+                val scale = memory.scale
+                val off = memory.displacement
+                val ptrPhys = operandAsAddressReg(memory.pointer)
+                val is020 = program.options.compTarget.cpu >= CpuType.M68020
+                // 68000 indexed addressing has only an 8-bit base displacement; 68020+ has a 16-bit one.
+                val maxInlineDisp = if (is020) 32767 else 127
+                val baseReg: String
+                val disp: Int
+                if (ptrPhys != null && off <= maxInlineDisp) {
+                    baseReg = ptrPhys
+                    disp = off
+                } else {
+                    loadPointerToA0(memory.pointer.intNumber)
+                    if (off > maxInlineDisp) {
+                        addIndirectOffset(off)
+                        disp = 0
+                    } else {
+                        disp = off
+                    }
+                    baseReg = SCRATCH_A0
+                }
+
+                // The index is zero-extended to 32 bits in d0 and used as .l: a .w index is sign-extended
+                // by the 68000/68020, which breaks offsets (index*scale) of 32768 and up.
+                loadIndexZeroExtendedToD0(idx)
+                val nativeScale = is020 && scale in setOf(2, 4, 8)
+                if (scale != 1 && !nativeScale) {
+                    when (scale) {
+                        2 -> emitLine("add.l  $SCRATCH_D0,$SCRATCH_D0")
+                        4 -> emitLine("lsl.l  #2, $SCRATCH_D0")
+                        8 -> emitLine("lsl.l  #3, $SCRATCH_D0")
+                        else -> emitLine("mulu.w  #$scale, $SCRATCH_D0")
+                    }
+                }
+                val indexText = if (nativeScale) "$SCRATCH_D0.l*$scale" else "$SCRATCH_D0.l"
+                if (forFloat) {
+                    if (disp == 0) "(0, $baseReg, $indexText)" else "($disp, $baseReg, $indexText)"
+                } else {
+                    if (disp == 0) "($baseReg,$indexText)" else "($disp,$baseReg,$indexText)"
                 }
             }
             is MemoryReference.Indirect -> {
@@ -1345,7 +1394,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         // Constant stores: fold a LOAD immediate used only by memory stores directly into the store.
         data class ConstantStore(val load: IRInstruction, val loadIndex: Int, val value: Int)
         val constantStores = mutableMapOf<Int, ConstantStore>()
-        for ((index, insn) in chunk.instructions.withIndex()) {
+        for ([index, insn] in chunk.instructions.withIndex()) {
             if (insn.type == IRDataType.FLOAT) continue
             if (insn.opcode !in setOf(Opcode.STOREX, Opcode.STOREI)) continue
             val src = insn.srcA ?: continue
@@ -1576,7 +1625,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         val directPushes = mutableMapOf<Int, MemoryReference>()
         val deadPushLoads = mutableListOf<IRInstruction>()
         if (allowDirectPush && chunkIndex > 0 && callSite.target !is CallTarget.SystemCall) {
-            for ((argIndex, arg) in callSite.arguments.withIndex()) {
+            for ([argIndex, arg] in callSite.arguments.withIndex()) {
                 if (arg.location !is CallLocation.FrameSlot) continue
                 val source = arg.source as? RegisterCallSource ?: continue
                 if (source.type == IRDataType.FLOAT || source.register.isFloat) continue
@@ -1641,6 +1690,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
             is MemoryReference.Direct -> !spRelative(memory.base)
             is MemoryReference.Indexed -> !spRelative(memory.base) && operandAsDataReg(memory.index) != null
             is MemoryReference.Indirect -> false
+            is MemoryReference.IndirectIndexed -> false
         }
     }
 
@@ -1727,7 +1777,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
     private fun emitDataSection() {
         val chipramBlocks = if (target.name in setOf("amiga500", "amiga1200")) chipramBlockLabels() else emptySet()
         val initdVars: List<IRStStaticVariable> = program.st.allVariables().filter { !it.inBss }.toList()
-        val (chipramVars: List<IRStStaticVariable>, normalVars: List<IRStStaticVariable>) =
+        val [chipramVars: List<IRStStaticVariable>, normalVars: List<IRStStaticVariable>] =
             if (chipramBlocks.isNotEmpty()) {
                 initdVars.partition { it.name.substringBefore('.') in chipramBlocks }
             } else {
@@ -1740,7 +1790,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
             val def = program.st.lookup(it.structName) as IRStStructDef
             it.values.isNotEmpty() && !def.isUnion && it.name !in inlineArrayInstanceNames
         }.toList()
-        val (chipramStructs: List<IRStStructInstance>, normalStructs: List<IRStStructInstance>) =
+        val [chipramStructs: List<IRStStructInstance>, normalStructs: List<IRStStructInstance>] =
             if (chipramBlocks.isNotEmpty()) {
                 structInstancesWithInit.partition { it.name.substringBefore('.') in chipramBlocks }
             } else {
@@ -1806,7 +1856,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
 
         if (dataFloatConstants.isNotEmpty()) {
             emitRaw("; float constants (single precision, 4 bytes each)")
-            for ((label, value) in dataFloatConstants) {
+            for ([label, value] in dataFloatConstants) {
                 emitRaw("    align  4")
                 emitRaw("$label:")
                 emitRaw("    dc.s  $value")
@@ -2066,7 +2116,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         for (sd in structs) {
             val base = fixNameSymbols(sd.name)
             emitRaw("            RSRESET")
-            for ((index, field) in sd.fields.withIndex()) {
+            for ([index, field] in sd.fields.withIndex()) {
                 if (sd.isUnion && index > 0)
                     emitRaw("            RSRESET")
                 emitRaw("${base}.p8v_${field.name} ${rsFieldSize(field)}")
@@ -2096,7 +2146,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
 
         // 1. Map variables to their sizes and actual M68k alignment requirements
         val allBssVars: List<IRStStaticVariable> = program.st.allVariables().filter { it.inBss }.toList()
-        val (chipramBssVars: List<IRStStaticVariable>, normalBssVars: List<IRStStaticVariable>) =
+        val [chipramBssVars: List<IRStStaticVariable>, normalBssVars: List<IRStStaticVariable>] =
             if (chipramBlocks.isNotEmpty()) {
                 allBssVars.partition { it.name.substringBefore('.') in chipramBlocks }
             } else {
@@ -2107,14 +2157,14 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
             val def = program.st.lookup(it.structName) as IRStStructDef
             (it.values.isEmpty() || def.isUnion) && it.name !in inlineArrayInstanceNames
         }.toList()
-        val (chipramStructsNoInit: List<IRStStructInstance>, normalStructsNoInit: List<IRStStructInstance>) =
+        val [chipramStructsNoInit: List<IRStStructInstance>, normalStructsNoInit: List<IRStStructInstance>] =
             if (chipramBlocks.isNotEmpty()) {
                 allStructsNoInit.partition { it.name.substringBefore('.') in chipramBlocks }
             } else {
                 emptyList<IRStStructInstance>() to allStructsNoInit
             }
         val allSlabs: List<IRStMemorySlab> = program.st.allMemorySlabs().toList()
-        val (chipramSlabs: List<IRStMemorySlab>, normalSlabs: List<IRStMemorySlab>) =
+        val [chipramSlabs: List<IRStMemorySlab>, normalSlabs: List<IRStMemorySlab>] =
             if (chipramBlocks.isNotEmpty()) {
                 allSlabs.partition { it.name.substringBefore('.') in chipramBlocks }
             } else {
@@ -2138,7 +2188,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         fun emitBssVars(vars: List<IRStStaticVariable>) {
             val sorted = vars.map(::layout)
                 .sortedWith(compareByDescending<Triple<IRStStaticVariable, Int, Int>> { it.third }.thenByDescending { it.second })
-            for ((v, size, alignment) in sorted) {
+            for ([v, size, alignment] in sorted) {
                 if (alignment >= 2) {
                     emitRaw("    align  $alignment")
                 }

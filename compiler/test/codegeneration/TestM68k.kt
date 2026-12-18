@@ -414,6 +414,45 @@ main {
         compileText(Qemu68kTarget(), false, src, outputDir, writeAssembly = false) shouldNotBe null
     }
 
+    test("pointer indexed load and store use indexed indirect memory on m68k") {
+        val src = """
+            main {
+                uword[8] @shared values = [1,2,3,4,5,6,7,8]
+                uword @shared result
+                sub get(^^uword p, uword i) -> uword {
+                    return p[i]
+                }
+                sub put(^^uword p, uword i, uword v) {
+                    p[i] = v
+                }
+                sub start() {
+                    uword i
+                    i = 3
+                    result = get(&values, i)
+                    put(&values, i, result + 1)
+                }
+            }"""
+        for (target in listOf(Qemu68kTarget(), Amiga500Target())) {
+            val compiled = compileText(target, optimize = true, src, outputDir, writeAssembly = true, assemble = false)
+            compiled shouldNotBe null
+            val res = compiled!!
+            val p8ir = res.compilationOptions.outputDir.resolve("${res.compilerAst.name}.p8ir").toFile().readText()
+            val loadPattern = Regex("""loadi\.w r\d+\.w,\[r\d+\.p\+r\d+\.w\*2]""")
+            val storePattern = Regex("""storei\.w r\d+\.w,\[r\d+\.p\+r\d+\.w\*2]""")
+            loadPattern.containsMatchIn(p8ir) shouldBe true
+            storePattern.containsMatchIn(p8ir) shouldBe true
+
+            val asm = res.compilationOptions.outputDir.resolve("${res.compilerAst.name}.asm").toFile().readText()
+            val lines = asm.lines().map { it.trim() }
+            if (target is Qemu68kTarget) {
+                lines.any { it.contains(".l*2)") } shouldBe true
+            } else {
+                lines.any { it.matches(Regex("""add\.l\s+d\d+,d\d+""")) } shouldBe true
+                lines.any { it.contains(",d0.l)") } shouldBe true
+            }
+        }
+    }
+
     test("pointer post-increment fuses to (a0)+ on qemu68k") {
         // #3.6: loadm+loadi+incm and loadm+storei+incm on same pointer variable
         // should fuse to loadp_inc/storep_inc and lower to m68k (a0)+

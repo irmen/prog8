@@ -48,12 +48,12 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
                     }
 
                     val paired = extsub.returns.zip(assignmentTargets).zip(regNumbers)
-                    val (flagPairs, otherPairs) = paired.partition { (pair, _) ->
+                    val [flagPairs, otherPairs] = paired.partition { [pair, _] ->
                         pair.first.register.statusflag != null
                     }
 
                     fun processPair(pair: Pair<Pair<StExtSubParameter, PtNode>, Int>) {
-                        val (returns, targetStmt) = pair.first
+                        val [returns, targetStmt] = pair.first
                         val regNumber = pair.second
                         val target = targetStmt as PtAssignTarget
                         if (!target.void) {
@@ -154,7 +154,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
     private fun assignCpuRegister(returns: StExtSubParameter, regNum: Int, target: PtAssignTarget): IRCodeChunks {
         val result = mutableListOf<IRCodeChunkBase>()
         val reg3 = returns.register.registerOrPair
-        val (slot3, _) = if (reg3 != null && reg3 !in setOf(RegisterOrPair.FAC1, RegisterOrPair.FAC2))
+        val [slot3, _] = if (reg3 != null && reg3 !in setOf(RegisterOrPair.FAC1, RegisterOrPair.FAC2))
             exprGen.registerOrStatusflagToSlotAndFlag(RegisterOrStatusflag(reg3, null))
         else null to null
         val m68kSlot3 = slot3?.takeIf { it.value >= 10 }
@@ -311,7 +311,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
                 }
             }
             val inplaceInstrs = mutableListOf<IRCodeChunkBase>()
-            val (addressReg, fieldOffset) = codeGen.evaluatePointerAddressIntoReg(inplaceInstrs, pointerDeref)
+            val [addressReg, fieldOffset] = codeGen.evaluatePointerAddressIntoReg(inplaceInstrs, pointerDeref)
             val oldvalueReg = codeGen.registers.next(targetDt)
 
             if((augAssign.operator=="+=" || augAssign.operator=="-=") && (value.asConstInteger()==1 || value.asConstInteger()==2)) {
@@ -536,7 +536,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
         fun loadIndex(): Int {
             val tr = exprGen.translateExpression(array.index)
             addToResult(result, tr, tr.resultReg, -1)
-            val (indexReg, _) = normalizeArrayIndex(result, tr)
+            val [indexReg, _] = normalizeArrayIndex(result, tr)
             return indexReg
         }
 
@@ -778,16 +778,9 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
                             val chunk = IRCodeChunk(null, null).also { it += IRInstructions.storeZero(Opcode.STOREZM, targetDt, IRMemory.direct((memory!!.address as PtNumber).number.toUInt().toAddress())) }
                             result += chunk
                         } else {
-                            val (address, offset) = exprGen.getAddressAndOffset(memory!!.address)
-                            if(address!=null) {
-                                val tr = exprGen.translateExpression(address)
-                                addToResult(result, tr, tr.resultReg, -1)
-                                addInstr(result, IRInstructions.storeZero(Opcode.STOREZI, targetDt, IRMemory.indirect(tr.resultReg, offset!!)), null)
-                            } else {
-                                val tr = exprGen.translateExpression(memory!!.address)
-                                addToResult(result, tr, tr.resultReg, -1)
-                                addInstr(result, IRInstructions.storeZero(Opcode.STOREZI, targetDt, IRMemory.indirect(tr.resultReg, 0)), null)
-                            }
+                            val [addressChunks, memoryRef] = exprGen.translateAddressMemory(memory!!.address, splitConstantOffset = true)
+                            result += addressChunks
+                            addInstr(result, IRInstructions.storeZero(Opcode.STOREZI, targetDt, memoryRef), null)
                         }
                     } else {
                         val constAddress = memory!!.address as? PtNumber
@@ -822,10 +815,9 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
                             }
                         }
 
-                        val tr = exprGen.translateExpression(memory!!.address)
-                        val addressReg = tr.resultReg
-                        addToResult(result, tr, tr.resultReg, -1)
-                        addInstr(result, IRInstructions.storeMemory(Opcode.STOREI, targetDt, valueRegister, IRMemory.indirect(addressReg, 0)), null)
+                        val [addressChunks, memoryRef] = exprGen.translateAddressMemory(memory!!.address, splitConstantOffset = false)
+                        result += addressChunks
+                        addInstr(result, IRInstructions.storeMemory(Opcode.STOREI, targetDt, valueRegister, memoryRef), null)
                         return result
                     }
 
@@ -865,7 +857,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
                             return result
                         }
                     }
-                    val (addressReg, offset) = codeGen.evaluatePointerAddressIntoReg(result, pointerDeref!!)
+                    val [addressReg, offset] = codeGen.evaluatePointerAddressIntoReg(result, pointerDeref!!)
                     val actualValueReg = if(pointerDeref!!.type.isFloat) valueFpRegister else valueRegister
                     codeGen.storeValueAtPointersLocation(result, addressReg, offset, pointerDeref!!.type, zero, actualValueReg)
                     return result
@@ -898,8 +890,15 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
                 val offset = eltSize * constIndex
                 addInstr(result, IRInstructions.binaryImmediate(Opcode.ADD, IRDataType.POINTER, pointerReg, offset), null)
             } else {
-                val (code, indexReg) = codeGen.loadIndexReg(targetArray.index, true)
+                val [code, indexReg] = codeGen.loadIndexReg(targetArray.index, true)
                 result += code
+                if(codeGen.supportsIndirectIndexedMemory) {
+                    val mem = IRMemory.indirectIndexed(pointerReg, indexReg, IRDataType.WORD, scale = eltSize)
+                    val elemType = targetIdent.type.dereference()
+                    val elemDt = if(elemType.isFloat) IRDataType.FLOAT else codeGen.irType(elemType)
+                    addInstr(result, IRInstructions.storeZero(Opcode.STOREZI, elemDt, mem), null)
+                    return
+                }
                 if(eltSize!=1)
                     result += codeGen.multiplyByConst(DataType.UWORD, indexReg, eltSize)
                 addInstr(result, IRInstructions.binary(Opcode.ADDR, IRDataType.POINTER, pointerReg, indexReg), null)
@@ -910,8 +909,14 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
                 val offset = eltSize * constIndex
                 addInstr(result, IRInstructions.binaryImmediate(Opcode.ADD, IRDataType.POINTER, pointerReg, offset), null)
             } else {
-                val (code, indexReg) = codeGen.loadIndexReg(targetArray.index, true)
+                val [code, indexReg] = codeGen.loadIndexReg(targetArray.index, true)
                 result += code
+                if(codeGen.supportsIndirectIndexedMemory) {
+                    val mem = IRMemory.indirectIndexed(pointerReg, indexReg, IRDataType.WORD, scale = eltSize)
+                    val realValueReg = if(targetDt == IRDataType.FLOAT) valueFpRegister else valueRegister
+                    addInstr(result, IRInstructions.storeMemory(Opcode.STOREI, targetDt, realValueReg, mem), null)
+                    return
+                }
                 if(eltSize!=1)
                     result += codeGen.multiplyByConst(DataType.UWORD, indexReg, eltSize)
                 addInstr(result, IRInstructions.binary(Opcode.ADDR, IRDataType.POINTER, pointerReg, indexReg), null)
@@ -944,7 +949,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
                 }
                 result += chunk
             } else {
-                val (code, indexReg) = codeGen.loadIndexReg(targetArray.index, codeGen.wordArrayIndex)
+                val [code, indexReg] = codeGen.loadIndexReg(targetArray.index, codeGen.wordArrayIndex)
                 result += code
                 val scaleZX = if(targetArray.splitWords) 1 else eltSize
                 result += IRCodeChunk(null, null).also {
@@ -965,7 +970,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
                     }
                     result += chunk
                 } else {
-                    val (code, indexReg) = codeGen.loadIndexReg(targetArray.index, codeGen.wordArrayIndex)
+                    val [code, indexReg] = codeGen.loadIndexReg(targetArray.index, codeGen.wordArrayIndex)
                     result += code
                     result += IRCodeChunk(null, null).also {
                         it += IRInstructions.storeMemory(Opcode.STOREX, targetDt, valueFpRegister, IRMemory.indexed(variable, indexReg, codeGen.options.compTarget.indexRegType, scale=eltSize))
@@ -986,7 +991,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
                     }
                     result += chunk
                 } else {
-                    val (code, indexReg) = codeGen.loadIndexReg(targetArray.index, codeGen.wordArrayIndex)
+                    val [code, indexReg] = codeGen.loadIndexReg(targetArray.index, codeGen.wordArrayIndex)
                     result += code
                     result += IRCodeChunk(null, null).also {
                         if(targetArray.splitWords) {
@@ -1034,18 +1039,23 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
             }
         } else {
             // index is an expression
-            val (code, indexReg) = codeGen.loadIndexReg(targetArray.index, true)
+            val [code, indexReg] = codeGen.loadIndexReg(targetArray.index, true)
             result += code
-            if(eltSize!=1)
-                result += codeGen.multiplyByConst(DataType.UWORD, indexReg, eltSize)
-            addInstr(result, IRInstructions.binary(Opcode.ADDR, IRDataType.POINTER, pointerReg, indexReg), null)
+            val memory = if(codeGen.supportsIndirectIndexedMemory) {
+                IRMemory.indirectIndexed(pointerReg, indexReg, IRDataType.WORD, scale = eltSize)
+            } else {
+                if(eltSize!=1)
+                    result += codeGen.multiplyByConst(DataType.UWORD, indexReg, eltSize)
+                addInstr(result, IRInstructions.binary(Opcode.ADDR, IRDataType.POINTER, pointerReg, indexReg), null)
+                IRMemory.indirect(pointerReg, 0)
+            }
             if(zero) {
-                addInstr(result, IRInstructions.storeZero(Opcode.STOREZI, targetDt, IRMemory.indirect(pointerReg, 0)), null)
+                addInstr(result, IRInstructions.storeZero(Opcode.STOREZI, targetDt, memory), null)
             } else {
                 addInstr(result, if(targetDt== IRDataType.FLOAT)
-                        IRInstructions.storeMemory(Opcode.STOREI, IRDataType.FLOAT, valueFpRegister, IRMemory.indirect(pointerReg, 0))
+                        IRInstructions.storeMemory(Opcode.STOREI, IRDataType.FLOAT, valueFpRegister, memory)
                     else
-                        IRInstructions.storeMemory(Opcode.STOREI, targetDt, valueRegister, IRMemory.indirect(pointerReg, 0))
+                        IRInstructions.storeMemory(Opcode.STOREI, targetDt, valueRegister, memory)
                     , null)
             }
         }
@@ -1098,7 +1108,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
                 // Non-constant index - use LOADX for each byte array
                 val indexTr = exprGen.translateExpression(array.index)
                 addToResult(result, indexTr, indexTr.resultReg, -1)
-                val (indexReg, _) = normalizeArrayIndex(result, indexTr)
+                val [indexReg, _] = normalizeArrayIndex(result, indexTr)
                 val valueTr = exprGen.translateExpression(operand)
                 addToResult(result, valueTr, valueTr.resultReg, -1)
                 if(valueTr.resultReg < 0) return null
@@ -1130,7 +1140,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
             // Non-constant index - use LOADX/ANDR/STOREX
             val indexTr = exprGen.translateExpression(array.index)
             addToResult(result, indexTr, indexTr.resultReg, -1)
-            val (indexReg, indexDt) = normalizeArrayIndex(result, indexTr)
+            val [indexReg, indexDt] = normalizeArrayIndex(result, indexTr)
             val arrayVarName = array.variable!!.name
             // Multiply index by element size for LOADX/STOREX
             if(eltSize > 1) {
@@ -1227,7 +1237,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
             // Non-constant index
             val indexTr = exprGen.translateExpression(array.index)
             addToResult(result, indexTr, indexTr.resultReg, -1)
-            val (indexReg, _) = normalizeArrayIndex(result, indexTr)
+            val [indexReg, _] = normalizeArrayIndex(result, indexTr)
             if(constValue!=null) {
                 val loadReg = codeGen.registers.next(vmDt)
                 val constReg = codeGen.registers.next(vmDt)
@@ -1356,7 +1366,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
                 }
                 val indexTr = exprGen.translateExpression(array.index)
                 addToResult(result, indexTr, indexTr.resultReg, -1)
-                val (indexReg, _) = normalizeArrayIndex(result, indexTr)
+                val [indexReg, _] = normalizeArrayIndex(result, indexTr)
                 val valueTr = exprGen.translateExpression(operand)
                 addToResult(result, valueTr, valueTr.resultReg, -1)
                 if(valueTr.resultReg < 0) return null
@@ -1387,7 +1397,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
             // Non-constant index - use LOADX/ORR/STOREX
             val indexTr = exprGen.translateExpression(array.index)
             addToResult(result, indexTr, indexTr.resultReg, -1)
-            val (indexReg, indexDt) = normalizeArrayIndex(result, indexTr)
+            val [indexReg, indexDt] = normalizeArrayIndex(result, indexTr)
             val arrayVarName2 = array.variable!!.name
             // Multiply index by element size for LOADX/STOREX
             if(eltSize > 1) {
@@ -1488,7 +1498,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
             // Non-constant index
             val indexTr = exprGen.translateExpression(array.index)
             addToResult(result, indexTr, indexTr.resultReg, -1)
-            val (indexReg, _) = normalizeArrayIndex(result, indexTr)
+            val [indexReg, _] = normalizeArrayIndex(result, indexTr)
             val arrayVarName2 = array.variable!!.name
             if(constValue!=null) {
                 val loadReg = codeGen.registers.next(vmDt)
@@ -1606,7 +1616,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
                 val indexTr = exprGen.translateExpression(array.index)
                 val result = mutableListOf<IRCodeChunkBase>()
                 addToResult(result, indexTr, indexTr.resultReg, -1)
-                val (indexReg, indexDt) = normalizeArrayIndex(result, indexTr)
+                val [indexReg, indexDt] = normalizeArrayIndex(result, indexTr)
                 if(eltSize > 1)
                     result += codeGen.multiplyByConst(indexDt, indexReg, eltSize)
                 val loadReg = codeGen.registers.next(IRDataType.FLOAT)
@@ -1645,7 +1655,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
             // Non-constant index - use LOADX/DIVR/STOREX
             val indexTr = exprGen.translateExpression(array.index)
             addToResult(result, indexTr, indexTr.resultReg, -1)
-            val (indexReg, indexDt) = normalizeArrayIndex(result, indexTr)
+            val [indexReg, indexDt] = normalizeArrayIndex(result, indexTr)
             if(eltSize > 1) {
                 result += codeGen.multiplyByConst(indexDt, indexReg, eltSize)
             }
@@ -1794,7 +1804,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
             // Non-constant index - use LOADX/MULR/STOREX
             val indexTr = exprGen.translateExpression(array.index)
             addToResult(result, indexTr, indexTr.resultReg, -1)
-            val (indexReg, indexDt) = normalizeArrayIndex(result, indexTr)
+            val [indexReg, indexDt] = normalizeArrayIndex(result, indexTr)
             val arrayVariableName = array.variable!!.name
             // Multiply index by element size for LOADX/STOREX
             if(eltSize > 1) {
@@ -1928,7 +1938,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
             // Non-constant index - use LOADX/SUBR/STOREX
             val indexTr = exprGen.translateExpression(array.index)
             addToResult(result, indexTr, indexTr.resultReg, -1)
-            val (indexReg, indexDt) = normalizeArrayIndex(result, indexTr)
+            val [indexReg, indexDt] = normalizeArrayIndex(result, indexTr)
             val arrayVariableName = array.variable!!.name
             // Multiply index by element size for LOADX/STOREX
             if(eltSize > 1) {
@@ -2250,7 +2260,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
             // Non-constant index - use LOADX/ADDR/STOREX
             val indexTr = exprGen.translateExpression(array.index)
             addToResult(result, indexTr, indexTr.resultReg, -1)
-            val (indexReg, indexDt) = normalizeArrayIndex(result, indexTr)
+            val [indexReg, indexDt] = normalizeArrayIndex(result, indexTr)
             val arrayVariableName = array.variable!!.name
             // Multiply index by element size for LOADX/STOREX
             if(eltSize > 1) {
@@ -2523,7 +2533,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
                 val resultVar = mutableListOf<IRCodeChunkBase>()
                 val indexTr = exprGen.translateExpression(array.index)
                 addToResult(resultVar, indexTr, indexTr.resultReg, -1)
-                val (indexReg, indexDt) = normalizeArrayIndex(resultVar, indexTr)
+                val [indexReg, indexDt] = normalizeArrayIndex(resultVar, indexTr)
                 if(eltSize > 1)
                     resultVar += codeGen.multiplyByConst(indexDt, indexReg, eltSize)
                 val loadReg = codeGen.registers.next(vmDt)
@@ -2658,7 +2668,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
                 val resultVar = mutableListOf<IRCodeChunkBase>()
                 val indexTr = exprGen.translateExpression(array.index)
                 addToResult(resultVar, indexTr, indexTr.resultReg, -1)
-                val (indexReg, indexDt) = normalizeArrayIndex(resultVar, indexTr)
+                val [indexReg, indexDt] = normalizeArrayIndex(resultVar, indexTr)
                 if(eltSize > 1)
                     resultVar += codeGen.multiplyByConst(indexDt, indexReg, eltSize)
                 val loadReg = codeGen.registers.next(vmDt)
@@ -2792,7 +2802,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
                 }
                 val indexTr = exprGen.translateExpression(array.index)
                 addToResult(result, indexTr, indexTr.resultReg, -1)
-                val (indexReg, _) = normalizeArrayIndex(result, indexTr)
+                val [indexReg, _] = normalizeArrayIndex(result, indexTr)
                 val valueTr = exprGen.translateExpression(operand)
                 addToResult(result, valueTr, valueTr.resultReg, -1)
                 if(valueTr.resultReg < 0) return null
@@ -2823,7 +2833,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
             // Non-constant index - use LOADX/XORR/STOREX
             val indexTr = exprGen.translateExpression(array.index)
             addToResult(result, indexTr, indexTr.resultReg, -1)
-            val (indexReg, _) = normalizeArrayIndex(result, indexTr)
+            val [indexReg, _] = normalizeArrayIndex(result, indexTr)
             val arrayVarName2 = array.variable!!.name
             if(constValue!=null) {
                 val loadReg = codeGen.registers.next(vmDt)
@@ -2982,7 +2992,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
             // Non-constant index - use LOADX/MODR/STOREX
             val indexTr = exprGen.translateExpression(array.index)
             addToResult(result, indexTr, indexTr.resultReg, -1)
-            val (indexReg, indexDt) = normalizeArrayIndex(result, indexTr)
+            val [indexReg, indexDt] = normalizeArrayIndex(result, indexTr)
             if(eltSize > 1) {
                 result += codeGen.multiplyByConst(indexDt, indexReg, eltSize)
             }
@@ -3142,7 +3152,7 @@ internal class AssignmentGen(private val codeGen: IRCodeGen, private val exprGen
 
     private fun tryFoldStructArrayDirectWrite(addressExpr: PtExpression, zero: Boolean, valueReg: Int, targetDt: IRDataType, result: MutableList<IRCodeChunkBase>): Boolean {
         val info = extractStructArrayIndexInfo(addressExpr, codeGen) ?: return false
-        val (idxCode, indexReg) = codeGen.loadIndexReg(info.idxExpr, codeGen.wordArrayIndex)
+        val [idxCode, indexReg] = codeGen.loadIndexReg(info.idxExpr, codeGen.wordArrayIndex)
         result += idxCode
         if(zero) {
             result += IRCodeChunk(null, null).also {

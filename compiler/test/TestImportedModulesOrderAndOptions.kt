@@ -125,7 +125,7 @@ main {
 
 txt {
     %option merge
-    sub println(uword string) {
+    sub println(str string) {
         txt.print(string)
         txt.nl()
     }

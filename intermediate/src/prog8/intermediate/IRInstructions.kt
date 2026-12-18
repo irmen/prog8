@@ -79,6 +79,7 @@ The operands are written in the canonical slot order of the instruction's Opcode
     [main.items]    memory at a symbol (optionally [main.items+4])
     [$d020]         memory at a fixed address
     [r2.p+8]        memory pointed to by a register, with a displacement
+    [r2.p+8+r3.w*2] memory pointed to by a register, with a displacement and a scaled index
     [main.items+4+r2.w*2]     memory at symbol + displacement + index register * scale
     s10.w           cpu hardware register, addressed by calling convention slot
     main.label      a code location (branch/jump/call target), optionally main.label+4

@@ -197,6 +197,7 @@ object OpcodeSchemas {
                 is MemoryReference.Direct -> MemoryKind.DIRECT
                 is MemoryReference.Indexed -> MemoryKind.INDEXED
                 is MemoryReference.Indirect -> MemoryKind.INDIRECT
+                is MemoryReference.IndirectIndexed -> MemoryKind.INDIRECT
             }
             require(kind == memorySchema.kind) { "${instruction.opcode}: needs ${memorySchema.kind} memory reference, got $kind" }
         }
@@ -759,7 +760,7 @@ object OpcodeSchemas {
             Triple(Opcode.BSIGB, "L", IRDataType.BYTE),
             Triple(Opcode.MIDB, "L", IRDataType.BYTE)
         )
-        for ((opcode, types, destType) in extractions) {
+        for ([opcode, types, destType] in extractions) {
             define(opcode, types) {
                 listOf(
                     ireg(InstructionSlot.DEST, OperandRole.RESULT, OperandDirection.DEF, TypeRule.Fixed(destType)),

@@ -31,7 +31,7 @@ internal class VerifyFunctionArgTypes(val program: Program, val options: Compila
 
         // remove unused strings from interned strings block
         val internedBlock = program.allBlocks.singleOrNull { it.name == INTERNED_STRINGS_MODULENAME }
-        internedBlock?.statements?.withIndex()?.reversed()?.forEach { (index, st) ->
+        internedBlock?.statements?.withIndex()?.reversed()?.forEach { [index, st] ->
             if(st is VarDecl && st.scopedName !in allStringRefs) {
                 internedBlock.statements.removeAt(index)
             }
@@ -117,8 +117,10 @@ internal class VerifyFunctionArgTypes(val program: Program, val options: Compila
                 }
             }
 
-            // if expected is UWORD and actual is any pointer, we allow it (uword is untyped pointer, for backwards compatibility)
-            if(paramDt.isUnsignedWord && argDt.isPointer)
+            // if expected is UWORD and actual is any pointer, we allow it on 16-bit-pointer targets
+            // (uword is untyped pointer there, for backwards compatibility); on 32-bit-pointer targets
+            // the widths differ, so this must be an explicit cast by the caller
+            if(paramDt.isUnsignedWord && argDt.isPointer && !is32bit)
                 return true
 
             // if expected is any pointer and actual is long, we allow it (long is untyped 32-bit pointer)

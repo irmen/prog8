@@ -793,7 +793,7 @@ thing {
     }
 }"""
 
-        var result = compileText(VMTarget(), true, src, outputDir)!!
+        val result = compileText(VMTarget(), true, src, outputDir)!!
         withClue("all variables should have been optimized away") {
             val start = result.codegenAst!!.entrypoint()!!
             start.children.size shouldBe 2
@@ -1412,28 +1412,28 @@ main{
 
     sub start() {
 
-        thing(countries[0])
-        thing(countries[1])
+        thing(countries[0] as uword)
+        thing(countries[1] as uword)
 
         ^^Country @shared fp = 9999
         countries[0] = fp
         countries[1] = fp
 
-        thing(countries[0])
-        thing(countries[1])
+        thing(countries[0] as uword)
+        thing(countries[1] as uword)
 
         countries[0] = ^^Country : ["Indonesia", 285.72, 1904, 44]
         countries[1] = ^^Country : ["Congo", 112.83, 2344, 55]
 
-        thing(countries[0])
-        thing(countries[1])
+        thing(countries[0] as uword)
+        thing(countries[1] as uword)
 
         float fl
-        thing(countries[0].name)
+        thing(countries[0].name as uword)
         thing(countries[0].area)
         thingb(countries[0].code)
         fl = countries[0].population
-        thing(countries[1].name)
+        thing(countries[1].name as uword)
         thing(countries[1].area)
         thingb(countries[1].code)
         fl = countries[1].population
@@ -2443,9 +2443,9 @@ main {
         db.first.negative = 0
         db.first = 0
 
-        func(db.first)
-        func(db.first.negative)
-        func(db.first.negative.animal)
+        func(db.first as uword)
+        func(db.first.negative as uword)
+        func(db.first.negative.animal as uword)
     }
 
     sub func(uword arg) {

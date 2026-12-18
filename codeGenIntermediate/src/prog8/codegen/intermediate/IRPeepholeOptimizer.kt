@@ -963,28 +963,30 @@ jump p8_label_gen_2
                 else -> null
             }
         }
-        for((loadmIdx, loadmMem, symbol, baseReg) in loadms) {
-            if(loadmIdx in toRemove) continue
-            if((readCounts[baseReg] ?: 0) != 1) continue
+        for((idx, mem, symbol, reg) in loadms) {
+            if(idx in toRemove) continue
+            if((readCounts[reg] ?: 0) != 1) continue
             // Find the indirect access through baseReg after the loadm
             var foundIdx: Int? = null
             var foundIns: IRInstruction? = null
-            var scanIdx = loadmIdx + 1
+            var scanIdx = idx + 1
             while(scanIdx < chunk.instructions.size) {
                 val scanIns = chunk.instructions[scanIdx]
                 if(scanIns.opcode == Opcode.NOP) { scanIdx++; continue }
                 if(scanIns.opcode in OpcodesThatBranch) break
                 if(scanIns.memory?.symbolName == symbol) break
                 if(scanIns.opcode == Opcode.LOADI || scanIns.opcode == Opcode.STOREI) {
-                    val indirect = scanIns.memory as? MemoryReference.Indirect ?: break
-                    if(indirect.pointer.register == baseReg && indirect.displacement == 0) {
-                        foundIdx = scanIdx
-                        foundIns = scanIns
-                        break
+                    val indirect = scanIns.memory as? MemoryReference.Indirect
+                    if(indirect != null) {
+                        if(indirect.pointer.register == reg && indirect.displacement == 0) {
+                            foundIdx = scanIdx
+                            foundIns = scanIns
+                            break
+                        }
+                        if(indirect.pointer.register == reg) break
                     }
-                    if(indirect.pointer.register == baseReg) break
                 }
-                if(baseReg in scanIns.definitions) break
+                if(reg in scanIns.definitions) break
                 scanIdx++
             }
             if(foundIdx == null || foundIns == null) continue
@@ -992,17 +994,17 @@ jump p8_label_gen_2
             val elemSize = elemSizeOf(foundIns.type) ?: continue
             // decm decrements by 1, subim by its immediate; they must add up to exactly
             // sizeof(access type) and reference this exact pointer variable
-            val decIndices = collectPointerMods(chunk, loadmIdx - 1, -1, symbol, elemSize, toRemove) { si ->
-                if(si.type == IRDataType.FLOAT || si.memory != loadmMem) null
+            val decIndices = collectPointerMods(chunk, idx - 1, -1, symbol, elemSize, toRemove) { si ->
+                if(si.type == IRDataType.FLOAT || si.memory != mem) null
                 else when(si.opcode) {
                     Opcode.DECM -> 1
                     Opcode.SUBIM -> si.immediate?.integerValue?.takeIf { it > 0 }
                     else -> null
                 }
             } ?: continue
-            val newIns = fusedPointerAccess(Opcode.LOADP_DEC, Opcode.STOREP_DEC, foundIns, loadmMem)
+            val newIns = fusedPointerAccess(Opcode.LOADP_DEC, Opcode.STOREP_DEC, foundIns, mem)
             toReplace[foundIdx] = newIns
-            toRemove.add(loadmIdx)
+            toRemove.add(idx)
             toRemove.addAll(decIndices)
             changed = true
         }
@@ -1104,6 +1106,7 @@ jump p8_label_gen_2
         fun isSafeMemory(memory: MemoryReference): Boolean = when(memory) {
             is MemoryReference.Direct -> memory.base is AddressBase.FrameSlot || memory.base is AddressBase.Symbol
             is MemoryReference.Indirect -> true
+            is MemoryReference.IndirectIndexed -> true
             is MemoryReference.Indexed -> false
         }
 

@@ -456,8 +456,14 @@ private class BuiltinFunctionsFacade(functions: Map<String, FSignature>): IBuilt
     override val purefunctionNames = functions.filter { it.value.pure }.mapTo(mutableSetOf()) { it.key }
 
     override fun constValues(funcName: String, args: List<Expression>, position: Position): List<NumericLiteral>? {
-        if(funcName=="msw" && !args[0].inferType(program).isLong)
-            return listOf(NumericLiteral.optimalInteger(0, position))
+        // msw of a word- or byte-width value is always 0, even for a non-const argument. A pointer
+        // is only word-width on 16-bit-pointer targets; on 32-bit-pointer targets msw of a pointer
+        // is the high word of a 32-bit value and must be evaluated at runtime instead.
+        if(funcName=="msw") {
+            val argDt = args[0].inferType(program)
+            if(argDt.isWords || argDt.isBytes || (argDt.isPointer && program.target.POINTER_MEM_SIZE <= 2u))
+                return listOf(NumericLiteral.optimalInteger(0, position))
+        }
 
         val func = BuiltinFunctions[funcName]
         if(func!=null) {

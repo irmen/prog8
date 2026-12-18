@@ -62,6 +62,21 @@ object IRMemory {
     fun indirect(pointerRegister: Int, displacement: Int = 0, pointerType: IRDataType = IRDataType.POINTER): MemoryReference =
         MemoryReference.Indirect(pointerOperand(pointerRegister, pointerType), displacement)
 
+    fun indirectIndexed(
+        pointerRegister: Int,
+        indexRegister: Int,
+        indexType: IRDataType,
+        scale: Int = 1,
+        displacement: Int = 0,
+        pointerType: IRDataType = IRDataType.POINTER
+    ): MemoryReference =
+        MemoryReference.IndirectIndexed(
+            pointerOperand(pointerRegister, pointerType),
+            indexOperand(indexRegister, indexType),
+            scale,
+            displacement
+        )
+
     fun indexOperand(register: Int, type: IRDataType): RegisterOperand =
         RegisterOperand(VirtualRegister.int(register), type, OperandRole.INDEX, OperandDirection.USE, AllocationHint.PREFER_DATA)
 
@@ -135,6 +150,7 @@ object IRInstructions {
             is MemoryReference.Direct -> Opcode.LOADM
             is MemoryReference.Indexed -> Opcode.LOADX
             is MemoryReference.Indirect -> Opcode.LOADI
+            is MemoryReference.IndirectIndexed -> Opcode.LOADI
         }
         return IRInstruction(opcode, destination.type, dest = destination, memory = memory)
     }
@@ -158,6 +174,7 @@ object IRInstructions {
             is MemoryReference.Direct -> Opcode.STOREM
             is MemoryReference.Indexed -> Opcode.STOREX
             is MemoryReference.Indirect -> Opcode.STOREI
+            is MemoryReference.IndirectIndexed -> Opcode.STOREI
         }
         return IRInstruction(opcode, source.type, srcA = source, memory = memory)
     }

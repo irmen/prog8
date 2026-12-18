@@ -25,6 +25,10 @@ class TestIRTextCodec: FunSpec({
     test("memory references") {
         roundtrip("loadi.b r1.b,[r2.p+8]")
         roundtrip("loadi.b r1.b,[r2.p]")
+        roundtrip("loadi.w r1.w,[r2.p+4+r3.w*2]")
+        roundtrip("loadi.b r1.b,[r2.p+r3.w]")
+        roundtrip("storei.l r1.l,[r2.p+8+r3.w*4]")
+        roundtrip("storezi.w [r2.p+r3.w*2]")
         roundtrip("loadx.w r1.w,[main.items+4+r2.w*2]")
         roundtrip("loadx.w r1.w,[main.items+r2.w]")
         roundtrip("loadm.w r0.w,[sys.wait.jiffies]")
@@ -36,6 +40,14 @@ class TestIRTextCodec: FunSpec({
         roundtrip("incm.w [main.var]")
         roundtrip("addm.b r5.b,[main.var]")
         roundtrip("addim.b #3.b,[main.var]")
+    }
+
+    test("register memory references take one displacement within 16 bits") {
+        roundtrip("loadi.b r1.b,[r2.p+65535]")
+        shouldThrow<IRParseException> { IRTextCodec.parse("loadi.b r1.b,[r2.p+4+8]") }
+        shouldThrow<IRParseException> { IRTextCodec.parse("loadi.w r1.w,[r2.p+4+r3.w*2+8]") }
+        shouldThrow<IRParseException> { IRTextCodec.parse("loadi.b r1.b,[r2.p+65536]") }
+        shouldThrow<IRParseException> { IRTextCodec.parse("loadi.w r1.w,[r2.p+70000+r3.w*2]") }
     }
 
     test("frame slot memory references") {
@@ -179,6 +191,8 @@ class TestIRTextCodec: FunSpec({
         shouldThrow<IRParseException> { IRTextCodec.parse("load.b r1.b,42.b") }
         shouldThrow<IRParseException> { IRTextCodec.parse("loadhr.b r1.b,s0") }
         shouldThrow<IRParseException> { IRTextCodec.parse("loadi.b r1.b,[r2]") }
+        shouldThrow<IRParseException> { IRTextCodec.parse("loadi.b r1.b,[r2.p+r3.w+r4.w]") }
+        shouldThrow<IRParseException> { IRTextCodec.parse("loadi.b r1.b,[r2.p+r3]") }
         shouldThrow<IRParseException> { IRTextCodec.parse("jumpi (r2)") }
         shouldThrow<IRParseException> { IRTextCodec.parse("load.b r100000.b,#1.b") }
         shouldThrow<IRParseException> { IRTextCodec.parse("load.b r1.b,#1.5.b") }

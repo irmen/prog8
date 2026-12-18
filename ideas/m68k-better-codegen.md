@@ -93,21 +93,22 @@ complexity/impact.
 - Tighten `UnusedCodeRemover` / `VregRenumber` for m68k-specific spill patterns.
 - **Effort**: medium.
 
-### 5.3 Pointer-indexed array access: keep index + scale in the IR memory reference
-- **Problem**: pointer-indexed element access (`values[pos]` on `^^uword`)
-  pre-folds the element scale into a long index register; the backend
-  materializes ~9 instructions per access and cannot use hardware scaling.
-- **Fix**: teach the IR about a register-held pointer base with a scaled index
-  (extend `MemoryReference.Indexed` with a `pointer`-vreg base, or add an
-  indexed variant of `MemoryReference.Indirect`); emit `LOADI/STOREI
-  [rPtr + rIdx.w * eltSize]` and let the scale disappear.
-- Scope/gate: shared `intermediate` change - `IRTextCodec`, register-use
-  accounting, `mapRegisters`/renumber, and the VM interpreter must all handle
-  the new shape. 6502 codegen is unaffected.
-- **Benefit**: fewer instructions per pointer-indexed access (9 -> 3 on 68020
-  with a `.l` index, ~1.7x on 68000); helps all m68k programs using
-  pointer-indexed loops.
-- **Effort**: large.
+### 5.3 Pointer-indexed array access: keep index + scale in the IR memory reference [DONE]
+- **Done.** `MemoryReference.IndirectIndexed` combines a pointer base register
+  with a scaled index register and displacement, e.g. `loadi.w r1.w,[r2.p+4+r3.w*2]`.
+  `LOADI`/`STOREI` (and the extending/zero indirect forms) accept it, and the
+  IR text codec, register-use accounting, `mapRegisters`, peephole safety checks
+  and VM interpreter handle it.
+- The IR generator keeps pointer indexing in this shape on 32-bit-pointer
+  targets (m68k and virtual), eliminating the separate scale and `ADDR`
+  instructions; 6502 still computes the address first. m68k emits scaled
+  indexed addressing on 68020+, manual index scaling on 68000, and folds large
+  displacements into the base pointer when the addressing mode cannot encode
+  them. This covers pointer-indexed loads/stores and pointer-indexed struct
+  fields.
+- Tests: `TestStructuredOperands`, `TestInstructions`, `TestIRTextCodec`,
+  `TestVm`, and `TestInstructionSelectionOptimizations` (68020 scaled,
+  allocated registers, 68000 manual scaling/large offset, float).
 
 ### 5.5 Pre-decrement load/store: `LOADP_DEC` / `STOREP_DEC` [DONE]
 - **Done.** `LOADP_DEC`/`STOREP_DEC` are in the IR schema, IR text codec,

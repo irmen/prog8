@@ -95,6 +95,47 @@ class TestVm: FunSpec( {
         vm.stepCount shouldBe code.instructions.size
     }
 
+    test("vm executes pointer-indexed indirect memory references") {
+        val program = IRProgram("test", IRSymbolTable(), getTestOptions(), VMTarget())
+        val block = IRBlock("testmain", false, IRBlock.Options(), Position.DUMMY)
+        val startSub = IRSubroutine("testmain.testsub", emptyList(), emptyList(), Position.DUMMY)
+        val code = IRCodeChunk(startSub.label, null)
+        val pointer = 2
+        val index = 3
+        val value = 4
+        code += IRInstructions.load(IRDataType.POINTER, pointer, 0x2000)
+        code += IRInstructions.load(IRDataType.WORD, index, 1)
+        code += IRInstructions.load(IRDataType.WORD, value, 0x1234)
+        code += IRInstructions.storeMemory(
+            Opcode.STOREI, IRDataType.WORD, value,
+            IRMemory.indirectIndexed(pointer, index, IRDataType.WORD, scale = 2, displacement = 4)
+        )
+        code += IRInstructions.storeZero(
+            Opcode.STOREZI, IRDataType.BYTE,
+            IRMemory.indirectIndexed(pointer, index, IRDataType.WORD, scale = 2)
+        )
+        code += IRInstructions.loadMemory(
+            Opcode.LOADI, IRDataType.WORD, 5,
+            IRMemory.indirectIndexed(pointer, index, IRDataType.WORD, scale = 2, displacement = 4)
+        )
+        code += IRInstructions.loadMemory(
+            Opcode.LOADIZ, IRDataType.BYTE, 6,
+            IRMemory.indirectIndexed(pointer, index, IRDataType.WORD, scale = 2, displacement = 4)
+        )
+        code += IRInstructions.returnVoid()
+        startSub += code
+        block += startSub
+        program.addBlock(block)
+
+        val vm = VirtualMachine(program)
+        vm.memory.setUB(0x2002u, 0xffu)
+        vm.run(false)
+        vm.memory.getUW(0x2006u) shouldBe 0x1234u   // 0x2000 + 1*2 + 4
+        vm.memory.getUB(0x2002u) shouldBe 0u        // 0x2000 + 1*2
+        vm.registers.getUW(5) shouldBe 0x1234u
+        vm.registers.getUW(6) shouldBe 0x34u
+    }
+
     test("vm loads label-valued array and struct initializers") {
         val target = VMTarget()
         val program = IRProgram("test", IRSymbolTable(), getTestOptions(), target)

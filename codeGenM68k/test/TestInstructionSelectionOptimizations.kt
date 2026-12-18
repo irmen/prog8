@@ -1572,6 +1572,88 @@ class TestInstructionSelectionOptimizations : FunSpec({
         lines.count { it.contains("(a0,d0.w*") } shouldBe 0
     }
 
+    test("indirect indexed memory lowering uses pointer base and scaled index on 68020") {
+        val lines = generateAsm(
+            tempRoot.resolve("test-m68k-indirect-indexed-68020"),
+            listOf(
+                IRInstructions.loadMemory(Opcode.LOADI, IRDataType.WORD, 6, IRMemory.indirectIndexed(4, 3, IRDataType.WORD, scale = 2, displacement = 4)),
+                IRInstructions.storeMemory(Opcode.STOREI, IRDataType.BYTE, 8, IRMemory.indirectIndexed(4, 3, IRDataType.WORD, scale = 4)),
+                IRInstructions.storeZero(Opcode.STOREZI, IRDataType.BYTE, IRMemory.indirectIndexed(4, 3, IRDataType.WORD, scale = 8))
+            )
+        )
+
+        lines.any { it.startsWith("movea.l  ") && it.endsWith(",a0") } shouldBe true
+        lines.any { it.startsWith("move.w  ") && it.endsWith(",d0") } shouldBe true
+        lines.any { it.startsWith("move.w  (4,a0,d0.l*2),") } shouldBe true
+        lines.any { it.endsWith(",(a0,d0.l*4)") } shouldBe true
+        lines.any { it == "clr.b  (a0,d0.l*8)" } shouldBe true
+        lines.none { it.contains(".w*") || it.contains(",d0.w") } shouldBe true
+    }
+
+    test("indirect indexed memory lowering uses allocated pointer and index registers") {
+        val lines = generateAsm(
+            tempRoot.resolve("test-m68k-indirect-indexed-allocated"),
+            listOf(
+                IRInstructions.loadMemory(Opcode.LOADI, IRDataType.WORD, 6, IRMemory.indirectIndexed(4, 3, IRDataType.WORD, scale = 2, displacement = 4)),
+                IRInstructions.storeMemory(Opcode.STOREI, IRDataType.BYTE, 8, IRMemory.indirectIndexed(4, 3, IRDataType.WORD, scale = 4)),
+                IRInstructions.storeZero(Opcode.STOREZI, IRDataType.BYTE, IRMemory.indirectIndexed(4, 3, IRDataType.WORD, scale = 8))
+            ),
+            regAllocation = mapOf(VirtualRegister.int(4) to "a2", VirtualRegister.int(3) to "d3")
+        )
+
+        lines.any { it.startsWith("move.w  d3") && it.endsWith(",d0") } shouldBe true
+        lines.any { it.startsWith("move.w  (4,a2,d0.l*2),") } shouldBe true
+        lines.any { it.endsWith(",(a2,d0.l*4)") } shouldBe true
+        lines.any { it == "clr.b  (a2,d0.l*8)" } shouldBe true
+        lines.none { it.startsWith("movea.l") } shouldBe true
+        lines.none { it.contains(".w*") || it.contains("d3.l") || it.contains("d3.w") } shouldBe true
+    }
+
+    test("indirect indexed memory scales manually and adjusts large offsets on 68000") {
+        val lines = generateAsm(
+            tempRoot.resolve("test-m68k-indirect-indexed-68000"),
+            listOf(
+                IRInstructions.loadMemory(Opcode.LOADI, IRDataType.WORD, 6, IRMemory.indirectIndexed(4, 3, IRDataType.WORD, scale = 2, displacement = 4)),
+                IRInstructions.storeMemory(Opcode.STOREI, IRDataType.BYTE, 8, IRMemory.indirectIndexed(4, 3, IRDataType.WORD, scale = 2, displacement = 400))
+            ),
+            target = Amiga500Target()
+        )
+
+        lines.any { it == "add.l  d0,d0" } shouldBe true
+        lines.any { it.startsWith("move.w  (4,a0,d0.l),") } shouldBe true
+        lines.any { it == "adda.l  #400,a0" } shouldBe true
+        lines.any { it.endsWith(",(a0,d0.l)") } shouldBe true
+        lines.none { it.contains(".w)") || it.contains(".w*") } shouldBe true
+    }
+
+    test("indirect indexed memory on 68000 multiplies a zero-extended word index without sign extension") {
+        val lines = generateAsm(
+            tempRoot.resolve("test-m68k-indirect-indexed-68000-scale"),
+            listOf(
+                IRInstructions.loadMemory(Opcode.LOADI, IRDataType.WORD, 6, IRMemory.indirectIndexed(4, 3, IRDataType.WORD, scale = 10))
+            ),
+            target = Amiga500Target(),
+            regAllocation = mapOf(VirtualRegister.int(4) to "a2", VirtualRegister.int(3) to "d3")
+        )
+
+        lines.any { it == "moveq  #0,d0" || it == "moveq  #0, d0" } shouldBe true
+        lines.any { it == "mulu.w  #10,d0" || it == "mulu.w  #10, d0" } shouldBe true
+        lines.any { it.contains("(a2,d0.l)") } shouldBe true
+        lines.none { it.contains(".w)") || it.contains(".w*") } shouldBe true
+    }
+
+    test("indirect indexed memory lowering handles floating point loads") {
+        val lines = generateAsm(
+            tempRoot.resolve("test-m68k-indirect-indexed-float"),
+            listOf(
+                IRInstructions.loadMemory(Opcode.LOADI, IRDataType.FLOAT, 1, IRMemory.indirectIndexed(2, 3, IRDataType.WORD, scale = 4))
+            ),
+            regAllocation = mapOf(VirtualRegister.int(2) to "a2", VirtualRegister.int(3) to "d3")
+        )
+
+        lines.any { it == "fmove.s  (0,a2,d0.l*4),fp0" } shouldBe true
+    }
+
     test("indirect memory lowering picks displacement addressing or explicit pointer adjustment") {
         val lines = generateAsm(
             tempRoot.resolve("test-m68k-indirect-displacement"),

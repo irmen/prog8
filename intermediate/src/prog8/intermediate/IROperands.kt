@@ -187,6 +187,25 @@ sealed interface MemoryReference {
             require(pointer.direction == OperandDirection.USE) { "pointer register must be a USE operand" }
         }
     }
+
+    /** memory pointed to by a pointer register, plus a displacement and a scaled index (pointer-based indexed access) */
+    data class IndirectIndexed(
+        val pointer: RegisterOperand,
+        val index: RegisterOperand,
+        val scale: Int = 1,
+        val displacement: Int = 0
+    ) : MemoryReference {
+        init {
+            require(scale in 1..65535) { "index scale out of range: $scale" }
+            require(displacement in 0..65535) { "indirect displacement out of range: $displacement" }
+            require(!pointer.isFloat) { "pointer register must be an integer register" }
+            require(pointer.role == OperandRole.POINTER_BASE) { "pointer register must have POINTER_BASE role" }
+            require(pointer.direction == OperandDirection.USE) { "pointer register must be a USE operand" }
+            require(!index.isFloat) { "index register must be an integer register" }
+            require(index.role == OperandRole.INDEX) { "index register must have INDEX role" }
+            require(index.direction == OperandDirection.USE) { "index register must be a USE operand" }
+        }
+    }
 }
 
 /** the register operands that occur inside a memory reference (index or pointer register) */
@@ -195,6 +214,7 @@ val MemoryReference.registers: List<RegisterOperand>
         is MemoryReference.Direct -> emptyList()
         is MemoryReference.Indexed -> listOf(index)
         is MemoryReference.Indirect -> listOf(pointer)
+        is MemoryReference.IndirectIndexed -> listOf(pointer, index)
     }
 
 fun MemoryReference.mapRegisters(transform: (VirtualRegister) -> VirtualRegister): MemoryReference =
@@ -202,6 +222,10 @@ fun MemoryReference.mapRegisters(transform: (VirtualRegister) -> VirtualRegister
         is MemoryReference.Direct -> this
         is MemoryReference.Indexed -> copy(index = index.withRegister(transform(index.register)))
         is MemoryReference.Indirect -> copy(pointer = pointer.withRegister(transform(pointer.register)))
+        is MemoryReference.IndirectIndexed -> copy(
+            pointer = pointer.withRegister(transform(pointer.register)),
+            index = index.withRegister(transform(index.register))
+        )
     }
 
 /** the symbol name this memory reference is based on, if any */
@@ -210,6 +234,7 @@ val MemoryReference.symbolName: String?
         is MemoryReference.Direct -> (base as? AddressBase.Symbol)?.name
         is MemoryReference.Indexed -> (base as? AddressBase.Symbol)?.name
         is MemoryReference.Indirect -> null
+        is MemoryReference.IndirectIndexed -> null
     }
 
 /** the fixed numeric address this memory reference is based on, if any */
@@ -218,6 +243,7 @@ val MemoryReference.absoluteAddress: MemoryAddress?
         is MemoryReference.Direct -> (base as? AddressBase.Absolute)?.address
         is MemoryReference.Indexed -> (base as? AddressBase.Absolute)?.address
         is MemoryReference.Indirect -> null
+        is MemoryReference.IndirectIndexed -> null
     }
 
 

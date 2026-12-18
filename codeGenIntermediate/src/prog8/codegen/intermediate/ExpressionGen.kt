@@ -175,6 +175,134 @@ internal class ExpressionGen(private val codeGen: IRCodeGen) {
         return null to null
     }
 
+    private fun unwrapAddressCasts(expr: PtExpression): PtExpression {
+        // only compiler-synthesized (implicit) casts are transparent; an explicit user cast
+        // (e.g. ^^T as uword) narrows the address by intent and must not be treated as the pointer
+        var e = expr
+        while(e is PtTypeCast) {
+            val inner = e.value
+            if(e.implicit && inner.type.isPointer && (e.type.isPointer || e.type.isUnsignedWord || e.type.isLong))
+                e = inner
+            else break
+        }
+        return e
+    }
+
+    private fun unwrapIndexCasts(expr: PtExpression): PtExpression {
+        var e = expr
+        while(e is PtTypeCast) {
+            val inner = e.value
+            if((inner.type.isByte || inner.type.isWord) && (e.type.isLong || e.type.isPointer))
+                e = inner
+            else break
+        }
+        return e
+    }
+
+    private fun pointerElementSize(pointerType: DataType): Int =
+        if(pointerType.sub!=null)
+            codeGen.program.memsizer.memorySize(pointerType.sub!!)
+        else
+            pointerType.subType?.memsize(codeGen.program.memsizer) ?: 1
+
+    private fun parseScaledIndex(expr: PtExpression): Pair<PtExpression, Int>? {
+        var indexRaw: PtExpression
+        val scale: Int
+        val e = unwrapAddressCasts(expr)
+        if(e is PtBinaryExpression && e.operator=="<<") {
+            val shift = (e.right as? PtNumber)?.number ?: return null
+            if(shift<0 || shift>15 || shift%1.0!=0.0) return null
+            scale = 1 shl shift.toInt()
+            indexRaw = e.left
+        } else if(e is PtBinaryExpression && e.operator=="*") {
+            val leftConst = e.left as? PtNumber
+            val rightConst = e.right as? PtNumber
+            val factor = rightConst?.number ?: leftConst?.number ?: return null
+            if(factor<1 || factor>65535 || factor%1.0!=0.0) return null
+            scale = factor.toInt()
+            indexRaw = if(rightConst!=null) e.left else e.right
+        } else {
+            scale = 1
+            indexRaw = e
+        }
+        val index = unwrapIndexCasts(indexRaw)
+        if(index is PtNumber || index.asConstInteger()!=null) return null
+        if(index.type.base !in setOf(BaseDataType.UBYTE, BaseDataType.BYTE, BaseDataType.UWORD, BaseDataType.WORD)) return null
+        return index to scale
+    }
+
+    private fun translateIndexedAddress(
+        pointerExpr: PtExpression,
+        indexExpr: PtExpression,
+        scale: Int,
+        displacement: Int
+    ): Pair<IRCodeChunks, MemoryReference>? {
+        if(scale !in 1..65535 || displacement !in 0..65535) return null
+        val chunks = mutableListOf<IRCodeChunkBase>()
+        val pointerTr = translateExpression(pointerExpr)
+        if(pointerTr.resultReg < 0 || (pointerTr.dt != IRDataType.POINTER && pointerTr.dt != IRDataType.LONG)) return null
+        addToResult(chunks, pointerTr, pointerTr.resultReg, -1)
+        val [indexChunks, indexReg] = codeGen.loadIndexReg(indexExpr, true)
+        chunks += indexChunks
+        val memory = IRMemory.indirectIndexed(pointerTr.resultReg, indexReg, IRDataType.WORD, scale = scale, displacement = displacement)
+        return chunks to memory
+    }
+
+    /**
+     * Recognizes pointer-plus-scaled-index address expressions (including opcodes' `PtAddressOf`
+     * from array element form) and returns an IndirectIndexed memory reference when supported.
+     */
+    internal fun tryTranslateIndexedAddress(
+        address: PtExpression
+    ): Pair<IRCodeChunks, MemoryReference>? {
+        if(!codeGen.supportsIndirectIndexedMemory) return null
+        var extraOffset = 0
+        var expr = unwrapAddressCasts(address)
+        while(expr is PtBinaryExpression && expr.operator=="+" && expr.right is PtNumber) {
+            val n = (expr.right as PtNumber).number
+            if(n<0 || n%1.0!=0.0) return null
+            extraOffset += n.toInt()
+            if(extraOffset > 65535) return null
+            expr = unwrapAddressCasts(expr.left)
+        }
+        if(extraOffset !in 0..65535) return null
+
+        if(expr is PtAddressOf && expr.isFromArrayElement && expr.identifier?.type?.isPointer==true) {
+            val pointer = expr.identifier!!
+            val index = expr.arrayIndexExpr ?: return null
+            if(index is PtNumber || index.asConstInteger()!=null) return null
+            return translateIndexedAddress(pointer, unwrapIndexCasts(index), pointerElementSize(pointer.type), extraOffset)
+        }
+
+        if(expr !is PtBinaryExpression || expr.operator!="+") return null
+        val left = unwrapAddressCasts(expr.left)
+        val right = unwrapAddressCasts(expr.right)
+        val pointer: PtExpression
+        val indexPart: PtExpression
+        when {
+            left.type.isPointer && !right.type.isPointer -> { pointer = left; indexPart = right }
+            right.type.isPointer && !left.type.isPointer -> { pointer = right; indexPart = left }
+            else -> return null
+        }
+        val [indexExpr, scale] = parseScaledIndex(indexPart) ?: return null
+        return translateIndexedAddress(pointer, indexExpr, scale, extraOffset)
+    }
+
+
+    /**
+     * The memory reference for an access at [address]: an indexed reference when the address has the
+     * pointer-plus-scaled-index form, otherwise the address in a register plus a zero (or, with
+     * [splitConstantOffset], the constant offset of the address) displacement.
+     */
+    internal fun translateAddressMemory(
+        address: PtExpression,
+        splitConstantOffset: Boolean
+    ): Pair<IRCodeChunks, MemoryReference> {
+        tryTranslateIndexedAddress(address)?.let { return it }
+        val [base, offset] = if(splitConstantOffset) getAddressAndOffset(address) else (null to null)
+        val tr = translateExpression(base ?: address)
+        return tr.chunks to IRMemory.indirect(tr.resultReg, offset ?: 0)
+    }
 
     private fun translate(deref: PtPointerDeref): ExpressionCodeResult {
         // Direct struct instance field access: emit a direct memory load using the
@@ -216,7 +344,7 @@ internal class ExpressionGen(private val codeGen: IRCodeGen) {
         result += tr.chunks
         pointerReg = tr.resultReg
 
-        val (instructions, offset) = traverseRestOfDerefChainToCalculateFinalAddress(deref, pointerReg)
+        val [instructions, offset] = traverseRestOfDerefChainToCalculateFinalAddress(deref, pointerReg)
         result += instructions
 
         // For inline array fields (not pointer fields), return the address (ptr+offset) instead of loading from it
@@ -254,9 +382,9 @@ internal class ExpressionGen(private val codeGen: IRCodeGen) {
             val useBIT = checkIfConditionCanUseBIT(ifExpr.condition as PtBinaryExpression)
             if(useBIT!=null) {
                 // use a BITTST instruction to test any single bit
-                val (testBitSet, expr, bitmask) = useBIT
+                val (testBitSet, expression, bitmask) = useBIT
                 val bitPos = Integer.numberOfTrailingZeros(bitmask)
-                val tr = translateExpression(expr)
+                val tr = translateExpression(expression)
                 addToResult(result, tr, tr.resultReg, -1)
                 addInstr(result, bitTest(tr.dt, tr.resultReg, bitPos), null)
                 if(testBitSet)
@@ -441,7 +569,7 @@ internal class ExpressionGen(private val codeGen: IRCodeGen) {
             require(vmDt == IRDataType.POINTER)
             val pointerTr = translateExpression(expr.dereference!!.startpointer)
             result += pointerTr.chunks
-            val (instructions, offset) = traverseRestOfDerefChainToCalculateFinalAddress(expr.dereference!!, pointerTr.resultReg)
+            val [instructions, offset] = traverseRestOfDerefChainToCalculateFinalAddress(expr.dereference!!, pointerTr.resultReg)
             result += instructions
             addInstr(result, IRInstructions.binaryImmediate(Opcode.ADD, IRDataType.POINTER, pointerTr.resultReg, offset), null)
             return ExpressionCodeResult(result, vmDt, pointerTr.resultReg, -1)
@@ -473,9 +601,9 @@ internal class ExpressionGen(private val codeGen: IRCodeGen) {
             }
         }
 
-        val tr = translateExpression(mem.address)
-        addToResult(result, tr, tr.resultReg, -1)
-        addInstr(result, IRInstructions.loadMemory(Opcode.LOADI, IRDataType.BYTE, resultRegister, IRMemory.indirect(tr.resultReg, 0)), null)
+        val [addressChunks, memory] = translateAddressMemory(mem.address, splitConstantOffset = false)
+        result += addressChunks
+        addInstr(result, IRInstructions.loadMemory(Opcode.LOADI, IRDataType.BYTE, resultRegister, memory), null)
         return ExpressionCodeResult(result, IRDataType.BYTE, resultRegister, -1)
     }
 
@@ -649,7 +777,7 @@ internal class ExpressionGen(private val codeGen: IRCodeGen) {
         }
 
         fun indexByExpression() {
-            val (code, indexReg) = codeGen.loadIndexReg(arrayIx.index, codeGen.wordArrayIndex)
+            val [code, indexReg] = codeGen.loadIndexReg(arrayIx.index, codeGen.wordArrayIndex)
             result += code
             val scale = if(arrayIx.splitWords) 1 else eltSize
             if(vmDt==IRDataType.FLOAT) {
@@ -679,26 +807,34 @@ internal class ExpressionGen(private val codeGen: IRCodeGen) {
         var resultRegister = -1
         var resultFpRegister = -1
 
+        val memory: MemoryReference
         if(index is PtNumber) {
             val memOffset = eltSize * index.number.toInt()
             if(memOffset>0)
                 addInstr(result, IRInstructions.binaryImmediate(Opcode.ADD, IRDataType.POINTER, pointerReg, memOffset), null)
+            memory = IRMemory.indirect(pointerReg, 0)
+        }
+        else if(codeGen.supportsIndirectIndexedMemory) {
+            val [code, indexWordReg] = codeGen.loadIndexReg(index, true)
+            result += code
+            memory = IRMemory.indirectIndexed(pointerReg, indexWordReg, IRDataType.WORD, scale = eltSize)
         }
         else {
-            val (code, indexWordReg) = codeGen.loadIndexReg(index, true)
+            val [code, indexWordReg] = codeGen.loadIndexReg(index, true)
             result += code
             if(eltSize!=1)
                 result += codeGen.multiplyByConst(DataType.UWORD, indexWordReg, eltSize)
             addInstr(result, IRInstructions.binary(Opcode.ADDR, IRDataType.POINTER, pointerReg, indexWordReg), null)
+            memory = IRMemory.indirect(pointerReg, 0)
         }
 
         if(resultDt==IRDataType.FLOAT) {
             resultFpRegister = codeGen.registers.next(IRDataType.FLOAT)
-            addInstr(result, IRInstructions.loadMemory(Opcode.LOADI, IRDataType.FLOAT, resultFpRegister, IRMemory.indirect(pointerReg, 0)), null)
+            addInstr(result, IRInstructions.loadMemory(Opcode.LOADI, IRDataType.FLOAT, resultFpRegister, memory), null)
         }
         else {
             resultRegister = codeGen.registers.next(resultDt)
-            addInstr(result, IRInstructions.loadMemory(Opcode.LOADI, resultDt, resultRegister, IRMemory.indirect(pointerReg, 0)), null)
+            addInstr(result, IRInstructions.loadMemory(Opcode.LOADI, resultDt, resultRegister, memory), null)
         }
 
         return ExpressionCodeResult(result, resultDt, resultRegister, resultFpRegister)
@@ -1005,7 +1141,7 @@ internal class ExpressionGen(private val codeGen: IRCodeGen) {
                 val result = mutableListOf<IRCodeChunkBase>()
                 // assign the arguments
                 val argRegisters = mutableListOf<CallArgument>()
-                for ((arg, parameter) in fcall.args.zip(callTarget.parameters)) {
+                for ([arg, parameter] in fcall.args.zip(callTarget.parameters)) {
                     val paramDt = codeGen.irType(parameter.type)
                     if(parameter.register==null) {
                         val tr = translateExpression(arg)
@@ -1049,7 +1185,7 @@ internal class ExpressionGen(private val codeGen: IRCodeGen) {
                         val astNode = callTarget.astNode
                             ?: throw AssemblyError("multi-return subroutine ${fcall.name} has no AST node ${fcall.position}")
                         (astNode as IPtSubroutine).returnsWhatWhere(codeGen.options.compTarget).map {
-                            val (slot, _) = registerOrStatusflagToSlotAndFlag(it.first)
+                            val [slot, _] = registerOrStatusflagToSlotAndFlag(it.first)
                             CallResult(null, CallLocation.HardwareRegister(slot
                                 ?: throw AssemblyError("M68K multi-return value has no hardware register")))
                         }
@@ -1083,9 +1219,9 @@ internal class ExpressionGen(private val codeGen: IRCodeGen) {
                 val result = mutableListOf<IRCodeChunkBase>()
                 // assign the arguments
                 val argRegisters = mutableListOf<CallArgument>()
-                for ((arg, parameter) in fcall.args.zip(callTarget.parameters)) {
+                for ([arg, parameter] in fcall.args.zip(callTarget.parameters)) {
                     val paramDt = codeGen.irType(parameter.type)
-                    val (slot, flag) = registerOrStatusflagToSlotAndFlag(parameter.register)
+                    val [slot, flag] = registerOrStatusflagToSlotAndFlag(parameter.register)
                     val argName = if(slot==null && flag==null) {
                         val reg = parameter.register.registerOrPair
                         if(reg != null && reg in Cx16VirtualRegisters) {
@@ -1128,7 +1264,7 @@ internal class ExpressionGen(private val codeGen: IRCodeGen) {
                     else {
                         val returns = callTarget.returns[0]
                         val returnIrType = codeGen.irType(returns.type)
-                        val (retSlot, retFlag) = registerOrStatusflagToSlotAndFlag(returns.register)
+                        val [retSlot, retFlag] = registerOrStatusflagToSlotAndFlag(returns.register)
                         val loc: CallLocation = when {
                             retSlot != null -> CallLocation.HardwareRegister(retSlot)
                             retFlag != null -> CallLocation.StatusFlag(retFlag)
@@ -1236,7 +1372,7 @@ internal class ExpressionGen(private val codeGen: IRCodeGen) {
         // return multiple values
         val returnResults = callTarget.returns.map {
             val regnum = codeGen.registers.next(codeGen.irType(it.type))
-            val (slot, flag) = registerOrStatusflagToSlotAndFlag(it.register)
+            val [slot, flag] = registerOrStatusflagToSlotAndFlag(it.register)
             val loc: CallLocation = when {
                 slot != null -> CallLocation.HardwareRegister(slot)
                 flag != null -> CallLocation.StatusFlag(flag)
@@ -1915,6 +2051,8 @@ internal class ExpressionGen(private val codeGen: IRCodeGen) {
         val field: Pair<DataType, Int>
         val pointerReg: Int
         var extraFieldOffset = 0
+        var indexedIndexReg = -1
+        var indexedScale = 1
 
         if(left.type.isStructInstance) {
 
@@ -1934,7 +2072,7 @@ internal class ExpressionGen(private val codeGen: IRCodeGen) {
                 } else if(left.variable!!.type.isArray) {
                     // variable index: fold to single LOADX with scale=structSize, disp=fieldOffset
                     // only for known array symbols (not generic pointer derefs)
-                    val (chunks, indexReg) = codeGen.loadIndexReg(left.index, codeGen.wordArrayIndex)
+                    val [chunks, indexReg] = codeGen.loadIndexReg(left.index, codeGen.wordArrayIndex)
                     result += chunks
                     if (fieldVmDt == IRDataType.FLOAT) {
                         val fpReg = codeGen.registers.next(IRDataType.FLOAT)
@@ -1946,15 +2084,20 @@ internal class ExpressionGen(private val codeGen: IRCodeGen) {
                         return ExpressionCodeResult(result, fieldVmDt, r, -1)
                     }
                 } else {
-                    // variable index on a pointer variable: compute pointer + index*structSize, then LOADI
+                    // variable index on a pointer variable: pointer + index*structSize, then load the field
                     val pointerTr = translateExpression(left.variable!!)
                     result += pointerTr.chunks
                     pointerReg = pointerTr.resultReg
-                    val (chunks, indexReg) = codeGen.loadIndexReg(left.index, true)
+                    val [chunks, indexReg] = codeGen.loadIndexReg(left.index, true)
                     result += chunks
-                    if(struct.size.toInt()!=1)
-                        result += codeGen.multiplyByConst(DataType.UWORD, indexReg, struct.size.toInt())
-                    addInstr(result, IRInstructions.binary(Opcode.ADDR, IRDataType.POINTER, pointerReg, indexReg), null)
+                    if(codeGen.supportsIndirectIndexedMemory) {
+                        indexedIndexReg = indexReg
+                        indexedScale = struct.size.toInt()
+                    } else {
+                        if(struct.size.toInt()!=1)
+                            result += codeGen.multiplyByConst(DataType.UWORD, indexReg, struct.size.toInt())
+                        addInstr(result, IRInstructions.binary(Opcode.ADDR, IRDataType.POINTER, pointerReg, indexReg), null)
+                    }
                 }
             } else if(left.pointerderef!=null) {
                 TODO("get pointer from deref $left  ${left.position}")
@@ -1984,10 +2127,14 @@ internal class ExpressionGen(private val codeGen: IRCodeGen) {
         else
             resultReg = codeGen.registers.next(fieldVmDt)
         require(fieldOffset<=65535)
-        if(fieldVmDt==IRDataType.FLOAT)
-            addInstr(result, IRInstructions.loadMemory(Opcode.LOADI, IRDataType.FLOAT, resultFpReg, IRMemory.indirect(pointerReg, fieldOffset)), null)
+        val memory = if(indexedIndexReg < 0)
+            IRMemory.indirect(pointerReg, fieldOffset)
         else
-            addInstr(result, IRInstructions.loadMemory(Opcode.LOADI, fieldVmDt, resultReg, IRMemory.indirect(pointerReg, fieldOffset)), null)
+            IRMemory.indirectIndexed(pointerReg, indexedIndexReg, IRDataType.WORD, scale = indexedScale, displacement = fieldOffset)
+        if(fieldVmDt==IRDataType.FLOAT)
+            addInstr(result, IRInstructions.loadMemory(Opcode.LOADI, IRDataType.FLOAT, resultFpReg, memory), null)
+        else
+            addInstr(result, IRInstructions.loadMemory(Opcode.LOADI, fieldVmDt, resultReg, memory), null)
         return ExpressionCodeResult(result, fieldVmDt, resultReg, resultFpReg)
     }
 

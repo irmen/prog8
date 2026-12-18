@@ -14,8 +14,9 @@ package prog8.intermediate
  * Format 8 changes the incoming-argument area to word-packed slots (2-byte slots for
  * byte/word parameters); older files with one 4-byte slot per parameter are rejected
  * because their layout would silently mismatch the new convention.
+ * Format 9 adds pointer-based indexed memory references `[rPtr.p+disp+rIdx.w*scale]`.
  */
-const val IR_FORMAT_VERSION = 8
+const val IR_FORMAT_VERSION = 9
 
 /** lowest .p8ir format version this reader accepts; formats 5-7 only add syntax that older files never use */
 const val IR_FORMAT_MIN_SUPPORTED = 8

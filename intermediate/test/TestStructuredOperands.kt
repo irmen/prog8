@@ -88,6 +88,49 @@ class TestStructuredOperands: FunSpec({
         }
     }
 
+    test("indirect indexed memory combines a pointer base and scaled index") {
+        val ref = IRMemory.indirectIndexed(4, 5, IRDataType.WORD, scale = 2, displacement = 8)
+        val typed = ref as MemoryReference.IndirectIndexed
+        typed.scale shouldBe 2
+        typed.displacement shouldBe 8
+        typed.symbolName shouldBe null
+        typed.absoluteAddress shouldBe null
+        typed.registers.map { it.registerNumber } shouldBe listOf(4, 5)
+        typed.registers.map { it.role } shouldBe listOf(OperandRole.POINTER_BASE, OperandRole.INDEX)
+
+        val mapped = ref.mapRegisters { VirtualRegister.int(it.num + 10) } as MemoryReference.IndirectIndexed
+        mapped.pointer.registerNumber shouldBe 14
+        mapped.index.registerNumber shouldBe 15
+        mapped.scale shouldBe 2
+        mapped.displacement shouldBe 8
+
+        val store = IRInstructions.storeMemory(Opcode.STOREI, IRDataType.WORD, 6, ref)
+        store.opcode shouldBe Opcode.STOREI
+        store.uses shouldBe setOf(VirtualRegister.int(4), VirtualRegister.int(5), VirtualRegister.int(6))
+        store.memoryEffect shouldBe MemoryEffect.WRITE
+    }
+
+    test("indirect indexed memory validates roles, ranges and register kinds") {
+        shouldThrow<IllegalArgumentException> {
+            MemoryReference.IndirectIndexed(IRMemory.pointerOperand(4), IRMemory.pointerOperand(5))
+        }
+        shouldThrow<IllegalArgumentException> {
+            MemoryReference.IndirectIndexed(IRMemory.indexOperand(4, IRDataType.WORD), IRMemory.indexOperand(5, IRDataType.WORD))
+        }
+        shouldThrow<IllegalArgumentException> {
+            MemoryReference.IndirectIndexed(IRMemory.pointerOperand(4), IRMemory.indexOperand(5, IRDataType.WORD), scale = 0)
+        }
+        shouldThrow<IllegalArgumentException> {
+            MemoryReference.IndirectIndexed(IRMemory.pointerOperand(4), IRMemory.indexOperand(5, IRDataType.WORD), displacement = 65536)
+        }
+        shouldThrow<IllegalArgumentException> {
+            MemoryReference.IndirectIndexed(
+                RegisterOperand(VirtualRegister.float(4), IRDataType.FLOAT, OperandRole.POINTER_BASE, OperandDirection.USE),
+                IRMemory.indexOperand(5, IRDataType.WORD)
+            )
+        }
+    }
+
     test("indirect displacement is limited to the loadi/storei range") {
         MemoryReference.Indirect(IRMemory.pointerOperand(2), 65535).displacement shouldBe 65535
         shouldThrow<IllegalArgumentException> {

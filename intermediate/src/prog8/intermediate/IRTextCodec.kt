@@ -97,6 +97,15 @@ object IRTextCodec {
             if (memory.displacement != 0) append("+${memory.displacement}")
             append(']')
         }
+        is MemoryReference.IndirectIndexed -> buildString {
+            append('[')
+            append(printRegister(memory.pointer))
+            if (memory.displacement != 0) append("+${memory.displacement}")
+            append('+')
+            append(printRegister(memory.index))
+            if (memory.scale != 1) append("*${memory.scale}")
+            append(']')
+        }
     }
 
     private fun printAddressBase(base: AddressBase): String = when (base) {
@@ -235,7 +244,7 @@ object IRTextCodec {
         var memory: MemoryReference? = null
         var target: CodeReference? = null
 
-        for ((slotSchema, token) in schema.slots.zip(tokens)) {
+        for ([slotSchema, token] in schema.slots.zip(tokens)) {
             when (slotSchema) {
                 is RegisterSlotSchema -> {
                     val operand = parseRegisterOperand(token.text, slotSchema, schema)
@@ -267,7 +276,7 @@ object IRTextCodec {
             val text = raw.trim()
             if (text.isEmpty())
                 throw IRParseException("empty IR operand in: $rest")
-            val (withoutType, _) = stripTypeSuffix(text)
+            val [withoutType, _] = stripTypeSuffix(text)
             when {
                 text.startsWith('#') -> IRToken.Immediate(text)
                 text.startsWith('[') && text.endsWith(']') -> IRToken.Memory(text)
@@ -314,7 +323,7 @@ object IRTextCodec {
     }
 
     private fun parseRegisterOperand(token: String, slotSchema: RegisterSlotSchema, schema: OpcodeSchema): RegisterOperand {
-        val (regtext, explicitType) = stripTypeSuffix(token)
+        val [regtext, explicitType] = stripTypeSuffix(token)
         val match = registerPattern.matchEntire(regtext)
             ?: throw IRParseException("${schema.opcode}: expected a register operand, got: $token")
         val isFloat = match.groupValues[1].isNotEmpty()
@@ -346,7 +355,7 @@ object IRTextCodec {
                 ImmediateOperand.SymbolAddress(text.substring(0, plus), offset)
             } else ImmediateOperand.SymbolAddress(text)
         }
-        val (valueText, explicitType) = stripTypeSuffix(text)
+        val [valueText, explicitType] = stripTypeSuffix(text)
         val type = explicitType
             ?: throw IRParseException("${schema.opcode}: immediate operand needs an explicit type: $token")
         if (type == IRDataType.FLOAT)
@@ -356,7 +365,7 @@ object IRTextCodec {
     }
 
     private fun parseHardwareSlot(token: String, schema: OpcodeSchema): HardwareSlotOperand {
-        val (slotText, explicitType) = stripTypeSuffix(token)
+        val [slotText, explicitType] = stripTypeSuffix(token)
         val match = hardwareSlotPattern.matchEntire(slotText)
             ?: throw IRParseException("${schema.opcode}: expected a hardware slot operand (s0..s32), got: $token")
         val type = explicitType
@@ -375,12 +384,12 @@ object IRTextCodec {
             throw IRParseException("${schema.opcode}: invalid memory reference: $token")
 
         fun parseIndexRegister(text: String): Pair<RegisterOperand, Int> {
-            val (registerText, scaleText) = if ('*' in text) {
+            val [registerText, scaleText] = if ('*' in text) {
                 val idx = text.indexOf('*')
                 text.substring(0, idx).trim() to text.substring(idx + 1).trim()
             } else text to "1"
             val scale = scaleText.toIntOrNull() ?: throw IRParseException("${schema.opcode}: invalid index scale in $token")
-            val (regtext, explicitType) = stripTypeSuffix(registerText)
+            val [regtext, explicitType] = stripTypeSuffix(registerText)
             val match = registerPattern.matchEntire(regtext)
                 ?: throw IRParseException("${schema.opcode}: invalid index register in $token")
             if (match.groupValues[1].isNotEmpty())
@@ -390,24 +399,46 @@ object IRTextCodec {
         }
 
         fun isRegisterText(text: String): Boolean {
-            val (regtext, _) = stripTypeSuffix(text)
+            val [regtext, _] = stripTypeSuffix(text)
             return registerPattern.matchEntire(regtext) != null
         }
 
         if (isRegisterText(parts[0])) {
-            // indirect: [rX.p] or [rX.p+displacement]
-            val (regtext, explicitType) = stripTypeSuffix(parts[0])
+            // indirect: [rX.p] or [rX.p+displacement], optionally with a scaled index
+            val [regtext, explicitType] = stripTypeSuffix(parts[0])
             val match = registerPattern.matchEntire(regtext)!!
             if (match.groupValues[1].isNotEmpty())
                 throw IRParseException("${schema.opcode}: pointer register must be an integer register: $token")
-            val displacement = if (parts.size > 1)
-                parseNonNegativeInteger(parts[1], "${schema.opcode}: invalid displacement in $token")
-            else 0
-            if (parts.size > 2)
-                throw IRParseException("${schema.opcode}: invalid memory reference: $token")
             val pointerType = explicitType
                 ?: throw IRParseException("${schema.opcode}: pointer register needs an explicit type: $token")
-            val reference = IRMemory.indirect(match.groupValues[2].toInt(), displacement, pointerType)
+            var displacement: Int? = null
+            var index: RegisterOperand? = null
+            var scale = 1
+            for (part in parts.drop(1)) {
+                if (isRegisterText(part.substringBefore('*'))) {
+                    if (index != null) throw IRParseException("${schema.opcode}: more than one index register in $token")
+                    val [indexOperand, indexScale] = parseIndexRegister(part)
+                    index = indexOperand
+                    scale = indexScale
+                } else {
+                    if (displacement != null) throw IRParseException("${schema.opcode}: more than one displacement in $token")
+                    displacement = parseNonNegativeInteger(part, "${schema.opcode}: invalid displacement in $token")
+                }
+            }
+            val displacementValue = displacement ?: 0
+            if (displacementValue > 65535) throw IRParseException("${schema.opcode}: displacement out of range in $token")
+            val reference = if (index == null)
+                MemoryReference.Indirect(
+                    IRMemory.pointerOperand(match.groupValues[2].toInt(), pointerType),
+                    displacementValue
+                )
+            else
+                MemoryReference.IndirectIndexed(
+                    IRMemory.pointerOperand(match.groupValues[2].toInt(), pointerType),
+                    index,
+                    scale,
+                    displacementValue
+                )
             requireKind(reference, slotSchema, schema, token)
             return reference
         }
@@ -428,7 +459,7 @@ object IRTextCodec {
         for (part in parts.drop(1)) {
             if (isRegisterText(part.substringBefore('*'))) {
                 if (index != null) throw IRParseException("${schema.opcode}: more than one index register in $token")
-                val (indexOperand, indexScale) = parseIndexRegister(part)
+                val [indexOperand, indexScale] = parseIndexRegister(part)
                 index = indexOperand
                 scale = indexScale
             } else {
@@ -449,6 +480,7 @@ object IRTextCodec {
             is MemoryReference.Direct -> MemoryKind.DIRECT
             is MemoryReference.Indexed -> MemoryKind.INDEXED
             is MemoryReference.Indirect -> MemoryKind.INDIRECT
+            is MemoryReference.IndirectIndexed -> MemoryKind.INDIRECT
         }
         if (kind != slotSchema.kind)
             throw IRParseException("${schema.opcode}: needs a ${slotSchema.kind} memory reference, got: $token")
@@ -486,7 +518,7 @@ object IRTextCodec {
 
     private fun parseCodeReference(token: String): CodeReference {
         if (token.startsWith('(') && token.endsWith(')')) {
-            val (regtext, explicitType) = stripTypeSuffix(token.substring(1, token.length - 1).trim())
+            val [regtext, explicitType] = stripTypeSuffix(token.substring(1, token.length - 1).trim())
             val match = registerPattern.matchEntire(regtext) ?: throw IRParseException("invalid indirect code target: $token")
             if (match.groupValues[1].isNotEmpty())
                 throw IRParseException("indirect code target must use an integer register: $token")
@@ -606,7 +638,7 @@ object IRTextCodec {
                 val parts = splitTopLevel(targetText, ',').map { it.trim() }
                 if (parts.size !in 2..3 || parts.any { it.isEmpty() })
                     throw IRParseException("$opcode: far call needs a bank register and an address")
-                val (regtext, explicitType) = stripTypeSuffix(parts[0])
+                val [regtext, explicitType] = stripTypeSuffix(parts[0])
                 val match = registerPattern.matchEntire(regtext)
                     ?: throw IRParseException("$opcode: invalid bank register: ${parts[0]}")
                 if (match.groupValues[1].isNotEmpty())
@@ -640,7 +672,7 @@ object IRTextCodec {
     }
 
     private fun parseCallRegister(text: String, role: OperandRole, direction: OperandDirection, opcode: Opcode): RegisterOperand {
-        val (regtext, explicitType) = stripTypeSuffix(text)
+        val [regtext, explicitType] = stripTypeSuffix(text)
         val match = registerPattern.matchEntire(regtext)
             ?: throw IRParseException("$opcode: invalid call register: $text")
         val type = explicitType ?: throw IRParseException("$opcode: call register needs a type: $text")
@@ -665,7 +697,7 @@ object IRTextCodec {
             else if (locationText[0].isLetter()) CallLocation.ParameterMemory(locationText)
             else CallLocation.ParameterMemory("", parseAddress(locationText, "$opcode: invalid parameter address"))
         }
-        val (registerText, hardwareLocation) = parseCallLocationSuffix(remainder, opcode)
+        val [registerText, hardwareLocation] = parseCallLocationSuffix(remainder, opcode)
         if (parameterLocation != null && hardwareLocation != null)
             throw IRParseException("$opcode: call argument cannot have both parameter and hardware locations: $text")
         val location = hardwareLocation ?: parameterLocation ?: CallLocation.Default
@@ -686,7 +718,7 @@ object IRTextCodec {
         if (inner[0].isLetter() || inner[0] == '_') {
             // Strip an optional .b/.w/.l/.p type suffix first, then split symbol+offset.
             // Otherwise `#sym+4.l` tries to parse `4.l` as the offset.
-            val (withoutType, explicitType) = stripTypeSuffix(inner)
+            val [withoutType, explicitType] = stripTypeSuffix(inner)
             val plus = withoutType.lastIndexOf('+')
             val symbolText = if (plus > 0) withoutType.substring(0, plus) else withoutType
             val offset = if (plus > 0) {
@@ -696,7 +728,7 @@ object IRTextCodec {
             val type = explicitType ?: IRDataType.POINTER
             return ImmediateOperand.SymbolAddress(symbolText, offset, type)
         }
-        val (valueText, explicitType) = stripTypeSuffix(inner)
+        val [valueText, explicitType] = stripTypeSuffix(inner)
         val type = explicitType ?: throw IRParseException("$opcode: immediate call argument needs an explicit type: $text")
         if (type == IRDataType.FLOAT)
             return ImmediateOperand.FloatValue(parseIRValue(valueText))
@@ -705,7 +737,7 @@ object IRTextCodec {
     }
 
     private fun parseCallResult(text: String, opcode: Opcode): CallResult {
-        val (registerText, location) = parseCallLocationSuffix(text, opcode)
+        val [registerText, location] = parseCallLocationSuffix(text, opcode)
         if (registerText.isEmpty()) {
             if (location == null)
                 throw IRParseException("$opcode: invalid call result: $text")

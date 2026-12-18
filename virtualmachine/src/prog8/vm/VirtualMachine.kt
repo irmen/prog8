@@ -136,7 +136,7 @@ class VirtualMachine(private val irProgram: IRProgram) {
     internal val wordArrayIndex = machine.POINTER_MEM_SIZE > 2u
 
     init {
-        val (prg, labelAddr) = VmProgramLoader().load(irProgram, memory)
+        val [prg, labelAddr] = VmProgramLoader().load(irProgram, memory)
         program = prg
         artificialLabelAddresses = mutableMapOf()
         labelAddr.forEach { (labelname, artificialAddress) ->
@@ -493,6 +493,13 @@ class VirtualMachine(private val irProgram: IRProgram) {
 
     private fun MemoryReference.Indexed.resolvedBaseAddress(): UInt = requireBaseAddress() + displacement.toUInt()
 
+    private fun MemoryReference.indirectAddress(): UInt = when (this) {
+        is MemoryReference.Indirect -> pointer.readPointerValue() + displacement.toUInt()
+        is MemoryReference.IndirectIndexed ->
+            pointer.readPointerValue() + displacement.toUInt() + index.readIndexValue() * scale.toUInt()
+        else -> throw IllegalArgumentException("expected an indirect memory reference: $this")
+    }
+
     // element index register value, sized according to the target's index register width
     private fun RegisterOperand.readIndexValue(): UInt =
         if(wordArrayIndex) registers.getUW(registerNumber).toUInt() else registers.getUB(registerNumber).toUInt()
@@ -643,19 +650,16 @@ class VirtualMachine(private val irProgram: IRProgram) {
 
     private fun InsLOADI(i: IRInstruction) {
         val dest = i.requireDest().registerNumber
-        val mem = i.requireMemory() as MemoryReference.Indirect
-        val offset = mem.displacement
-        require(offset in 0..65535)
-        val baseAddr = mem.pointer.readPointerValue()
+        val address = i.requireMemory().indirectAddress()
         when(i.type!!) {
             IRDataType.FLOAT -> {
-                val value = memory.getFloat(baseAddr + offset.toUInt())
+                val value = memory.getFloat(address)
                 registers.setFloat(dest, value)
             }
-            IRDataType.BYTE -> registers.setUB(dest, memory.getUB(baseAddr + offset.toUInt()))
-            IRDataType.WORD -> registers.setUW(dest, memory.getUW(baseAddr + offset.toUInt()))
-            IRDataType.POINTER -> registers.setUL(dest, memory.getUL(baseAddr + offset.toUInt()))
-            IRDataType.LONG -> registers.setSL(dest, memory.getSL(baseAddr + offset.toUInt()))
+            IRDataType.BYTE -> registers.setUB(dest, memory.getUB(address))
+            IRDataType.WORD -> registers.setUW(dest, memory.getUW(address))
+            IRDataType.POINTER -> registers.setUL(dest, memory.getUL(address))
+            IRDataType.LONG -> registers.setSL(dest, memory.getSL(address))
         }
         nextPc()
     }
@@ -698,9 +702,7 @@ class VirtualMachine(private val irProgram: IRProgram) {
 
     private fun InsLOADIZ(i: IRInstruction) {
         val dest = i.requireDest().registerNumber
-        val mem = i.requireMemory() as MemoryReference.Indirect
-        val baseAddr = mem.pointer.readPointerValue()
-        val address = baseAddr + mem.displacement.toUInt()
+        val address = i.requireMemory().indirectAddress()
         when (i.type!!) {
             IRDataType.BYTE -> registers.setUW(dest, memory.getUB(address).toUShort())
             IRDataType.WORD -> registers.setSL(dest, memory.getUW(address).toInt() and 0xFFFF)
@@ -711,9 +713,7 @@ class VirtualMachine(private val irProgram: IRProgram) {
 
     private fun InsLOADIS(i: IRInstruction) {
         val dest = i.requireDest().registerNumber
-        val mem = i.requireMemory() as MemoryReference.Indirect
-        val baseAddr = mem.pointer.readPointerValue()
-        val address = baseAddr + mem.displacement.toUInt()
+        val address = i.requireMemory().indirectAddress()
         when (i.type!!) {
             IRDataType.BYTE -> registers.setSW(dest, memory.getSB(address).toShort())
             IRDataType.WORD -> registers.setSL(dest, memory.getSW(address).toInt())
@@ -724,18 +724,14 @@ class VirtualMachine(private val irProgram: IRProgram) {
 
     private fun InsLOADIZL(i: IRInstruction) {
         val dest = i.requireDest().registerNumber
-        val mem = i.requireMemory() as MemoryReference.Indirect
-        val baseAddr = mem.pointer.readPointerValue()
-        val address = baseAddr + mem.displacement.toUInt()
+        val address = i.requireMemory().indirectAddress()
         registers.setSL(dest, memory.getUB(address).toInt())
         nextPc()
     }
 
     private fun InsLOADISL(i: IRInstruction) {
         val dest = i.requireDest().registerNumber
-        val mem = i.requireMemory() as MemoryReference.Indirect
-        val baseAddr = mem.pointer.readPointerValue()
-        val address = baseAddr + mem.displacement.toUInt()
+        val address = i.requireMemory().indirectAddress()
         registers.setSL(dest, memory.getSB(address).toInt())
         nextPc()
     }
@@ -882,16 +878,13 @@ class VirtualMachine(private val irProgram: IRProgram) {
 
     private fun InsSTOREI(i: IRInstruction) {
         val src = i.requireSrcA().registerNumber
-        val mem = i.requireMemory() as MemoryReference.Indirect
-        val offset = mem.displacement
-        require(offset in 0..65535)
-        val baseAddr = mem.pointer.readPointerValue()
+        val address = i.requireMemory().indirectAddress()
         when (i.type!!) {
-            IRDataType.FLOAT -> memory.setFloat(baseAddr + offset.toUInt(), registers.getFloat(src))
-            IRDataType.BYTE -> memory.setUB(baseAddr + offset.toUInt(), registers.getUB(src))
-            IRDataType.WORD -> memory.setUW(baseAddr + offset.toUInt(), registers.getUW(src))
-            IRDataType.POINTER -> memory.setUL(baseAddr + offset.toUInt(), registers.getUL(src))
-            IRDataType.LONG -> memory.setSL(baseAddr + offset.toUInt(), registers.getSL(src))
+            IRDataType.FLOAT -> memory.setFloat(address, registers.getFloat(src))
+            IRDataType.BYTE -> memory.setUB(address, registers.getUB(src))
+            IRDataType.WORD -> memory.setUW(address, registers.getUW(src))
+            IRDataType.POINTER -> memory.setUL(address, registers.getUL(src))
+            IRDataType.LONG -> memory.setSL(address, registers.getSL(src))
         }
         nextPc()
     }
@@ -939,16 +932,13 @@ class VirtualMachine(private val irProgram: IRProgram) {
     }
 
     private fun InsSTOREZI(i: IRInstruction) {
-        val mem = i.requireMemory() as MemoryReference.Indirect
-        val offset = mem.displacement
-        require(offset in 0..65535)
-        val baseAddr = mem.pointer.readPointerValue()
+        val address = i.requireMemory().indirectAddress()
         when (i.type!!) {
-            IRDataType.BYTE -> memory.setUB(baseAddr + offset.toUInt(), 0u)
-            IRDataType.WORD -> memory.setUW(baseAddr + offset.toUInt(), 0u)
-            IRDataType.POINTER -> memory.setUL(baseAddr + offset.toUInt(), 0u)
-            IRDataType.LONG -> memory.setSL(baseAddr + offset.toUInt(), 0)
-            IRDataType.FLOAT -> memory.setFloat(baseAddr + offset.toUInt(), 0.0)
+            IRDataType.BYTE -> memory.setUB(address, 0u)
+            IRDataType.WORD -> memory.setUW(address, 0u)
+            IRDataType.POINTER -> memory.setUL(address, 0u)
+            IRDataType.LONG -> memory.setSL(address, 0)
+            IRDataType.FLOAT -> memory.setFloat(address, 0.0)
         }
         nextPc()
     }
@@ -1198,7 +1188,7 @@ class VirtualMachine(private val irProgram: IRProgram) {
     }
 
     private fun InsBGTR(i: IRInstruction) {
-        val (left: UInt, right: UInt) = getBranchOperandsU(i)
+        val [left: UInt, right: UInt] = getBranchOperandsU(i)
         if(left>right)
             branchTo(i)
         else
@@ -1206,7 +1196,7 @@ class VirtualMachine(private val irProgram: IRProgram) {
     }
 
     private fun InsBGT(i: IRInstruction) {
-        val (left: UInt, right: UInt) = getBranchOperandsImmU(i)
+        val [left: UInt, right: UInt] = getBranchOperandsImmU(i)
         if(left>right)
             branchTo(i)
         else
@@ -1214,7 +1204,7 @@ class VirtualMachine(private val irProgram: IRProgram) {
     }
 
     private fun InsBLT(i: IRInstruction) {
-        val (left: UInt, right: UInt) = getBranchOperandsImmU(i)
+        val [left: UInt, right: UInt] = getBranchOperandsImmU(i)
         if(left<right)
             branchTo(i)
         else
@@ -1222,7 +1212,7 @@ class VirtualMachine(private val irProgram: IRProgram) {
     }
 
     private fun InsBGTSR(i: IRInstruction) {
-        val (left: Int, right: Int) = getBranchOperands(i)
+        val [left: Int, right: Int] = getBranchOperands(i)
         if(left>right)
             branchTo(i)
         else
@@ -1230,7 +1220,7 @@ class VirtualMachine(private val irProgram: IRProgram) {
     }
 
     private fun InsBGTS(i: IRInstruction) {
-        val (left: Int, right: Int) = getBranchOperandsImm(i)
+        val [left: Int, right: Int] = getBranchOperandsImm(i)
         if(left>right)
             branchTo(i)
         else
@@ -1238,7 +1228,7 @@ class VirtualMachine(private val irProgram: IRProgram) {
     }
 
     private fun InsBLTS(i: IRInstruction) {
-        val (left: Int, right: Int) = getBranchOperandsImm(i)
+        val [left: Int, right: Int] = getBranchOperandsImm(i)
         if(left<right)
             branchTo(i)
         else
@@ -1246,7 +1236,7 @@ class VirtualMachine(private val irProgram: IRProgram) {
     }
 
     private fun InsBGER(i: IRInstruction) {
-        val (left: UInt, right: UInt) = getBranchOperandsU(i)
+        val [left: UInt, right: UInt] = getBranchOperandsU(i)
         if(left>=right)
             branchTo(i)
         else
@@ -1254,7 +1244,7 @@ class VirtualMachine(private val irProgram: IRProgram) {
     }
 
     private fun InsBGE(i: IRInstruction) {
-        val (left: UInt, right: UInt) = getBranchOperandsImmU(i)
+        val [left: UInt, right: UInt] = getBranchOperandsImmU(i)
         if(left>=right)
             branchTo(i)
         else
@@ -1262,7 +1252,7 @@ class VirtualMachine(private val irProgram: IRProgram) {
     }
 
     private fun InsBLE(i: IRInstruction) {
-        val (left: UInt, right: UInt) = getBranchOperandsImmU(i)
+        val [left: UInt, right: UInt] = getBranchOperandsImmU(i)
         if(left<=right)
             branchTo(i)
         else
@@ -1270,7 +1260,7 @@ class VirtualMachine(private val irProgram: IRProgram) {
     }
 
     private fun InsBGESR(i: IRInstruction) {
-        val (left: Int, right: Int) = getBranchOperands(i)
+        val [left: Int, right: Int] = getBranchOperands(i)
         if(left>=right)
             branchTo(i)
         else
@@ -1278,7 +1268,7 @@ class VirtualMachine(private val irProgram: IRProgram) {
     }
 
     private fun InsBGES(i: IRInstruction) {
-        val (left: Int, right: Int) = getBranchOperandsImm(i)
+        val [left: Int, right: Int] = getBranchOperandsImm(i)
         if(left>=right)
             branchTo(i)
         else
@@ -1286,7 +1276,7 @@ class VirtualMachine(private val irProgram: IRProgram) {
     }
 
     private fun InsBLES(i: IRInstruction) {
-        val (left: Int, right: Int) = getBranchOperandsImm(i)
+        val [left: Int, right: Int] = getBranchOperandsImm(i)
         if(left<=right)
             branchTo(i)
         else
@@ -2128,7 +2118,7 @@ class VirtualMachine(private val irProgram: IRProgram) {
 
     private fun InsANDR(i: IRInstruction) {
         val dest = i.requireDest().registerNumber
-        val (left: UInt, right: UInt) = getLogicalOperandsU(i)
+        val [left: UInt, right: UInt] = getLogicalOperandsU(i)
         val value = (left and right).toInt()
         when(i.type!!) {
             IRDataType.BYTE -> registers.setUB(dest, value.toUByte())
@@ -2201,7 +2191,7 @@ class VirtualMachine(private val irProgram: IRProgram) {
 
     private fun InsORR(i: IRInstruction) {
         val dest = i.requireDest().registerNumber
-        val (left: UInt, right: UInt) = getLogicalOperandsU(i)
+        val [left: UInt, right: UInt] = getLogicalOperandsU(i)
         val value = (left or right).toInt()
         when(i.type!!) {
             IRDataType.BYTE -> registers.setUB(dest, value.toUByte())
@@ -2274,7 +2264,7 @@ class VirtualMachine(private val irProgram: IRProgram) {
 
     private fun InsXORR(i: IRInstruction) {
         val dest = i.requireDest().registerNumber
-        val (left: UInt, right: UInt) = getLogicalOperandsU(i)
+        val [left: UInt, right: UInt] = getLogicalOperandsU(i)
         val value = (left xor right).toInt()
         when(i.type!!) {
             IRDataType.BYTE -> registers.setUB(dest, value.toUByte())
@@ -2391,7 +2381,7 @@ class VirtualMachine(private val irProgram: IRProgram) {
 
     private fun InsASRN(i: IRInstruction) {
         val dest = i.requireDest().registerNumber
-        val (left: Int, right: Int) = getLogicalOperandsS(i)
+        val [left: Int, right: Int] = getLogicalOperandsS(i)
         when(i.type!!) {
             IRDataType.BYTE -> registers.setSB(dest, shiftRightArithmetic(left, right, 8).toByte())
             IRDataType.WORD -> registers.setSW(dest, shiftRightArithmetic(left, right, 16).toShort())
@@ -2499,7 +2489,7 @@ class VirtualMachine(private val irProgram: IRProgram) {
 
     private fun InsLSRN(i: IRInstruction) {
         val dest = i.requireDest().registerNumber
-        val (left: UInt, right: UInt) = getLogicalOperandsU(i)
+        val [left: UInt, right: UInt] = getLogicalOperandsU(i)
         when(i.type!!) {
             IRDataType.BYTE -> registers.setUB(dest, shiftRightLogical(left, right.toInt(), 8).toUByte())
             IRDataType.WORD -> registers.setUW(dest, shiftRightLogical(left, right.toInt(), 16).toUShort())
@@ -2607,7 +2597,7 @@ class VirtualMachine(private val irProgram: IRProgram) {
 
     private fun InsLSLN(i: IRInstruction) {
         val dest = i.requireDest().registerNumber
-        val (left: UInt, right: UInt) = getLogicalOperandsU(i)
+        val [left: UInt, right: UInt] = getLogicalOperandsU(i)
         when(i.type!!) {
             IRDataType.BYTE -> {
                 registers.setUB(dest, shiftLeft(left, right.toInt(), 8).toUByte())

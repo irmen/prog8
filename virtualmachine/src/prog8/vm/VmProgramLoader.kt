@@ -249,6 +249,7 @@ class VmProgramLoader {
             is MemoryReference.Direct -> m.displacement
             is MemoryReference.Indexed -> m.displacement
             is MemoryReference.Indirect -> 0
+            is MemoryReference.IndirectIndexed -> 0
         }
         instr.immediate is ImmediateOperand.SymbolAddress -> (instr.immediate as ImmediateOperand.SymbolAddress).offset
         else -> 0
@@ -262,6 +263,7 @@ class VmProgramLoader {
                     is MemoryReference.Direct -> MemoryReference.Direct(AddressBase.Absolute(fullAddress.toAddress()))
                     is MemoryReference.Indexed -> MemoryReference.Indexed(AddressBase.Absolute(fullAddress.toAddress()), mem.index, mem.scale)
                     is MemoryReference.Indirect -> mem
+                    is MemoryReference.IndirectIndexed -> mem
                 }
             }
         else {
@@ -278,7 +280,7 @@ class VmProgramLoader {
         replacements: List<Pair<IRCodeChunkBase, IRCodeChunk>>,
         programChunks: List<IRCodeChunk>
     ) {
-        replacements.forEach { (old, new) ->
+        replacements.forEach { [old, new] ->
             programChunks.forEach { chunk ->
                 if(chunk.next === old) {
                     chunk.next = new
@@ -295,7 +297,7 @@ class VmProgramLoader {
 
     private fun pass2translateSyscalls(chunks: List<IRCodeChunk>) {
         chunks.forEach { chunk ->
-            chunk.instructions.withIndex().forEach { (index, ins) ->
+            chunk.instructions.withIndex().forEach { [index, ins] ->
                 if(ins.opcode == Opcode.SYSCALL) {
                     // convert IR Syscall to VM Syscall
                     val callSite = ins.requireCallSite()
@@ -372,7 +374,7 @@ class VmProgramLoader {
         subroutines: MutableMap<String, IRSubroutine>
     ) {
         for((ref, label) in placeholders) {
-            val (chunk, line) = ref
+            val [chunk, line] = ref
             val replacement = variableAddresses[label]
             val instr = chunk.instructions[line]
             val offset = placeholderOffset(instr).toUInt()
@@ -405,7 +407,7 @@ class VmProgramLoader {
 
         subroutines.forEach {
             it.value.chunks.forEach { chunk ->
-                chunk.instructions.withIndex().forEach { (index, ins) ->
+                chunk.instructions.withIndex().forEach { [index, ins] ->
                     if(ins.opcode==Opcode.CALL) {
                         val callSite = ins.requireCallSite()
                         val fixedAddress = (ins.codeTarget as? CodeReference.Absolute)?.address?.value

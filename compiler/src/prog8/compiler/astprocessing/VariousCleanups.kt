@@ -544,13 +544,15 @@ internal class VariousCleanups(val program: Program, val errors: IErrorReporter,
         val name = functionCallExpr.target.nameInSource
         if(name==listOf("msw")) {
             val valueDt = functionCallExpr.args[0].inferType(program)
-            if(valueDt.isWords || valueDt.isBytes || valueDt.isPointer) {
+            // a pointer is only word-width on 16-bit-pointer targets; on 32-bit-pointer targets
+            // msw of a pointer is the high word of a 32-bit value and must not be folded to zero
+            if(valueDt.isWords || valueDt.isBytes || (valueDt.isPointer && program.target.POINTER_MEM_SIZE <= 2u)) {
                 val zero = NumericLiteral(BaseDataType.UWORD, 0.0, functionCallExpr.position)
                 return listOf(AstReplaceNode(functionCallExpr, zero, parent))
             }
         } else if(name==listOf("lsw")) {
             val valueDt = functionCallExpr.args[0].inferType(program)
-            if(valueDt.isWords || valueDt.isPointer)
+            if(valueDt.isWords || (valueDt.isPointer && program.target.POINTER_MEM_SIZE <= 2u))
                 return listOf(AstReplaceNode(functionCallExpr, functionCallExpr.args[0], parent))
             if(valueDt.isBytes) {
                 val cast = TypecastExpression(functionCallExpr.args[0], DataType.UWORD, true, functionCallExpr.position)
@@ -627,7 +629,7 @@ internal class VariousCleanups(val program: Program, val errors: IErrorReporter,
                 val dt=deref.inferType(program).getOrUndef()
                 if(dt.sub!=null) {
                     // other pointee types (such as ^^str) are left alone for later validation
-                    val (peek, valueCast) = peekFunc(dt.sub!!) ?: return noModifications
+                    val [peek, valueCast] = peekFunc(dt.sub!!) ?: return noModifications
                     val peekF = FunctionCallExpression(IdentifierReference(listOf(peek), deref.position), mutableListOf(replaceDerefWithIdentifier(deref)), deref.position)
                     val typedPeek = if(valueCast==null) peekF else TypecastExpression(peekF, valueCast, true, deref.position)
                     return listOf(AstReplaceNode(parent, typedPeek, parent.parent))
@@ -637,7 +639,7 @@ internal class VariousCleanups(val program: Program, val errors: IErrorReporter,
                 val dt=deref.inferType(program).getOrUndef()
                 if(dt.sub!=null) {
                     // other pointee types (such as ^^str) are left alone for later validation
-                    val (peek, valueCast) = peekFunc(dt.sub!!) ?: return noModifications
+                    val [peek, valueCast] = peekFunc(dt.sub!!) ?: return noModifications
                     val indexer = if(constIndex==null) {
                         if(parent.indexer.indexExpr.inferType(program).isUnsignedWord)
                             parent.indexer.indexExpr
@@ -656,7 +658,7 @@ internal class VariousCleanups(val program: Program, val errors: IErrorReporter,
             // ptr1.field^^  -->  peek(ptr1.field)
             val dt=deref.inferType(program).getOrUndef()
             if(!dt.isUndefined && dt.base.isNumericOrBool) {
-                val (peek, valueCast) = peekFunc(dt.base) ?: return noModifications
+                val [peek, valueCast] = peekFunc(dt.base) ?: return noModifications
                 val peekF = FunctionCallExpression(IdentifierReference(listOf(peek), deref.position), mutableListOf(replaceDerefWithIdentifier(deref)), deref.position)
                 val typedPeek = if(valueCast==null) peekF else TypecastExpression(peekF, valueCast, true, deref.position)
                 return listOf(AstReplaceNode(deref, typedPeek, parent))

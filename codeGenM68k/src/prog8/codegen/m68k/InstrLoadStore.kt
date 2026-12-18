@@ -346,8 +346,10 @@ internal fun AsmGen.translateLoadStore(
 private fun AsmGen.directExtendedDest(dst: Int, memory: MemoryReference): String? {
     val phys = regAllocation[VirtualRegister.int(dst)] ?: return null
     if (!phys.startsWith("d")) return null
-    // writing the destination before the indexed load would destroy the index it addresses through
+    // writing the destination before the indexed load would destroy an address it uses
     if (memory is MemoryReference.Indexed && memory.index.registerNumber == dst) return null
+    if (memory is MemoryReference.IndirectIndexed &&
+        (memory.pointer.registerNumber == dst || memory.index.registerNumber == dst)) return null
     return phys
 }
 
@@ -390,7 +392,7 @@ private fun AsmGen.isDeadExtendBeforeShift(loadInsn: IRInstruction, nextInsn: IR
     val loadDest = loadInsn.dest?.registerNumber ?: return false
     if (nextInsn.dest?.registerNumber != loadDest) return false
 
-    val (sourceBits, resultBits) = when (loadInsn.opcode) {
+    val [sourceBits, resultBits] = when (loadInsn.opcode) {
         Opcode.LOADMZ, Opcode.LOADMS, Opcode.LOADIZ, Opcode.LOADIS -> when (loadInsn.type) {
             IRDataType.BYTE -> 8 to 16
             IRDataType.WORD -> 16 to 32
