@@ -95,7 +95,7 @@ main {
             return "result"
         }
         
-        uword result = testsub("arg")
+        pointer result = testsub("arg")
     }
 }
 
@@ -600,7 +600,7 @@ main {
         withClue("branch instructions found") {
             branches.size shouldBeGreaterThan 0
         }
-        branches.forEach { (idx, branch) ->
+        branches.forEach { [idx, branch] ->
             val before = instructions[idx - 1]
             withClue("instruction before $branch") {
                 val testedByCmp = before.opcode == Opcode.CMP

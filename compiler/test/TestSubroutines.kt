@@ -465,7 +465,7 @@ main {
         compileText(C64Target(), false, src, outputDir).shouldNotBeNull()
     }
 
-    test("str return value can be assigned to uword") {
+    test("str return values cannot be assigned to uword on 32-bit targets") {
         val src = """
 main {
     sub start() {
@@ -484,7 +484,10 @@ main {
         return 0, 42, 0
     }
 }"""
-        compileText(VMTarget(), false, src, outputDir, writeAssembly = true).shouldNotBeNull()
+        val errors = ErrorReporterForTests()
+        compileText(VMTarget(), false, src, outputDir, writeAssembly = true, errors = errors) shouldBe null
+        errors.errors.size shouldBe 2
+        errors.errors.all { it.contains("use an explicit typecast") } shouldBe true
         compileText(C64Target(), false, src, outputDir, writeAssembly = true).shouldNotBeNull()
     }
 

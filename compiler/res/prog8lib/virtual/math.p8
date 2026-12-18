@@ -351,10 +351,10 @@ math {
         ; For IBM-3740 type checksum, use initvalue=$ffff and xorout=0. (this is then equivalent to the cx16.memory_crc routine).
         ; There are also "streaming" crc16_start/update/end routines below, that allow you to calculate crc16 for data that doesn't fit in a single memory block.
         cx16.r15 = initvalue
-        cx16.r14 = data
+        ^^ubyte cursor = data
         repeat length {
-            crc16_update(@(cx16.r14))
-            cx16.r14++
+            crc16_update(cursor^^)
+            cursor++
         }
         return cx16.r15 ^ xorout
     }
@@ -385,14 +385,13 @@ math {
 
     sub crc32(^^ubyte data, uword length) -> long {
         ; Calculates the CRC-32 (ISO-HDLC/PKZIP) checksum of the buffer.
-        ; Clobbers R12 through R15, returns the result in R0:R1
+        ; Clobbers R14 and R15, returns the result in R0:R1
         ; There are also "streaming" crc32_start/update/end routines below, that allow you to calculate crc32 for data that doesn't fit in a single memory block.
         crc32_start()
-        cx16.r12 = data
-        cx16.r13 = data+length
-        while cx16.r12!=cx16.r13 {
-            crc32_update(@(cx16.r12))
-            cx16.r12++
+        ^^ubyte cursor = data
+        repeat length {
+            crc32_update(cursor^^)
+            cursor++
         }
         return crc32_end()
     }

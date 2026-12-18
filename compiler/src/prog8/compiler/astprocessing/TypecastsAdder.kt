@@ -834,6 +834,9 @@ class TypecastsAdder(val program: Program, val options: CompilationOptions, val 
         if(requiredType.isBool)
             return // don't allow any implicit cast to bool
 
+        if(requiredType.isUnsignedWord && options.compTarget.POINTER_MEM_SIZE > 2u && (sourceDt.isPassByRef || sourceDt.isPointer))
+            return
+
         // uwords are allowed to be assigned to pointers without a cast
         if(requiredType.isPointer && sourceDt.isUnsignedWord) {
             if(options.compTarget.POINTER_MEM_SIZE > 2u) {

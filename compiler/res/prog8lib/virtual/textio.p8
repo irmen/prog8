@@ -223,10 +223,10 @@ sub petscii2scr(ubyte petscii_char) -> ubyte {
 
 sub petscii2scr_str(str petscii_string) {
     ; -- convert petscii string to screencodes string
-    cx16.r0 = petscii_string
-    while @(cx16.r0)!=0 {
-        @(cx16.r0) = petscii2scr(@(cx16.r0))
-        cx16.r0++
+    ^^ubyte cursor = petscii_string
+    while cursor^^!=0 {
+        cursor^^ = petscii2scr(cursor^^)
+        cursor++
     }
 }
 
@@ -258,10 +258,10 @@ sub petscii2scr_str(str petscii_string) {
 
     sub iso2petscii_str(str iso_string) {
         ; -- convert iso string to petscii (lowercase) string
-        cx16.r0 = iso_string
-        while @(cx16.r0)!=0 {
-            @(cx16.r0) = iso2petscii(@(cx16.r0))
-            cx16.r0++
+        ^^ubyte cursor = iso_string
+        while cursor^^!=0 {
+            cursor^^ = iso2petscii(cursor^^)
+            cursor++
         }
     }
 }

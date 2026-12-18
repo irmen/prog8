@@ -2,7 +2,7 @@ strings {
     ; the string functions shared across compiler targets
     %option merge, no_symbol_prefixing, ignore_unused
 
-    sub split(str s, ^^uword parts, ubyte maxparts) -> ubyte {
+    sub split(str s, ^^pointer parts, ubyte maxparts) -> ubyte {
         ; -- split string into parts (splits on whitespace and other non-printable characters).
         ;    Pointers to each part are stored in the given array.
         ;    Returns number of parts found (up to the given maximum). Modifies the string in place!
@@ -13,14 +13,16 @@ strings {
         push(cx16.r0L)
         alias index = cx16.r0L
         ubyte numparts
+        ubyte lastpart
 
-        index = numparts = 0
+        index = numparts = lastpart = 0
 
         while numparts < maxparts {
             skipwhitespace()
             if s[index]==0
                 break
-            parts^^ = s+index
+            lastpart = index
+            parts^^ = (s+index) as pointer
             numparts++
             parts++
             skipchars()
@@ -32,7 +34,7 @@ strings {
         }
         if numparts>0 {
             parts--
-            strings.strip(parts^^)
+            strings.strip(s+lastpart)
         }
         cx16.r0L = pop()
         return numparts

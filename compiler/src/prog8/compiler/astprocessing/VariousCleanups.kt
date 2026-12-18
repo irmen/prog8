@@ -208,7 +208,7 @@ internal class VariousCleanups(val program: Program, val errors: IErrorReporter,
 
         if(typecast.type.isWord && parent is Assignment && typecast.expression.inferType(program).isPointer) {
             // a cast to uword can be removed if the assignment target type is uword (because any pointer can be assigned to uword)
-            if(parent.target.inferType(program).isUnsignedWord)
+            if(parent.target.inferType(program).isUnsignedWord && options.compTarget.POINTER_MEM_SIZE == 2u)
                 return listOf(AstReplaceNode(typecast, typecast.expression, parent))
         }
 

@@ -960,7 +960,7 @@ main {
        str foo = "foo"
        str bar = "bar"
        bool @shared flag = true
-       uword @shared foobar = if flag foo else bar
+       pointer @shared foobar = if flag foo else bar
     }
 }"""
         compileText(C64Target(), false, src, outputDir, writeAssembly = true) shouldNotBe null

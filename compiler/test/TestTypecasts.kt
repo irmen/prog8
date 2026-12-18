@@ -759,7 +759,7 @@ main {
         errors.errors[3] shouldContain (":9:28: value type uword doesn't match target")
     }
 
-    test("return 0 for str converted to uword") {
+    test("str return to uword is only implicit on 16-bit-pointer targets") {
         val src = """
 main {
     sub start() {
@@ -774,7 +774,10 @@ main {
         return 42
     }
 }"""
-        compileText(VMTarget(), true, src, outputDir, writeAssembly = true) shouldNotBe null
+        val errors = ErrorReporterForTests()
+        compileText(VMTarget(), true, src, outputDir, writeAssembly = true, errors = errors) shouldBe null
+        errors.errors.size shouldBe 1
+        errors.errors[0] shouldContain "use an explicit typecast"
         compileText(C64Target(), true, src, outputDir, writeAssembly = true) shouldNotBe null
     }
 

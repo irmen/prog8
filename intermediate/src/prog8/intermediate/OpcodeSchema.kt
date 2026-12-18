@@ -358,7 +358,7 @@ object OpcodeSchemas {
         for (opcode in listOf(Opcode.LOADMZL, Opcode.LOADMSL, Opcode.LOADIZL, Opcode.LOADISL)) {
             val indirect = opcode in listOf(Opcode.LOADIZL, Opcode.LOADISL)
             val kind = if (indirect) MemoryKind.INDIRECT else MemoryKind.DIRECT
-            define(opcode, "B", memoryEffect = MemoryEffect.READ) { t ->
+            define(opcode, "B", memoryEffect = MemoryEffect.READ) {
                 listOf(
                     reg(fileOf(IRDataType.LONG), InstructionSlot.DEST, OperandRole.RESULT, OperandDirection.DEF, TypeRule.Fixed(IRDataType.LONG)),
                     mem(kind, MemoryEffect.READ)

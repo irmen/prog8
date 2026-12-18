@@ -178,7 +178,7 @@ internal class AstChecker(private val program: Program,
         else if(actualReturnCount>expectedReturnValues.size) {
             errors.err("too many return values for the subroutine: expected ${expectedReturnValues.size} got $actualReturnCount", returnStmt.position)
         }
-        for((expectedDt, actual) in expectedReturnValues.zip(returnStmt.values)) {
+        for([expectedDt, actual] in expectedReturnValues.zip(returnStmt.values)) {
             val valueDt = actual.inferType(program)
             if(valueDt.isKnown) {
                 val valueDataType = valueDt.getOrUndef()
@@ -784,7 +784,7 @@ internal class AstChecker(private val program: Program,
                 errors.err("structs can only be passed via a pointer", p.position)
         }
 
-        for((index, r) in subroutine.returntypes.withIndex()) {
+        for([index, r] in subroutine.returntypes.withIndex()) {
             if(r.isPointer && r.subType==null && r.subTypeFromAntlr!=null)
                 err("return type #${index+1}: cannot find struct type ${r.subTypeFromAntlr?.joinToString(".")}")
 
@@ -924,8 +924,8 @@ internal class AstChecker(private val program: Program,
                 if (fcallTarget.returntypes.size != targets.size) {
                     return numberOfReturnValuesError(targets.size, fcallTarget.returntypes, fcall.position)
                 }
-                fcallTarget.returntypes.zip(targets).withIndex().forEach { (_, p) ->
-                    val (returnType, target) = p
+                fcallTarget.returntypes.zip(targets).withIndex().forEach { [_, p] ->
+                    val [returnType, target] = p
                     val targetDt = target.inferType(program).getOrUndef()
                     if (!target.void)
                         checkAssignmentCompatible(targetDt, returnType, fcall as Expression, target.position)
@@ -937,8 +937,8 @@ internal class AstChecker(private val program: Program,
                 if (fcallTarget.returntypes.size != targets.size) {
                     return numberOfReturnValuesError(targets.size, fcallTarget.returntypes, fcall.position)
                 }
-                fcallTarget.returntypes.zip(targets).withIndex().forEach { (_, p) ->
-                    val (returnType, target) = p
+                fcallTarget.returntypes.zip(targets).withIndex().forEach { [_, p] ->
+                    val [returnType, target] = p
                     val targetDt = target.inferType(program).getOrUndef()
                     if (!target.void)
                         checkAssignmentCompatible(targetDt, returnType, fcall as Expression, target.position)
@@ -1272,6 +1272,8 @@ internal class AstChecker(private val program: Program,
                             else if (!iDt.isAssignableTo(decl.datatype))
                                 valueerr(incompatibleTypeError(iDt, decl.datatype))
                         }
+                        else if(decl.datatype.isUnsignedWord && options.compTarget.POINTER_MEM_SIZE>2u && (iDt.getOrUndef().isPassByRef || iDt.getOrUndef().isPointer))
+                            valueerr("cannot assign ${iDt.getOrUndef()} to uword on a 32-bit-pointer target; use an explicit typecast")
                         else
                             valueerr(incompatibleTypeError(iDt, decl.datatype))
                     }
@@ -2567,7 +2569,7 @@ internal class AstChecker(private val program: Program,
         else if(!conditionDt.isInteger)
             errors.err("when condition must be an integer value", whenStmt.position)
         val tally = mutableSetOf<Int>()
-        for((choices, choiceNode) in whenStmt.choiceValues(program)) {
+        for([choices, choiceNode] in whenStmt.choiceValues(program)) {
             if(choices!=null) {
                 for (c in choices) {
                     if(c in tally)
@@ -2592,7 +2594,7 @@ internal class AstChecker(private val program: Program,
         if(whenChoice.values!=null) {
             val conditionType = whenStmt.condition.inferType(program)
             val constvalues = whenChoice.values!!.map { it.constValue(program) to it.position }
-            for((constvalue, pos) in constvalues) {
+            for([constvalue, pos] in constvalues) {
                 when {
                     constvalue == null -> errors.err("choice values must be constant numbers", pos)
                     !constvalue.type.isIntegerOrBool -> errors.err("choice value must be a byte or word", pos)
@@ -3175,9 +3177,11 @@ internal class AstChecker(private val program: Program,
             errors.err("cannot assign word to byte, maybe use msb() or lsb()", position)
         else if(sourceDatatype.isFloat && targetDatatype.isInteger)
             errors.err("cannot assign float to ${targetDatatype}; possible loss of precision. Suggestion: round the value or revert to integer arithmetic", position)
-        else if(targetDatatype.isUnsignedWord && (sourceDatatype.isPassByRef || sourceDatatype.isPointer)) {
+        else if(targetDatatype.isUnsignedWord && options.compTarget.POINTER_MEM_SIZE == 2u && (sourceDatatype.isPassByRef || sourceDatatype.isPointer)) {
             // this is allowed: a pass-by-reference or pointer datatype into an uword (untyped pointer value).
         }
+        else if(targetDatatype.isUnsignedWord && options.compTarget.POINTER_MEM_SIZE > 2u && (sourceDatatype.isPassByRef || sourceDatatype.isPointer))
+            errors.err("cannot assign $sourceDatatype to uword on a 32-bit-pointer target; use an explicit typecast", position)
         else if(targetDatatype.isLong && options.compTarget.POINTER_MEM_SIZE > 2u && (sourceDatatype.isPassByRef || sourceDatatype.isPointer)) {
             // this is allowed: a pass-by-reference or pointer datatype into a long (untyped pointer value) on 32-bit targets.
         }
@@ -3270,7 +3274,7 @@ internal class AstChecker(private val program: Program,
                 } else if (flattenedArgs.size != expectedFlattenedElements) {
                     invalidNumberOfArgsError(errors, initializer.position, flattenedArgs.size, List(expectedFlattenedElements) { "field_value" }, true)
                 } else {
-                    struct.fields.zip(args).forEachIndexed { index, (field, arg) ->
+                    struct.fields.zip(args).forEachIndexed { index, [field, arg] ->
                         val expectedDt = field.type
                         val argDt = arg.inferType(program)
                         if (argDt isNotAssignableTo expectedDt) {

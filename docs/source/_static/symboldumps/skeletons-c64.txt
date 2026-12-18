@@ -1,6 +1,6 @@
 
 Prog8 compiler v14.1-SNAPSHOT by Irmen de Jong (irmen@razorvine.net)
-Prerelease version from git commit 395cf80d in branch master
+Prerelease version from git commit f2d0c8fb in branch master
 This software is licensed under the GNU GPL 3.0, see https://www.gnu.org/licenses/gpl.html
 
 Compiling program import-all-c64.p8
@@ -18,31 +18,31 @@ cmp  (ubyte|byte|uword|word|long value1, ubyte|byte|uword|word|long|float value2
 divmod  (ubyte|uword dividend, ubyte|uword divisor) -> undefined, undefined
 len  (str|array|array_splitw values) -> uword
 lmh  (long value) -> ubyte, ubyte, ubyte
-lsb  (uword|word|long value) -> ubyte
-lsw  (uword|word|long value) -> uword
+lsb  (pointer|uword|word|long value) -> ubyte
+lsw  (pointer|uword|word|long value) -> uword
 max  (byte val1, byte val2) -> undefined
 memory  (str name, uword size, uword alignment) -> pointer
 min  (byte val1, byte val2) -> undefined
 mklong  (ubyte msb, ubyte b2, ubyte b1, ubyte lsb) -> long
 mklong2  (uword msw, uword lsw) -> long
 mkword  (ubyte msb, ubyte lsb) -> uword
-msb  (uword|word|long value) -> ubyte
-msw  (uword|word|long value) -> uword
+msb  (pointer|uword|word|long value) -> ubyte
+msw  (pointer|uword|word|long value) -> uword
 offsetof  (ubyte field) -> ubyte
-peek  (uword|long|pointer address) -> ubyte
-peekbool  (uword|long|pointer address) -> bool
-peekf  (uword|long|pointer address) -> float
-peekl  (uword|long|pointer address) -> long
+peek  (pointer|uword|long address) -> ubyte
+peekbool  (pointer|uword|long address) -> bool
+peekf  (pointer|uword|long address) -> float
+peekl  (pointer|uword|long address) -> long
 peekp  (pointer|uword|long address) -> pointer
-peekw  (uword|long|pointer address) -> uword
-poke  (uword|long|pointer address, ubyte|byte value)
-pokebool  (uword|long|pointer address, bool value)
-pokebowl  (uword|long|pointer address, bool value)
-pokef  (uword|long|pointer address, float value)
-pokel  (uword|long|pointer address, long value)
-pokemon  (uword|long|pointer address, ubyte value) -> ubyte
+peekw  (pointer|uword|long address) -> uword
+poke  (pointer|uword|long address, ubyte|byte value)
+pokebool  (pointer|uword|long address, bool value)
+pokebowl  (pointer|uword|long address, bool value)
+pokef  (pointer|uword|long address, float value)
+pokel  (pointer|uword|long address, long value)
+pokemon  (pointer|uword|long address, ubyte value) -> ubyte
 pokep  (pointer|uword|long address, pointer value)
-pokew  (uword|long|pointer address, uword|word value)
+pokew  (pointer|uword|long address, uword|word value)
 pop  () -> ubyte
 popf  () -> float
 popl  () -> long
@@ -52,7 +52,7 @@ push  (ubyte|byte|bool value)
 pushf  (float value)
 pushl  (long value)
 pushp  (pointer value)
-pushw  (uword|word|pointer value)
+pushw  (uword|word value)
 rol  (ubyte|uword|long item)
 rol2  (ubyte|uword|long item)
 ror  (ubyte|uword|long item)
@@ -564,7 +564,7 @@ strings  {
     rstrip  (str s)
     rtrim  (str s)
     slice  (str source @R0, ubyte start @A, ubyte length @Y, str target @R1) clobbers (A,Y)
-    split  (str s, ^^uword parts, ubyte maxparts) -> ubyte
+    split  (str s, ^^pointer parts, ubyte maxparts) -> ubyte
     startswith  (str st, str prefix) -> bool
     strip  (str s)
     trim  (str s)

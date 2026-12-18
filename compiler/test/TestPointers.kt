@@ -200,7 +200,7 @@ main {
 
         bool bb = n1.bb
         float f = n1.f
-        uword next = n1.next
+        pointer next = n1.next
         word w = n1.w
 
         bb = n2.bb
@@ -849,6 +849,29 @@ main {
         val err = errors.errors
         err.size shouldBe 1
         err[0] shouldContain("15:16: incompatible value type, can only assign uword")
+    }
+
+    test("pointer-like values cannot be implicitly truncated to uword on 32-bit targets") {
+        val src = """
+            main {
+                sub start() {
+                    ubyte @shared value = 42
+                    ^^ubyte @shared ptr = &&value
+                    uword @shared pointerAddress
+                    pointerAddress = ptr
+                    str @shared text = "hello"
+                    uword @shared stringAddress = text
+                    uword @shared explicitlyNarrowed
+                    explicitlyNarrowed = ptr as uword
+                }
+            }"""
+
+        val errors = ErrorReporterForTests()
+        compileText(Qemu68kTarget(), false, src, outputDir, writeAssembly = false, errors = errors) shouldBe null
+        errors.errors.size shouldBe 2
+        errors.errors.all { it.contains("use an explicit typecast") } shouldBe true
+
+        compileText(C64Target(), false, src, outputDir, writeAssembly = false) shouldNotBe null
     }
 
     test("pointer long compatibility") {
@@ -3274,11 +3297,11 @@ main {
     sub start() {
         ^^Mblock mb = 4000
 
-        uword @shared temp
+        long @shared temp
         temp = mb
         temp += 64
 
-        uword @shared intermediary
+        long @shared intermediary
         intermediary = mb
         temp = intermediary
         temp += 64

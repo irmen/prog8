@@ -1088,8 +1088,8 @@ main {
                 ^^Node n2 = ^^Node:["test"]
                 
                 sub start() {
-                    cx16.r0 = n1^^.name
-                    cx16.r1 = n2^^.name
+                    pointer @shared name1 = n1^^.name
+                    pointer @shared name2 = n2^^.name
                 }
             }
         """
