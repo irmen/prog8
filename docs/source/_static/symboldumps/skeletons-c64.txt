@@ -1,6 +1,6 @@
 
 Prog8 compiler v14.1-SNAPSHOT by Irmen de Jong (irmen@razorvine.net)
-Prerelease version from git commit f2d0c8fb in branch master
+Prerelease version from git commit 53777f84 in branch master
 This software is licensed under the GNU GPL 3.0, see https://www.gnu.org/licenses/gpl.html
 
 Compiling program import-all-c64.p8
@@ -572,6 +572,17 @@ strings  {
     upper_iso  (str st @AY) -> ubyte @Y
     upperchar  (ubyte character @A) -> ubyte @A
     upperchar_iso  (ubyte character @A) -> ubyte @A
+}
+
+
+LIBRARY MODULE NAME: sysargs
+----------------------------
+
+sysargs  {
+    is_string  (ubyte index) -> bool
+    number  (ubyte index) -> uword
+    parse  () -> ubyte
+    string  (ubyte index) -> uword
 }
 
 

@@ -26,6 +26,7 @@
 %import sorting
 %import sprites
 %import strings
+%import sysargs
 %import syslib
 %import test_stack
 %import textio

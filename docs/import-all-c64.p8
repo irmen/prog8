@@ -16,6 +16,7 @@
 %import prog8_lib
 %import sorting
 %import strings
+%import sysargs
 %import syslib
 %import test_stack
 %import textio

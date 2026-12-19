@@ -2034,6 +2034,58 @@ searching
     Returns true if string starts with prefix, otherwise false
 
 
+sysargs  (cx16, c64)
+^^^^^^^^^^^^^^^^^^^^
+.. index:: pair: Libraries; sysargs
+
+Reads the parameters of a BASIC ``SYS`` statement, for a program started from BASIC with the
+default ``%launcher basic``. For example, typing ``SYS 2071,123,"HELLO",1+2`` (the address is
+the one ``LIST`` shows for your program) passes four arguments: the number 123, the string
+``HELLO``, and the number 3, since BASIC evaluates ``1+2`` itself.
+
+Call ``parse()`` first thing in ``start()``. It reads the arguments from the BASIC text, which is
+only valid during the ``SYS`` call::
+
+    %zeropage basicsafe
+    %launcher basic
+    %import textio
+    %import sysargs
+
+    main {
+        sub start() {
+            ubyte count = sysargs.parse()
+            txt.print_ub(count)
+            txt.nl()
+            if sysargs.is_string(0) {
+                txt.print("string argument")
+            } else {
+                txt.print_uw(sysargs.number(0))
+            }
+        }
+    }
+
+The routines are:
+
+- ``parse() -> ubyte``: reads the arguments and returns how many there are.
+- ``is_string(index) -> bool``: true when argument ``index`` is a quoted string.
+- ``number(index) -> uword``: the value of argument ``index`` (0 to 65535), for numeric arguments.
+- ``string(index) -> uword``: the address of argument ``index`` as a zero-terminated string, for
+  string arguments. The bytes are the characters as typed (PETSCII codes on the Commodore machines).
+
+Indexes run from 0 to ``count - 1``. At most 8 arguments are kept, and all strings together share a
+128 byte buffer; a string is cut short when the buffer is full.
+
+The library switches the BASIC ROM in while it parses, and restores the previous setting afterwards.
+Interrupts are off during that part on the Commander X16.
+
+Requirement: use ``%zeropage basicsafe`` on both targets. It keeps the compiler out of the BASIC
+text pointer (``$ee`` on the Commander X16, ``$7a`` on the C64) and out of BASIC's CHRGET code.
+
+This library is not available for the PET, C128 or other targets. Its ROM addresses
+(``CHKCOM``, ``FRMNUM``, ``GETADR``, the text pointer) are specific to the C64 and Commander X16 BASIC
+ROMs.
+
+
 syslib
 ^^^^^^
 .. index:: pair: Libraries; syslib
