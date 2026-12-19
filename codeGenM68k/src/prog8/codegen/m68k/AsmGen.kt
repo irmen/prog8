@@ -298,8 +298,14 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
     // Clears d0 first so the upper bits are zero; this is shorter and faster
     // than loading and then masking on the 68000.
     fun emitLoadD0ZeroExtendedFromAddress(address: String, srcType: IRDataType) {
-        emitLine("moveq  #0, $SCRATCH_D0")
         invalidateD0Cache()
+        if (address.contains(SCRATCH_D0)) {
+            // the address indexes through d0, so clearing d0 first would destroy the index
+            emitLine("move${dtSuffix(srcType)}  $address, $SCRATCH_D0")
+            emitLine("and.l  #${if (srcType == IRDataType.BYTE) 255 else 65535}, $SCRATCH_D0")
+            return
+        }
+        emitLine("moveq  #0, $SCRATCH_D0")
         emitLine("move${dtSuffix(srcType)}  $address, $SCRATCH_D0")
     }
 

@@ -186,8 +186,8 @@ main {
         stags[7] = height as long
         stags[9] = depth as long
         stags[11] = displayId
-        wtags[5] = width as long
-        wtags[7] = height as long
+        wtags[7] = width as long
+        wtags[9] = height as long
 
         ^^intuition.Screen myScreen = intuition.OpenScreenTagList(0, stags)
         if myScreen==0 {
