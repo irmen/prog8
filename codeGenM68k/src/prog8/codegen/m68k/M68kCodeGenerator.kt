@@ -9,6 +9,7 @@ import prog8.code.core.CompilationTimings
 import prog8.code.core.ICompilationTarget
 import prog8.code.core.IErrorReporter
 import prog8.codegen.intermediate.IRCodeGen
+import prog8.codegen.intermediate.IRPeepholeOptimizer
 import prog8.codegen.intermediate.StackFrameLayout
 import prog8.intermediate.*
 
@@ -45,6 +46,14 @@ class M68kCodeGenerator(val retainSSA: Boolean): ICodeGeneratorBackend {
                     StackFrameLayout.PromotionPressure(stats.maxLiveData, stats.maxLiveAddress, stats.maxLiveFloat)
                 }.mapKeys { (sub, _) -> sub.label }
                 StackFrameLayout(irProgram, errors, pressure).apply()
+            }
+        }
+
+        // Promotion turned hot memory-resident locals into registers; repeat the local
+        // common-subexpression pass so repeated arithmetic on those promoted values is shared.
+        if (options.optimize) {
+            CompilationTimings.measure("post-promotion CSE") {
+                IRPeepholeOptimizer(irProgram, retainSSA).applyCommonSubexpressionElimination(errors)
             }
         }
 

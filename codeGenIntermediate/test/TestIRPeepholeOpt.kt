@@ -1,5 +1,6 @@
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import prog8.code.core.CompilationOptions
 import prog8.code.core.OutputType
 import prog8.code.core.Position
@@ -1191,5 +1192,103 @@ class TestIRPeepholeOpt: FunSpec({
         opt.optimize(true, ErrorReporterForTests())
         val instr = irProg.chunks().first().instructions
         instr.map { it.opcode } shouldBe listOf(Opcode.LOADM, Opcode.STOREI, Opcode.BSTEQ, Opcode.INCM, Opcode.INCM, Opcode.RETURN)
+    }
+    test("repeated index arithmetic is shared within one chunk") {
+        // the qemu68k maze BFS shape: idx-H computed once per array it is used with
+        val irProg = makeIRProgram(listOf(
+            IRInstructions.move(IRDataType.WORD, 2, 1),
+            IRInstructions.binaryImmediate(Opcode.SUB, IRDataType.WORD, 2, 29),
+            IRInstructions.loadMemory(Opcode.LOADX, IRDataType.BYTE, 3, IRMemory.indexed("cells", 2, IRDataType.WORD)),
+            IRInstructions.load(IRDataType.BYTE, 4, 64),
+            IRInstructions.binary(Opcode.ORR, IRDataType.BYTE, 3, 4),
+            IRInstructions.storeMemory(Opcode.STOREX, IRDataType.BYTE, 3, IRMemory.indexed("cells", 2, IRDataType.WORD)),
+            IRInstructions.load(IRDataType.BYTE, 5, 4),
+            IRInstructions.move(IRDataType.WORD, 6, 1),
+            IRInstructions.binaryImmediate(Opcode.SUB, IRDataType.WORD, 6, 29),
+            IRInstructions.storeMemory(Opcode.STOREX, IRDataType.BYTE, 5, IRMemory.indexed("pathdirs", 6, IRDataType.WORD)),
+            IRInstructions.returnVoid()
+        ))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        val errors = ErrorReporterForTests(keepMessagesAfterReporting = true)
+        opt.optimize(true, errors)
+        val instr = irProg.chunks().single().instructions
+        instr.count { it.opcode == Opcode.SUB } shouldBe 1
+        val copy = instr.single { it.opcode == Opcode.LOADR && it.requireDest().register == VirtualRegister.int(6) }
+        copy.requireSrcA().register shouldBe VirtualRegister.int(2)
+        errors.infos.single() shouldContain "common subexpression elimination: 1 redundant expression(s) replaced"
+    }
+
+    test("index arithmetic is not shared when its source register is redefined in between") {
+        val irProg = makeIRProgram(listOf(
+            IRInstructions.move(IRDataType.WORD, 2, 1),
+            IRInstructions.binaryImmediate(Opcode.SUB, IRDataType.WORD, 2, 29),
+            IRInstructions.storeMemory(Opcode.STOREX, IRDataType.BYTE, 9, IRMemory.indexed("cells", 2, IRDataType.WORD)),
+            IRInstructions.unary(Opcode.INC, IRDataType.WORD, 1),
+            IRInstructions.move(IRDataType.WORD, 6, 1),
+            IRInstructions.binaryImmediate(Opcode.SUB, IRDataType.WORD, 6, 29),
+            IRInstructions.storeMemory(Opcode.STOREX, IRDataType.BYTE, 9, IRMemory.indexed("cells", 6, IRDataType.WORD)),
+            IRInstructions.returnVoid()
+        ))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().single().instructions
+        instr.count { it.opcode == Opcode.SUB } shouldBe 2
+    }
+
+    test("index arithmetic is not shared across a branch") {
+        val c1 = IRCodeChunk("p8b_main.p8s_start", null)
+        listOf(
+            IRInstructions.move(IRDataType.WORD, 2, 1),
+            IRInstructions.binaryImmediate(Opcode.SUB, IRDataType.WORD, 2, 29),
+            IRInstructions.storeMemory(Opcode.STOREX, IRDataType.BYTE, 9, IRMemory.indexed("cells", 2, IRDataType.WORD)),
+            IRInstructions.branch(Opcode.BSTEQ, codeLabel("p8b_main.p8s_skip")),
+            IRInstructions.move(IRDataType.WORD, 6, 1),
+            IRInstructions.binaryImmediate(Opcode.SUB, IRDataType.WORD, 6, 29),
+            IRInstructions.returnVoid()
+        ).forEach { c1 += it }
+        val c2 = IRCodeChunk("p8b_main.p8s_skip", null)
+        c2 += IRInstructions.returnVoid()
+        val irProg = makeIRProgram(listOf(c1, c2))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().first().instructions
+        instr.count { it.opcode == Opcode.SUB } shouldBe 2
+    }
+
+    test("index arithmetic is not shared when a following branch reads the status flags") {
+        val c1 = IRCodeChunk("p8b_main.p8s_start", null)
+        listOf(
+            IRInstructions.move(IRDataType.WORD, 2, 1),
+            IRInstructions.binaryImmediate(Opcode.SUB, IRDataType.WORD, 2, 29),
+            IRInstructions.move(IRDataType.WORD, 6, 1),
+            IRInstructions.binaryImmediate(Opcode.SUB, IRDataType.WORD, 6, 29),
+            IRInstructions.branch(Opcode.BSTEQ, codeLabel("p8b_main.p8s_skip")),
+        ).forEach { c1 += it }
+        val c2 = IRCodeChunk("p8b_main.p8s_skip", null)
+        c2 += IRInstructions.returnVoid()
+        val irProg = makeIRProgram(listOf(c1, c2))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        opt.optimize(true, ErrorReporterForTests())
+        val instr = irProg.chunks().first().instructions
+        instr.count { it.opcode == Opcode.SUB } shouldBe 2
+    }
+
+    test("applyCommonSubexpressionElimination shares expressions and removes resulting dead writes") {
+        val irProg = makeIRProgram(listOf(
+            IRInstructions.move(IRDataType.WORD, 2, 1),
+            IRInstructions.binaryImmediate(Opcode.SUB, IRDataType.WORD, 2, 29),
+            IRInstructions.storeMemory(Opcode.STOREX, IRDataType.WORD, 2, IRMemory.indexed("cells", 2, IRDataType.WORD)),
+            IRInstructions.move(IRDataType.WORD, 3, 1),
+            IRInstructions.binaryImmediate(Opcode.SUB, IRDataType.WORD, 3, 29),
+            IRInstructions.storeMemory(Opcode.STOREX, IRDataType.WORD, 3, IRMemory.indexed("path", 3, IRDataType.WORD)),
+            IRInstructions.returnVoid()
+        ))
+        val opt = IRPeepholeOptimizer(irProg, false)
+        val errors = ErrorReporterForTests(keepMessagesAfterReporting = true)
+        opt.applyCommonSubexpressionElimination(errors)
+        val instr = irProg.chunks().single().instructions
+        instr.count { it.opcode == Opcode.SUB } shouldBe 1
+        instr.any { it.opcode == Opcode.LOADR && it.requireDest().register == VirtualRegister.int(3) && it.requireSrcA().register == VirtualRegister.int(2) } shouldBe true
+        errors.infos.single() shouldContain "common subexpression elimination: 1 redundant expression(s) replaced"
     }
 })

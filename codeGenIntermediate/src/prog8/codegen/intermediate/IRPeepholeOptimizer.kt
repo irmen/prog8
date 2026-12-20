@@ -14,7 +14,7 @@ class IRPeepholeOptimizer(private val irprog: IRProgram, private val retainSSA: 
         if(!optimizationsEnabled)
             return optimizeOnlyJoinChunks(retainSSA)
 
-        peepholeOptimize(retainSSA)
+        peepholeOptimize(retainSSA, errors)
         val remover = IRUnusedCodeRemover(irprog, errors)
         var totalRemovals = 0
         do {
@@ -38,7 +38,8 @@ class IRPeepholeOptimizer(private val irprog: IRProgram, private val retainSSA: 
         irprog.linkChunks() // re-link
     }
 
-    private fun peepholeOptimize(retainSSA: Boolean) {
+    private fun peepholeOptimize(retainSSA: Boolean, errors: IErrorReporter) {
+        var cseRewrites = 0
         irprog.foreachSub { sub ->
             joinChunks(sub, retainSSA)
             removeEmptyChunks(sub)
@@ -49,6 +50,11 @@ class IRPeepholeOptimizer(private val irprog: IRProgram, private val retainSSA: 
                 // we don't optimize Inline Asm chunks here.
                 val chunk2 = if(index<sub.chunks.size-1) sub.chunks[index+1] else null
                 if(chunk1 is IRCodeChunk && !chunk1.isJumpTable) {
+                    fun runCommonSubexpressionElimination(): Boolean {
+                        val numRewrites = eliminateCommonSubexpressions(chunk1)
+                        cseRewrites += numRewrites
+                        return numRewrites > 0
+                    }
                     do {
                         val indexedInstructions = chunk1.instructions.withIndex()
                             .map { IndexedValue(it.index, it.value) }
@@ -61,6 +67,7 @@ class IRPeepholeOptimizer(private val irprog: IRProgram, private val retainSSA: 
                                 || deduplicateAddressComputations(chunk1)
                                 || fuseLoadExtend(chunk1, indexedInstructions)
                                 || removeUselessArithmetic(chunk1, indexedInstructions)
+                                || runCommonSubexpressionElimination()
                                 || removeNeedlessCompares(chunk1, indexedInstructions)
                                 || removeWeirdBranches(chunk1, chunk2, indexedInstructions)
                                 || removeDoubleSecClc(chunk1, indexedInstructions)
@@ -80,6 +87,8 @@ class IRPeepholeOptimizer(private val irprog: IRProgram, private val retainSSA: 
             optimizeLoopBodies(sub, retainSSA)
         }
 
+        if (cseRewrites > 0)
+            errors.info("common subexpression elimination: $cseRewrites redundant expression(s) replaced", Position.DUMMY)
         irprog.linkChunks()  // re-link
     }
 
@@ -1539,6 +1548,221 @@ jump p8_label_gen_2
         if(mods.isEmpty()) return false
         applyModsDescending(chunk, mods)
         return true
+    }
+
+    private sealed interface CseKey {
+        data class Const(val type: IRDataType, val value: Int) : CseKey
+        data class AddImm(val type: IRDataType, val vn: Int, val delta: Int) : CseKey
+        data class BinaryImm(val opcode: Opcode, val type: IRDataType, val vn: Int, val imm: Int) : CseKey
+        data class BinaryReg(val opcode: Opcode, val type: IRDataType, val vnA: Int, val vnB: Int) : CseKey
+        data class Unary(val opcode: Opcode, val srcType: IRDataType, val destType: IRDataType, val vn: Int) : CseKey
+    }
+
+    /**
+     * Runs the local common-subexpression pass, plus dead-write/nop cleanup, over every code chunk.
+     * Used by backends that promote memory-resident locals into registers after IR generation (m68k).
+     */
+    fun applyCommonSubexpressionElimination(errors: IErrorReporter? = null) {
+        var cseRewrites = 0
+        irprog.foreachSub { sub ->
+            sub.chunks.forEach { chunk ->
+                if (chunk is IRCodeChunk && !chunk.isJumpTable) {
+                    do {
+                        val numRewrites = eliminateCommonSubexpressions(chunk)
+                        cseRewrites += numRewrites
+                        var changed = numRewrites > 0
+                        if (chunk.instructions.isNotEmpty()) {
+                            val indexed = chunk.instructions.withIndex().map { IndexedValue(it.index, it.value) }
+                            if (removeDeadStores(chunk, indexed))
+                                changed = true
+                        }
+                        if (chunk.instructions.isNotEmpty()) {
+                            val indexed = chunk.instructions.withIndex().map { IndexedValue(it.index, it.value) }
+                            if (removeNops(chunk, indexed))
+                                changed = true
+                        }
+                    } while (changed)
+                }
+            }
+        }
+        if (cseRewrites > 0)
+            errors?.info("common subexpression elimination: $cseRewrites redundant expression(s) replaced", Position.DUMMY)
+    }
+
+    internal fun eliminateCommonSubexpressions(chunk: IRCodeChunk): Int {
+        // Local value numbering within a single basic block for pure integer register arithmetic.
+        // Memory reads/writes do not affect register values; control flow and side effects reset state.
+        if (chunk.instructions.size < 2) return 0
+
+        val integerTypes = setOf(IRDataType.BYTE, IRDataType.WORD, IRDataType.LONG)
+        val regToVn = mutableMapOf<VirtualRegister, Int>()
+        val regType = mutableMapOf<VirtualRegister, IRDataType>()
+        val vnHolders = mutableMapOf<Int, LinkedHashSet<VirtualRegister>>()
+        val exprToVn = mutableMapOf<CseKey, Int>()
+        var nextVn = 0
+
+        fun maskFor(type: IRDataType, value: Int): Int = when (type) {
+            IRDataType.BYTE -> value and 0xFF
+            IRDataType.WORD -> value and 0xFFFF
+            else -> value
+        }
+
+        fun resetState() {
+            regToVn.clear()
+            regType.clear()
+            vnHolders.clear()
+            exprToVn.clear()
+        }
+
+        fun detachReg(reg: VirtualRegister) {
+            val oldVn = regToVn.remove(reg) ?: return
+            val holders = vnHolders[oldVn] ?: return
+            holders.remove(reg)
+            if (holders.isEmpty())
+                vnHolders.remove(oldVn)
+        }
+
+        fun attachReg(reg: VirtualRegister, type: IRDataType, vn: Int) {
+            detachReg(reg)
+            regToVn[reg] = vn
+            regType[reg] = type
+            vnHolders.getOrPut(vn) { LinkedHashSet() }.add(reg)
+        }
+
+        fun getOrAssignVn(reg: VirtualRegister, type: IRDataType): Int {
+            val existing = regToVn[reg]
+            if (existing != null && regType[reg] == type)
+                return existing
+            val vn = nextVn++
+            attachReg(reg, type, vn)
+            return vn
+        }
+
+        fun flagsMightBeRead(idx: Int): Boolean {
+            for (k in idx + 1 until chunk.instructions.size) {
+                val next = chunk.instructions[k]
+                if (next.opcode == Opcode.NOP) continue
+                when (next.statusEffect) {
+                    StatusEffect.READS, StatusEffect.READS_AND_SETS, StatusEffect.UNKNOWN -> return true
+                    StatusEffect.SETS -> return false
+                    StatusEffect.NONE -> {}
+                }
+                if (next.controlFlow != ControlFlowEffect.FALLTHROUGH) return false
+            }
+            return false
+        }
+
+        fun exprKeyFor(ins: IRInstruction): Pair<IRDataType, CseKey>? {
+            val type = ins.type ?: return null
+            if (type !in integerTypes) return null
+            val dest = ins.dest ?: return null
+            val destType = dest.type
+            if (destType !in integerTypes) return null
+
+            return when (ins.opcode) {
+                Opcode.INC -> destType to CseKey.AddImm(destType, getOrAssignVn(dest.register, destType), 1)
+                Opcode.DEC -> destType to CseKey.AddImm(destType, getOrAssignVn(dest.register, destType), maskFor(destType, -1))
+                Opcode.ADD -> {
+                    val imm = ins.immediate?.integerValue ?: return null
+                    destType to CseKey.AddImm(destType, getOrAssignVn(dest.register, destType), maskFor(destType, imm))
+                }
+                Opcode.SUB -> {
+                    val imm = ins.immediate?.integerValue ?: return null
+                    destType to CseKey.AddImm(destType, getOrAssignVn(dest.register, destType), maskFor(destType, -imm))
+                }
+                Opcode.MUL, Opcode.MULS, Opcode.AND, Opcode.OR, Opcode.XOR -> {
+                    val imm = ins.immediate?.integerValue ?: return null
+                    destType to CseKey.BinaryImm(ins.opcode, destType, getOrAssignVn(dest.register, destType), maskFor(destType, imm))
+                }
+                Opcode.LSLI, Opcode.LSRI, Opcode.ASRI, Opcode.BITSET, Opcode.BITCLR, Opcode.BITTOG -> {
+                    val imm = ins.immediate?.integerValue ?: return null
+                    destType to CseKey.BinaryImm(ins.opcode, destType, getOrAssignVn(dest.register, destType), imm)
+                }
+                Opcode.LSL -> destType to CseKey.BinaryImm(Opcode.LSLI, destType, getOrAssignVn(dest.register, destType), 1)
+                Opcode.LSR -> destType to CseKey.BinaryImm(Opcode.LSRI, destType, getOrAssignVn(dest.register, destType), 1)
+                Opcode.ASR -> destType to CseKey.BinaryImm(Opcode.ASRI, destType, getOrAssignVn(dest.register, destType), 1)
+                Opcode.NEG, Opcode.INV -> {
+                    destType to CseKey.Unary(ins.opcode, destType, destType, getOrAssignVn(dest.register, destType))
+                }
+                Opcode.ADDR, Opcode.MULR, Opcode.MULSR, Opcode.ANDR, Opcode.ORR, Opcode.XORR -> {
+                    val src = ins.srcA ?: return null
+                    val vnA = getOrAssignVn(dest.register, destType)
+                    val vnB = getOrAssignVn(src.register, src.type)
+                    destType to CseKey.BinaryReg(ins.opcode, destType, minOf(vnA, vnB), maxOf(vnA, vnB))
+                }
+                Opcode.SUBR, Opcode.LSLN, Opcode.LSRN, Opcode.ASRN -> {
+                    val src = ins.srcA ?: return null
+                    val vnA = getOrAssignVn(dest.register, destType)
+                    val vnB = getOrAssignVn(src.register, src.type)
+                    destType to CseKey.BinaryReg(ins.opcode, destType, vnA, vnB)
+                }
+                Opcode.EXT, Opcode.EXTS, Opcode.EXTL, Opcode.EXTLS,
+                Opcode.LSIGB, Opcode.LSIGW, Opcode.MSIGB, Opcode.MSIGW, Opcode.BSIGB, Opcode.MIDB,
+                Opcode.SQUARE -> {
+                    val src = ins.srcA ?: return null
+                    destType to CseKey.Unary(ins.opcode, type, destType, getOrAssignVn(src.register, src.type))
+                }
+                else -> null
+            }
+        }
+
+        val mods = mutableListOf<IndexMod>()
+        for (idx in chunk.instructions.indices) {
+            val ins = chunk.instructions[idx]
+            if (ins.opcode == Opcode.NOP) continue
+            if (ins.controlFlow != ControlFlowEffect.FALLTHROUGH || ins.opcode in OpcodesWithSideEffects) {
+                resetState()
+                continue
+            }
+            if (ins.opcode == Opcode.LOADR) {
+                val dest = ins.dest
+                val src = ins.srcA
+                if (dest != null && src != null && dest.type in integerTypes && src.type == dest.type) {
+                    val srcVn = getOrAssignVn(src.register, src.type)
+                    attachReg(dest.register, dest.type, srcVn)
+                } else {
+                    ins.definitions.forEach { detachReg(it) }
+                }
+                continue
+            }
+
+            if (ins.opcode == Opcode.LOAD) {
+                val dest = ins.dest
+                val imm = ins.immediate?.integerValue
+                if (dest != null && imm != null && dest.type in integerTypes) {
+                    val key = CseKey.Const(dest.type, maskFor(dest.type, imm))
+                    val vn = exprToVn.getOrPut(key) { nextVn++ }
+                    attachReg(dest.register, dest.type, vn)
+                } else {
+                    ins.definitions.forEach { detachReg(it) }
+                }
+                continue
+            }
+
+            val expr = exprKeyFor(ins)
+            if (expr != null) {
+                val (destType, key) = expr
+                val destReg = ins.requireDest().register
+                val existingVn = exprToVn[key]
+                val holder = existingVn?.let { vn ->
+                    vnHolders[vn]?.firstOrNull { it != destReg && regType[it] == destType }
+                }
+                if (existingVn != null && holder != null && ins.statusEffect == StatusEffect.NONE && !flagsMightBeRead(idx)) {
+                    mods.add(IndexMod(idx, IRInstructions.move(destType, destReg.num, holder.num)))
+                    attachReg(destReg, destType, existingVn)
+                } else {
+                    val vn = existingVn ?: nextVn++.also { exprToVn[key] = it }
+                    attachReg(destReg, destType, vn)
+                }
+                continue
+            }
+
+            ins.definitions.forEach { detachReg(it) }
+        }
+
+        if (mods.isEmpty()) return 0
+        applyModsDescending(chunk, mods)
+        return mods.size
     }
 
     private fun removeDeadStores(chunk: IRCodeChunk, indexedInstructions: List<IndexedValue<IRInstruction>>): Boolean {

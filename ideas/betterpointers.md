@@ -34,7 +34,7 @@ cannot be carried across statements or loop iterations.
 | P3 | build the address once for two stores to different bases | codegen | ~7% | IMPLEMENTED for adjacent numeric-base stores with a shared word index | done |
 | P4 | `@(const + ubyte_expr)` emits absolute indexing | codegen rule | closes the last fast-form gap | IMPLEMENTED for numeric bases with byte-variable indexes | done |
 | P5 | pass three byte arguments in A/X/Y | calling convention | ~3-4% | two-argument cliff | 2-3 days |
-| P6 | prefer inline shift-add over a library call for `*const` | codegen policy | ~1% | deliberate size choice, no policy knob | hours |
+| P6 | prefer inline shift-add over a library call for `*const` | codegen policy | ~1% | REJECTED: 8-10 cycles faster but ~7 bytes larger per site | none |
 | P7a | address strength reduction within a loop | IR / Simple AST | ~20% for bulk fill loops | not present | 1 week |
 | P7b | the same across a call boundary | IR / Simple AST | ~10-15% for cell-by-cell drawing | not present, needs P11 or a cache | 1-2 weeks |
 | P8 | branch-chain compound conditions | codegen (port from IR) | ~1% here, general | not present, algorithm exists in the IR backend | 2-5 days |
@@ -46,7 +46,7 @@ The single most important correction from verification: P7 (both halves) is the
 general solution for removing repeated address rebuilds across wide-offset loops
 and calls. P4 removes the rebuild for byte indexes against numeric bases, while
 P1 removes the save/restore around constant stores that still need a pointer build.
-P1, P2, P3, P4, and P9 are implemented.
+P1, P2, P3, P4, and P9 are implemented, and P6 is rejected (see 4/P6).
 
 ---
 
@@ -505,10 +505,10 @@ Tests: assembly-output tests for 3 byte args (A/X/Y) and for 3 args where one is
 a word (must fall back to cells); a `simulate()` test that runs a three-argument
 subroutine and asserts the parameter values.
 
-### P6. Prefer inline shift-add over a library call for `*const`
+### P6. Prefer inline shift-add over a library call for `*const` (REJECTED)
 
-Target: default backend. **Corrected: this is a deliberate size choice, not a
-missing optimisation.**
+Target: default backend. **Decision: not worth the size increase; the current
+policy stays.**
 
 Where: four emitters make the same decision:
 
@@ -526,22 +526,23 @@ become an inline shift-add via `byteShiftAddExpansion`
 call the generic `multiply_bytes`. So `x * 10` always takes the `jsr` even
 though an inline expansion for 10 exists and is cheaper at runtime.
 
-Proposed: no new expansion is needed. Either take the inline expansion for the
-13 table constants when the call site is in a loop, or add a compiler option
-that prefers speed over the per-call-site size saving. Note there is currently
-no size/speed flag anywhere in the 6502 backend: the only `options.optimize`
-use gates the peephole pass (`AsmGen.kt:124-132`).
+Why it is rejected: the inline form saves 8-10 cycles per multiply (the `jsr`
+plus the routine costs about 34, the inline form about 26) but costs about 7
+extra bytes at every call site. The gain is confined to collision and index
+arithmetic, so it is about 1% of the measured workload, while the size cost is
+paid program-wide and per site. There is no size/speed switch in the 6502
+backend to put this behind (`options.optimize` only gates the peephole pass,
+`AsmGen.kt:124-132`), and adding one to chase 1% is not justified.
 
-Saving: 8-10 cycles per multiply (JSR plus the routine costs about 34, the
-inline form about 26), for about 7 extra bytes per site. Confined to collision
-and index arithmetic, so small in this workload.
+The instruction budget in `ConstMultiply.kt` already reflects the same policy:
+it is a gate on generated size, not on the constant's magnitude, because cycles
+alone would argue for expanding nearly every multiply and bloating every
+program.
 
-Conditions: the expansion must respect the existing instruction budget for
-larger constants; only the 13 table constants are candidates.
-
-Tests: extend the existing multiply codegen tests; assert no `jsr
-prog8_math.mul_byte_10` in the preferred-speed mode and that the inline sequence
-is complete.
+Reopen if: a multiply site is measurably hot, for example inside a tight loop,
+and a per-site size/speed policy becomes worth having. A source rewrite covers
+that case today without a compiler change: write `(x << 3) + (x << 1)` instead
+of `x * 10` to get the inline expansion.
 
 ### P7a. Address strength reduction within a loop
 
@@ -967,7 +968,7 @@ compiling test programs with the local build.
 | P3 | IMPLEMENTED: adjacent same-offset direct stores reuse one scratch pointer | `AsmGen.kt`; `AssignmentAsmGen.kt`; `TestExecution6502.kt` |
 | P4 | IMPLEMENTED: numeric-base byte-indexed reads and stores use absolute indexing; zero-page bases retain pointer lowering | `PrimitiveAssignmentsGen.kt:2055-2095`; `AssignmentAsmGen.kt:573-605`; `TestExecution6502.kt` |
 | P5 | two-argument cliff confirmed | `FunctionCallAsmGen.kt:29-38,212-244,242`; `ProgramAndVarsGen.kt:564-594,592`; `technical.rst:407-432` |
-| P6 | deliberate size choice; inline expansion exists but is not preferred for the 13 table constants | `AsmGen.kt:56,60`; `BinaryOpAssignmentsGen.kt:457-536`; `ConstMultiply.kt:17-18,25` |
+| P6 | REJECTED: inline shift-add is 8-10 cycles faster but ~7 bytes larger per site; the `jsr` to the 13 table constants stays | `AsmGen.kt:56,60`; `BinaryOpAssignmentsGen.kt:457-536`; `ConstMultiply.kt:17-18,25` |
 | P7a | not implemented; only 14 free ZP bytes, three 2-byte slots | `VariableAllocator.kt:49-121,137-170`; `AstPreprocessor.kt:308-317`; `TestZeropageAllocation.kt:119,181-185` |
 | P7b | not implemented; blocked on inlining or on a callee-side cache | as P7a, plus `Inliner.kt:283-319` |
 | P8 | not implemented; the IR backend already has the recursive algorithm | `BinaryOpAssignmentsGen.kt:1617-1765`; `IfElseAsmGen.kt:55-67,290-307,339-340`; `CodeDesugarer.kt:188-201`; `IRCodeGen.kt:1501-1542` |
