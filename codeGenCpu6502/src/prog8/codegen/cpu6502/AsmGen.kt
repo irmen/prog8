@@ -308,6 +308,23 @@ class AsmGen6502Internal (
         return structInstanceLabel(instance)
     }
 
+    // Returns the absolute address (label or hex) of a direct single struct instance field access,
+    // or null if the pointer is not a direct struct instance field (or is a dereference, or has an
+    // array index / chain); derefLast means the field content is a pointer that must be followed.
+    internal fun directStructInstanceFieldAddress(pointer: PtPointerDeref): String? {
+        if (pointer.derefLast) return null
+        val startpointer = pointer.startpointer
+        if (!startpointer.type.isStructInstance) return null
+        if (pointer.chain.size > 1) return null
+        val label = structInstanceLabelForIdentifier(startpointer)
+        val fieldOffset = if (pointer.chain.isEmpty()) 0 else {
+            val struct = startpointer.type.subType as? StStruct ?: return null
+            val field = struct.getField(pointer.chain[0], program.memsizer)
+            field.second
+        }
+        return if (fieldOffset == 0) label else "$label+$fieldOffset"
+    }
+
     fun unwrapCasts(expr: PtExpression): PtExpression {
         var e = expr
         while (e is PtTypeCast) e = e.value

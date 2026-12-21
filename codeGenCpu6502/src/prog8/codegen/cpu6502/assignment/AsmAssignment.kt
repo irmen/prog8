@@ -95,7 +95,16 @@ internal class AsmAssignTarget(val kind: TargetStorageKind,
                     }
                     array != null -> return AsmAssignTarget(TargetStorageKind.ARRAY, asmgen, type, definingSub, target.position, array = array, origAstTarget =  this)
                     memory != null -> return AsmAssignTarget(TargetStorageKind.MEMORY, asmgen, type, definingSub, target.position, memory =  memory, origAstTarget =  this)
-                    pointerDeref != null -> return AsmAssignTarget(TargetStorageKind.POINTER, asmgen, type, definingSub, target.position, pointer = pointerDeref, origAstTarget =  this)
+                    pointerDeref != null -> {
+                        // A direct struct instance field has a fixed address, so treat it as a plain
+                        // variable: that uses absolute addressing instead of building a zp pointer
+                        // for every access. Struct typed fields keep the pointer path.
+                        val ptr = pointerDeref!!
+                        val directAddr = asmgen.directStructInstanceFieldAddress(ptr)
+                        if (directAddr != null && (type.isNumericOrBool || type.isPointer))
+                            return AsmAssignTarget(TargetStorageKind.VARIABLE, asmgen, type, definingSub, target.position, variableAsmName = directAddr, origAstTarget = this)
+                        return AsmAssignTarget(TargetStorageKind.POINTER, asmgen, type, definingSub, target.position, pointer = ptr, origAstTarget = this)
+                    }
                     else -> throw AssemblyError("weird target")
                 }
             }

@@ -86,7 +86,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     internal fun assignWord(target: PtrTarget, word: Int) {
-        val directAddr = directStructInstanceFieldAddress(target.pointer)
+        val directAddr = asmgen.directStructInstanceFieldAddress(target.pointer)
         if (directAddr != null) {
             asmgen.out("  lda  #<($word) |  sta  $directAddr |  lda  #>($word) |  sta  $directAddr+1")
             return
@@ -96,7 +96,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     internal fun assignByte(target: PtrTarget, byte: Int) {
-        val directAddr = directStructInstanceFieldAddress(target.pointer)
+        val directAddr = asmgen.directStructInstanceFieldAddress(target.pointer)
         if (directAddr != null) {
             asmgen.out("  lda  #${byte.toHex()} |  sta  $directAddr")
             return
@@ -106,7 +106,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     internal fun assignFloat(target: PtrTarget, float: Double) {
-        val directAddr = directStructInstanceFieldAddress(target.pointer)
+        val directAddr = asmgen.directStructInstanceFieldAddress(target.pointer)
         if (directAddr != null) {
             val floatConst = allocator.getFloatAsmConst(float)
             asmgen.out("""
@@ -384,23 +384,6 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
         }
     }
 
-    // Returns the absolute address (label or hex) of a direct single struct instance field access,
-    // or null if the pointer is not a direct struct instance field (or is a dereference, or has an
-    // array index / chain); derefLast means the field content is a pointer that must be followed.
-    internal fun directStructInstanceFieldAddress(pointer: PtPointerDeref): String? {
-        if (pointer.derefLast) return null
-        val startpointer = pointer.startpointer
-        if (!startpointer.type.isStructInstance) return null
-        if (pointer.chain.size > 1) return null
-        val label = asmgen.structInstanceLabelForIdentifier(startpointer)
-        val fieldOffset = if (pointer.chain.isEmpty()) 0 else {
-            val struct = startpointer.type.subType as? StStruct ?: return null
-            val field = struct.getField(pointer.chain[0], asmgen.program.memsizer)
-            field.second
-        }
-        return if (fieldOffset == 0) label else "$label+$fieldOffset"
-    }
-
     internal fun derefUsesScratchPointer(pointer: PtPointerDeref, addOffsetToPointer: Boolean=false): Boolean {
         // determine if deref() would need to keep the effective address in the shared
         // scratch pointer P8ZP_SCRATCH_PTR, which a subsequent evaluation of a source
@@ -461,7 +444,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     internal fun assignPointerDerefExpression(target: AsmAssignTarget, value: PtPointerDeref) {
-        val directAddr = directStructInstanceFieldAddress(value)
+        val directAddr = asmgen.directStructInstanceFieldAddress(value)
         if (directAddr != null) {
             // optimal: absolute addressing, no zp pointer setup
             when {
@@ -2240,7 +2223,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
 
     private fun inplaceByteInc(target: PtrTarget, amount: Int) {
         require(amount==1 || amount==2)
-        val directAddr = directStructInstanceFieldAddress(target.pointer)
+        val directAddr = asmgen.directStructInstanceFieldAddress(target.pointer)
         if (directAddr != null) {
             repeat(amount) { asmgen.out("  inc  $directAddr") }
             return
@@ -2265,7 +2248,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
 
     private fun inplaceByteDec(target: PtrTarget, amount: Int) {
         require(amount==1 || amount==2)
-        val directAddr = directStructInstanceFieldAddress(target.pointer)
+        val directAddr = asmgen.directStructInstanceFieldAddress(target.pointer)
         if (directAddr != null) {
             repeat(amount) { asmgen.out("  dec  $directAddr") }
             return

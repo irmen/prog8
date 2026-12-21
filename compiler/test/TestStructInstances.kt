@@ -709,6 +709,45 @@ main {
         // (P8ZP_SCRATCH_PTR may still appear in unrelated library/system code, so no strict absence check)
     }
 
+    test("6502: direct struct instance field assignments use absolute addressing (classic codegen)") {
+        val src = $$"""
+%option no_sysinit, enable_floats
+%launcher none
+%address $1000
+main {
+    struct Point { ubyte x  uword y  float w }
+    Point p
+    ubyte @shared b
+    uword @shared v
+    sub start() {
+        p.x = b
+        p.y = v
+        p.y += 1
+        p.y -= 1
+        p.y += v
+        p.x &= b
+        p.w += 1.0
+        p.w -= 1.0
+    }
+}
+"""
+        val result = compileText(C64Target(), false, src, outputDir,
+            errors = ErrorReporterForTests(), writeAssembly = true, assemble = false,
+            newCodegen = false)!!
+        val asm = result.compilationOptions.outputDir.resolve(result.compilerAst.name + ".asm").readText()
+        // only look at the generated statements of start(), not at unrelated library/system code
+        // (anchor on the proc definition at column 1, not the earlier jsr in the startup stub)
+        val startLines = asm.substringAfter("\np8s_start").substringBefore("; variables")
+            .lines().map { it.trim() }.filter { it.isNotEmpty() }
+        startLines.none { it.contains("P8ZP") } shouldBe true
+        // the field is addressed directly by its instance label instead of through a zp pointer
+        startLines.any { it.contains("inc  ") && it.contains("p8i_p") } shouldBe true
+        startLines.any { it.contains("and  ") } shouldBe true
+        (startLines.count { it.contains("sta  ") && it.contains("p8i_p") } >= 4) shouldBe true
+        startLines.any { it.contains("sty  ") && it.contains("p8i_p") } shouldBe true
+        startLines.any { it.contains("lda  #<(") && it.contains("p8i_p") } shouldBe true
+    }
+
     test("6502: sizeof on a direct struct variable is the struct type size") {
         val src = $$"""
 %option no_sysinit
