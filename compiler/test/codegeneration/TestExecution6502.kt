@@ -15,6 +15,7 @@ import prog8tests.helpers.compileText
 import prog8tests.helpers.simulate
 import razorvine.ksim65.Disassembler
 import java.nio.file.Files
+import kotlin.io.path.readText
 
 
 /**
@@ -606,7 +607,7 @@ class TestExecution6502 : FunSpec({
         val machine = compileResult!!.simulate(execute = false)
 
         val disassembler = Disassembler(machine.cpu)
-        val (lines, _) = disassembler.disassemble(machine.ram.data, 0x1000..0x1040, 0x0000)
+        val [lines, _] = disassembler.disassemble(machine.ram.data, 0x1000..0x1040, 0x0000)
 
         lines.shouldNotBeEmpty()
         // we check if some expected instructions are there
@@ -1368,27 +1369,199 @@ class TestExecution6502 : FunSpec({
     }
 
     test("signed divmod and remainder (byte, word) on classic 6502 codegen") {
-        val (src, expected) = buildSignedDivmodProgram(signedDivmodByteCases, signedDivmodWordCases, emptyList())
+        val [src, expected] = buildSignedDivmodProgram(signedDivmodByteCases, signedDivmodWordCases, emptyList())
         val result = compileText(Cx16Target(), true, src, outputDir, newCodegen = false)!!
         checkSignedDivmodResults(result, expected)
     }
 
     test("signed divmod and remainder (byte, word) on new 6502 codegen") {
-        val (src, expected) = buildSignedDivmodProgram(signedDivmodByteCases, signedDivmodWordCases, emptyList())
+        val [src, expected] = buildSignedDivmodProgram(signedDivmodByteCases, signedDivmodWordCases, emptyList())
         val result = compileText(Cx16Target(), true, src, outputDir, newCodegen = true)!!
         checkSignedDivmodResults(result, expected)
     }
 
     test("signed long remainder (% and %=) on classic 6502 codegen") {
-        val (src, expected) = buildSignedDivmodProgram(emptyList(), emptyList(), signedDivmodLongCases)
+        val [src, expected] = buildSignedDivmodProgram(emptyList(), emptyList(), signedDivmodLongCases)
         val result = compileText(Cx16Target(), true, src, outputDir, newCodegen = false)!!
         checkSignedDivmodResults(result, expected)
     }
 
     test("signed long remainder (% and %=) on new 6502 codegen") {
-        val (src, expected) = buildSignedDivmodProgram(emptyList(), emptyList(), signedDivmodLongCases)
+        val [src, expected] = buildSignedDivmodProgram(emptyList(), emptyList(), signedDivmodLongCases)
         val result = compileText(Cx16Target(), true, src, outputDir, newCodegen = true)!!
         checkSignedDivmodResults(result, expected)
+    }
+
+    test("branch-chained compound conditions on classic 6502 codegen") {
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+
+            main {
+                &ubyte @shared r_fail = $0340
+                &ubyte @shared r_flag = $0341
+                ubyte @shared a, b, c, got, exp, calls
+
+                sub bump() -> ubyte {
+                    calls += 1
+                    return 0
+                }
+
+                sub start() {
+                    r_fail = 0
+                    for a in 0 to 3 {
+                        for b in 0 to 3 {
+                            for c in 0 to 3 {
+                                ; (a==1 or b==2) and c==3
+                                if (a == 1 or b == 2) and c == 3
+                                    got = 1
+                                else
+                                    got = 0
+                                exp = 0
+                                if c == 3 {
+                                    if a == 1  exp = 1
+                                    if b == 2  exp = 1
+                                }
+                                if got != exp  r_fail = 1
+
+                                ; not (a==2 and b==3)
+                                if not (a == 2 and b == 3)
+                                    got = 1
+                                else
+                                    got = 0
+                                exp = 1
+                                if a == 2 {
+                                    if b == 3  exp = 0
+                                }
+                                if got != exp  r_fail = 2
+
+                                ; a==0 and b==0 or c==1
+                                if a == 0 and b == 0 or c == 1
+                                    got = 1
+                                else
+                                    got = 0
+                                exp = 0
+                                if c == 1  exp = 1
+                                if a == 0 {
+                                    if b == 0  exp = 1
+                                }
+                                if got != exp  r_fail = 3
+                            }
+                        }
+                    }
+
+                    ; the right operand must not be evaluated when the left one decides
+                    calls = 0
+                    a = 0
+                    if a == 9 and bump() == 0  r_flag = 1
+                    if calls != 0  r_fail = 4
+                    a = 9
+                    if a == 9 and bump() == 0  r_flag = 2
+                    if calls != 1  r_fail = 5
+                }
+            }
+        """.trimIndent()
+        val result = compileText(C64Target(), true, src, outputDir, newCodegen = false)!!
+        val machine = result.simulate(maxCycles = 1000000)
+        machine.assertMemory(0x0340, 0)
+        machine.assertMemory(0x0341, 2)
+    }
+
+    test("branch-chained compound conditions: word, long, bit-test and goto paths") {
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+
+            main {
+                &ubyte @shared r_fail = $0340
+                ubyte @shared x
+                uword @shared w1, w2
+                long @shared l1, l2
+
+                sub start() {
+                    r_fail = 0
+                    w1 = 10
+                    w2 = 20
+                    l1 = 100
+                    l2 = 200
+
+                    ; word comparison leaves
+                    x = 0
+                    if w1 == 10 and w2 == 20  x = 1
+                    if x != 1  r_fail = 1
+                    if w1 < w2 or w2 == 0  x = 2
+                    if x != 2  r_fail = 2
+
+                    ; long comparison leaves
+                    x = 0
+                    if l1 == 100 and l2 == 200  x = 3
+                    if x != 3  r_fail = 3
+                    if l1 < l2 or l2 == 0  x = 4
+                    if x != 4  r_fail = 4
+
+                    ; BIT-test leaves (bit 7 via N, bit 6 via V)
+                    x = $80
+                    if (x & 128) != 0 and w1 == 10  x = 5
+                    if x != 5  r_fail = 5
+                    x = $40
+                    if (x & 64) != 0 or w2 == 99  x = 6
+                    if x != 6  r_fail = 6
+
+                    ; deeper mixed nesting with a negation inside
+                    x = 0
+                    if (w1 == 10 or w2 == 99) and (l1 == 100 or (l2 == 200 and not (x == 1)))  x = 7
+                    if x != 7  r_fail = 7
+
+                    ; jump-after-if path: single-goto if bodies chain to the goto target
+                    x = 0
+                    if w1 == 10 and w2 == 20  goto word_ok
+                    x = 99
+                word_ok:
+                    if x != 0  r_fail = 8
+
+                    x = 0
+                    if w1 == 10 or w2 == 99  goto or_ok
+                    x = 99
+                or_ok:
+                    if x != 0  r_fail = 9
+
+                    x = 0
+                    if not (w1 == 99 and w2 == 20)  goto not_ok
+                    x = 99
+                not_ok:
+                    if x != 0  r_fail = 10
+                }
+            }
+        """.trimIndent()
+        val result = compileText(C64Target(), true, src, outputDir, newCodegen = false)!!
+        val machine = result.simulate(maxCycles = 1000000)
+        machine.assertMemory(0x0340, 0)
+    }
+
+    test("branch-chained float comparison keeps the branch chain in generated assembly") {
+        // ksim65 cannot execute the floats library (it calls KERNAL ROM routines), so check the emitted code.
+        val src = $$"""
+            %import floats
+            %option no_sysinit
+            %launcher none
+            %address $1000
+
+            main {
+                float @shared f1, f2
+                ubyte @shared x
+                sub start() {
+                    x = 0
+                    if f1 < f2 or x == 9  x = 1
+                }
+            }
+        """.trimIndent()
+        val result = compileText(C64Target(), true, src, outputDir, newCodegen = false, writeAssembly = true)!!
+        val asmFile = result.compilationOptions.outputDir.resolve(result.compilerAst.name + ".asm")
+        val lines = asmFile.readText().lines().map { it.trim() }
+        lines.any { it.startsWith("bne ") && it.endsWith("_or") } shouldBe true
+        lines.any { it == "jsr  floats.vars_less_f" } shouldBe true
     }
 })
 
@@ -1470,7 +1643,7 @@ private fun buildSignedDivmodProgram(
         line("$name = $expr")
     }
 
-    byteCases.forEachIndexed { i, (a, b) ->
+    byteCases.forEachIndexed { i, [a, b] ->
         val av = "a$i"
         val bv = "b$i"
         vars.appendLine("        byte @shared $av = 0")
@@ -1515,7 +1688,7 @@ private fun buildSignedDivmodProgram(
         }
     }
 
-    wordCases.forEachIndexed { i, (a, b) ->
+    wordCases.forEachIndexed { i, [a, b] ->
         val av = "wa$i"
         val bv = "wb$i"
         vars.appendLine("        word @shared $av = 0")
@@ -1576,7 +1749,7 @@ private fun buildSignedDivmodProgram(
         storeWord("lsw(lr)", (r and 0xffff).toInt(), "uword")
         storeWord("msw(lr)", ((r shr 16) and 0xffff).toInt(), "uword")
     }
-    longCases.forEachIndexed { i, (a, b) ->
+    longCases.forEachIndexed { i, [a, b] ->
         val av = "la$i"
         val bv = "lb$i"
         vars.appendLine("        long @shared $av = 0")

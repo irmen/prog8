@@ -24,6 +24,11 @@ internal class IfElseAsmGen(private val program: PtProgram,
 
         val condition = asmgen.unwrapCasts(stmt.condition)
 
+        if (isCompoundCondition(condition) && canChainCondition(condition)) {
+            if (translateBranchChainedCondition(stmt, condition, jumpAfterIf))
+                return
+        }
+
         if(condition is PtIdentifier ||
             condition is PtBool ||
             condition is PtArrayIndexer ||
@@ -38,7 +43,7 @@ internal class IfElseAsmGen(private val program: PtProgram,
 
             val useBIT = asmgen.checkIfConditionCanUseBIT(compareCond)
             if(useBIT!=null) {
-                val (testBitSet, variableName, bitmask) = useBIT
+                val [testBitSet, variableName, bitmask] = useBIT
                 return translateIfBIT(stmt, jumpAfterIf, testBitSet, variableName, bitmask)
             }
 
@@ -68,7 +73,7 @@ internal class IfElseAsmGen(private val program: PtProgram,
 
         val dereference = condition as? PtPointerDeref
         if(dereference!=null) {
-            val (zpPtrVar, offset) = pointergen.deref(dereference)
+            val [zpPtrVar, offset] = pointergen.deref(dereference)
             asmgen.loadIndirectByte(zpPtrVar, offset)
             return if (jumpAfterIf != null)
                 translateJumpElseBodies("bne", "beq", jumpAfterIf, stmt.elseScope)
@@ -77,6 +82,146 @@ internal class IfElseAsmGen(private val program: PtProgram,
         }
 
         throw AssemblyError("weird non-boolean condition node type $condition at ${condition.position}")
+    }
+
+    private fun isCompoundCondition(condition: PtExpression): Boolean {
+        val inner = if (condition is PtPrefix && condition.operator == "not") condition.value else condition
+        return inner is PtBinaryExpression && (inner.operator == "and" || inner.operator == "or")
+    }
+
+    // conditions the branch-chaining can translate: and/or trees, possibly negated, with
+    // comparisons or simple boolean values as the leaves
+    private fun canChainCondition(condition: PtExpression): Boolean =
+        when (condition) {
+            is PtBinaryExpression -> when (condition.operator) {
+                "and", "or" -> canChainCondition(condition.left) && canChainCondition(condition.right)
+                in ComparisonOperators -> condition.right.type.let {
+                    it.isByteOrBool || it.isWord || it.isPointer || it.isLong || it.isFloat
+                }
+                else -> false
+            }
+            is PtPrefix -> condition.operator == "not" && canChainCondition(condition.value)
+            is PtBool, is PtIdentifier, is PtArrayIndexer, is PtFunctionCall, is PtMemoryByte,
+            is PtContainmentCheck, is PtIrRegister -> true
+            else -> false
+        }
+
+    // Branch-chain a compound condition instead of materializing it as a 0/1 value in A and
+    // testing that. Each comparison ends in a branch, like IRCodeGen.translateCondition does.
+    private fun translateBranchChainedCondition(stmt: PtIfElse, condition: PtExpression, jumpAfterIf: PtJump?): Boolean {
+        if (jumpAfterIf != null) {
+            val target = asmgen.getJumpTarget(jumpAfterIf, false)
+            if (target.indirect || target.indexedX || target.needsExpressionEvaluation)
+                return false
+            chainCondition(condition, target.asmLabel, null, stmt)
+            asmgen.translate(stmt.elseScope)
+        } else {
+            val afterIfLabel = asmgen.makeLabel("afterif")
+            val elseLabel = if (stmt.hasElse()) asmgen.makeLabel("else") else afterIfLabel
+            chainCondition(condition, null, elseLabel, stmt)
+            asmgen.translate(stmt.ifScope)
+            if (stmt.hasElse()) {
+                asmgen.jmp(afterIfLabel)
+                asmgen.out(elseLabel)
+                asmgen.translate(stmt.elseScope)
+            }
+            asmgen.out(afterIfLabel)
+        }
+        return true
+    }
+
+    // Emits branches for a condition: goto trueLabel if it holds, goto falseLabel if not.
+    // A null label means falling through, so no branch is emitted for that outcome.
+    private fun chainCondition(condition: PtExpression, trueLabel: String?, falseLabel: String?, stmt: PtIfElse) {
+        when (condition) {
+            is PtPrefix -> {
+                if (condition.operator == "not")
+                    chainCondition(condition.value, falseLabel, trueLabel, stmt)
+                else
+                    throw AssemblyError("unexpected prefix operator '${condition.operator}' in chained condition at ${condition.position}")
+            }
+            is PtBinaryExpression -> when (condition.operator) {
+                "or" -> {
+                    if (trueLabel != null) {
+                        chainCondition(condition.left, trueLabel, null, stmt)
+                        chainCondition(condition.right, trueLabel, falseLabel, stmt)
+                    } else if (falseLabel != null) {
+                        // a true outcome falls through, so skip the remaining terms
+                        val skipLabel = asmgen.makeLabel("or")
+                        chainCondition(condition.left, skipLabel, null, stmt)
+                        chainCondition(condition.right, null, falseLabel, stmt)
+                        asmgen.out(skipLabel)
+                    }
+                }
+                "and" -> {
+                    if (falseLabel != null) {
+                        chainCondition(condition.left, null, falseLabel, stmt)
+                        chainCondition(condition.right, trueLabel, falseLabel, stmt)
+                    } else if (trueLabel != null) {
+                        // a false outcome falls through, so skip the remaining terms
+                        val skipLabel = asmgen.makeLabel("and")
+                        chainCondition(condition.left, null, skipLabel, stmt)
+                        chainCondition(condition.right, trueLabel, null, stmt)
+                        asmgen.out(skipLabel)
+                    }
+                }
+                in ComparisonOperators -> {
+                    if (trueLabel != null) {
+                        translateBranch(stmt, condition, trueLabel)
+                        if (falseLabel != null)
+                            asmgen.jmp(falseLabel)
+                    } else if (falseLabel != null) {
+                        translateBranch(stmt, invertComparison(condition), falseLabel)
+                    }
+                }
+                else -> throw AssemblyError("can't chain condition operator ${condition.operator} at ${condition.position}")
+            }
+            else -> {
+                asmgen.assignConditionValueToRegisterAndTest(condition)
+                if (trueLabel != null) {
+                    asmgen.out("  bne  $trueLabel")
+                    if (falseLabel != null)
+                        asmgen.jmp(falseLabel)
+                } else if (falseLabel != null) {
+                    asmgen.out("  beq  $falseLabel")
+                }
+            }
+        }
+    }
+
+    private fun translateBranch(parent: PtIfElse, condition: PtBinaryExpression, label: String) {
+        val jump = PtJump(condition.position)
+        jump.add(PtIdentifier(label, DataType.UWORD, condition.position))
+        val ifScope = PtNodeGroup()
+        ifScope.add(jump)
+        val ifElse = PtIfElse(condition.position)
+        ifElse.add(cloneComparison(condition))
+        ifElse.add(ifScope)
+        ifElse.add(PtNodeGroup())
+        ifElse.parent = parent
+        translate(ifElse)
+    }
+
+    // Same synthetic-ifelse pattern as BinaryOpAssignmentsGen: cloned operands are reparented,
+    // but the original comparison node stays in the program AST.
+    private fun cloneComparison(condition: PtBinaryExpression, operator: String = condition.operator): PtBinaryExpression {
+        val clone = PtBinaryExpression(operator, DataType.BOOL, condition.position)
+        clone.add(condition.left)
+        clone.add(condition.right)
+        return clone
+    }
+
+    private fun invertComparison(condition: PtBinaryExpression): PtBinaryExpression {
+        val inverted = when (condition.operator) {
+            "==" -> "!="
+            "!=" -> "=="
+            "<" -> ">="
+            ">=" -> "<"
+            ">" -> "<="
+            "<=" -> ">"
+            else -> throw AssemblyError("not a comparison: ${condition.operator} ${condition.position}")
+        }
+        return cloneComparison(condition, inverted)
     }
 
     private fun translateIfBIT(ifElse: PtIfElse, jumpAfterIf: PtJump?, testForBitSet: Boolean, variableName: String, bitmask: Int) {
@@ -1556,7 +1701,7 @@ internal class IfElseAsmGen(private val program: PtProgram,
         jump: PtJump?,
         stmt: PtIfElse
     ) {
-        val (l, r, op) = if (operator == ">" || operator == "<=") {
+        val [l, r, op] = if (operator == ">" || operator == "<=") {
             Triple(right, left, if (operator == ">") "<" else ">=")
         } else {
             Triple(left, right, operator)

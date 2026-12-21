@@ -34,12 +34,12 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     internal fun assignWordVar(target: PtrTarget, varName: String, sourceDt: DataType) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         asmgen.storeIndirectWordVar(varName, sourceDt, zpPtrVar, offset)
     }
 
     internal fun assignFAC1(target: PtrTarget) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         asmgen.storeIndirectFloatFP1(zpPtrVar, offset)
     }
 
@@ -48,12 +48,12 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     internal fun assignFloatVar(target: PtrTarget, varName: String) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         asmgen.storeIndirectFloatVar(varName, zpPtrVar, offset)
     }
 
     internal fun assignByteVar(target: PtrTarget, varName: String, extendToWord: Boolean, signed: Boolean) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         if(extendToWord) {
             asmgen.out("  lda  $varName")
             if(signed)
@@ -68,7 +68,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
 
     internal fun assignByteReg(target: PtrTarget, register: CpuRegister, signed: Boolean, extendWord: Boolean) {
         asmgen.saveRegisterStack(register, false)
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         asmgen.restoreRegisterStack(register, false)
         asmgen.storeIndirectByteReg(register, zpPtrVar, offset, signed, extendWord && target.dt.isWord)
     }
@@ -80,7 +80,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
 
     internal fun assignWordReg(target: PtrTarget, regs: RegisterOrPair) {
         saveOnStack(regs)
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         restoreFromStack(regs)
         asmgen.storeIndirectWordReg(regs, zpPtrVar, offset)
     }
@@ -91,7 +91,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
             asmgen.out("  lda  #<($word) |  sta  $directAddr |  lda  #>($word) |  sta  $directAddr+1")
             return
         }
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         asmgen.storeIndirectWord(word, zpPtrVar, offset)
     }
 
@@ -101,7 +101,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
             asmgen.out("  lda  #${byte.toHex()} |  sta  $directAddr")
             return
         }
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         asmgen.storeIndirectByte(byte, zpPtrVar, offset)
     }
 
@@ -119,24 +119,24 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
                 jsr  floats.copy_float2""")
             return
         }
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         asmgen.storeIndirectFloat(float, zpPtrVar, offset)
     }
 
     internal fun assignByteMemory(target: PtrTarget, address: UInt) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         asmgen.out("  lda  $address")
         asmgen.storeIndirectByteReg(CpuRegister.A, zpPtrVar, offset, false, false)
     }
 
     internal fun assignByteMemory(target: PtrTarget, identifier: PtIdentifier) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         asmgen.loadByteFromPointerIntoA(identifier, tempZpPtrVar = "P8ZP_SCRATCH_W1")
         asmgen.storeIndirectByteReg(CpuRegister.A, zpPtrVar, offset, false, false)
     }
 
     internal fun inplaceByteInvert(target: PtrTarget) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         val eorVal = if(target.dt.isBool) 1 else 255
         if(offset==0.toUByte() && asmgen.isTargetCpu(CpuType.CPU65C02)) {
             asmgen.out("  lda  ($zpPtrVar) |  eor  #$eorVal |  sta  ($zpPtrVar)")
@@ -150,7 +150,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     internal fun inplaceWordInvert(target: PtrTarget) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         asmgen.out("""
                 ldy  #$offset
                 lda  ($zpPtrVar),y
@@ -163,7 +163,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     internal fun inplaceLongInvert(target: PtrTarget) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         asmgen.out("""
                 ldy  #$offset
                 lda  ($zpPtrVar),y
@@ -184,7 +184,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     internal fun inplaceByteNegate(target: PtrTarget) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         if(asmgen.isTargetCpu(CpuType.CPU65C02)) {
             asmgen.out("""
                 ldy  #$offset
@@ -204,7 +204,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     internal fun inplaceWordNegate(target: PtrTarget) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         asmgen.out("""
                 ldy  #$offset
                 sec
@@ -218,7 +218,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     internal fun inplaceLongNegate(target: PtrTarget) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         asmgen.out("""
                 ldy  #$offset
                 sec
@@ -240,7 +240,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     internal fun inplaceFloatNegate(target: PtrTarget) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         // flip sign bit in second byte of 5-byte float
         asmgen.out(
             $$"""
@@ -423,7 +423,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
         }
         // save scaled index to W2, compute base (field-corrected) into P8ZP_SCRATCH_PTR, then add
         asmgen.out("  lda  P8ZP_SCRATCH_W1 |  sta  P8ZP_SCRATCH_W2 |  lda  P8ZP_SCRATCH_W1+1 |  sta  P8ZP_SCRATCH_W2+1")
-        val (basePtr, _) = deref(target.pointer, addOffsetToPointer = true, loadPointerFieldValue = true)
+        val [basePtr, _] = deref(target.pointer, addOffsetToPointer = true, loadPointerFieldValue = true)
         if(basePtr != "P8ZP_SCRATCH_PTR") {
             // deref returned the original zp pointer variable; copy it so we don't mutate it
             asmgen.out("""
@@ -476,7 +476,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
             }
             if (value.type.isByteOrBool || value.type.isWord || value.type.isPointer || value.type.isFloat) return
         }
-        val (zpPtrVar, offset) = deref(value)
+        val [zpPtrVar, offset] = deref(value)
         if(value.type.isByteOrBool) {
             asmgen.loadIndirectByte(zpPtrVar, offset)
             asmgen.assignRegister(RegisterOrPair.A, target)
@@ -793,7 +793,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     internal fun assignLongVar(pointer: PtPointerDeref, varName: String) {
-        val (ptrVar, offset) = deref(pointer)
+        val [ptrVar, offset] = deref(pointer)
         asmgen.out("""
             ldy  #$offset
             lda  $varName
@@ -810,7 +810,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     internal fun assignLong(pointer: PtPointerDeref, long: Int) {
-        val (ptrVar, offset) = deref(pointer)
+        val [ptrVar, offset] = deref(pointer)
         val hex = long.toLongHex()
         asmgen.out("""
             ldy  #$offset
@@ -1027,7 +1027,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
 
     internal fun readByteByAddressOfDereference(addressOfDereference: PtAddressOf, constOffset: Int): Boolean {
         require(addressOfDereference.dereference!=null)
-        val (zpPtrVar, offset) = deref(addressOfDereference.dereference!!)
+        val [zpPtrVar, offset] = deref(addressOfDereference.dereference!!)
         val finalOffset = offset.toInt()+constOffset
         if(finalOffset<=255) {
             asmgen.loadIndirectByte(zpPtrVar, finalOffset.toUByte())
@@ -1319,7 +1319,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceLongShiftRight(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
 
         fun shift1signed() {
             asmgen.out("""
@@ -1383,7 +1383,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceWordShiftRight(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
 
         if(target.dt.isSigned) {
             // signed word shift right
@@ -1495,7 +1495,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceByteShiftRight(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
 
         if(target.dt.isSigned)
             TODO("signed byte shift right ${target.position} $value")
@@ -1560,7 +1560,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceLongShiftLeft(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
 
         fun shift1() {
             asmgen.out("""
@@ -1622,7 +1622,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceWordShiftLeft(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
 
         fun shift1() {
             asmgen.out("""
@@ -1676,7 +1676,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceByteShiftLeft(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
 
         when(value.kind) {
             SourceStorageKind.LITERALNUMBER -> {
@@ -1739,7 +1739,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceLongAdd(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         when(value.kind) {
             SourceStorageKind.LITERALNUMBER -> {
                 val hex = value.number!!.number.toLongHex()
@@ -1809,7 +1809,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceLongSub(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         when(value.kind) {
             SourceStorageKind.LITERALNUMBER -> {
                 val hex = value.number!!.number.toLongHex()
@@ -1879,7 +1879,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceWordAdd(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         when(value.kind) {
             SourceStorageKind.LITERALNUMBER -> {
                 val number = value.number!!.number.toInt()
@@ -1943,7 +1943,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
 
     private fun inplaceFloatAddOrMul(target: PtrTarget, floatoperation: String, value: AsmAssignSource) {
         require(floatoperation=="FADD" || floatoperation=="FMULT")
-        val (zpPtrVar, offset) = deref(target.pointer, addOffsetToPointer = true)
+        val [zpPtrVar, offset] = deref(target.pointer, addOffsetToPointer = true)
         require(offset==0.toUByte())
         asmgen.out("""
             lda  $zpPtrVar
@@ -1968,7 +1968,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceWordSub(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         when(value.kind) {
             SourceStorageKind.LITERALNUMBER -> {
                 val number = value.number!!.number.toInt()
@@ -2018,7 +2018,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
 
     private fun inplaceWordMul(target: PtrTarget, value: AsmAssignSource) {
 
-        val (zpPtrVar, offset) = deref(target.pointer, addOffsetToPointer = true)
+        val [zpPtrVar, offset] = deref(target.pointer, addOffsetToPointer = true)
         require(offset==0.toUByte())
 
         fun multiply() {
@@ -2070,7 +2070,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceWordDiv(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer, addOffsetToPointer = true)
+        val [zpPtrVar, offset] = deref(target.pointer, addOffsetToPointer = true)
         require(offset==0.toUByte())
 
         fun divide(signed: Boolean) {
@@ -2134,7 +2134,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceWordMod(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer, addOffsetToPointer = true)
+        val [zpPtrVar, offset] = deref(target.pointer, addOffsetToPointer = true)
         require(offset==0.toUByte())
 
         fun modulus() {
@@ -2198,7 +2198,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
 
     private fun inplaceFloatSubOrDiv(target: PtrTarget, floatoperation: String, value: AsmAssignSource) {
         require(floatoperation=="FSUB" || floatoperation=="FDIV")
-        val (zpPtrVar, offset) = deref(target.pointer, addOffsetToPointer = true)
+        val [zpPtrVar, offset] = deref(target.pointer, addOffsetToPointer = true)
         require(offset==0.toUByte())
         when(value.kind) {
             SourceStorageKind.LITERALNUMBER -> {
@@ -2228,7 +2228,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
             repeat(amount) { asmgen.out("  inc  $directAddr") }
             return
         }
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         if(offset==0.toUByte() && asmgen.isTargetCpu(CpuType.CPU65C02)) {
             asmgen.out("  lda  ($zpPtrVar)")
             repeat(amount) {
@@ -2253,7 +2253,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
             repeat(amount) { asmgen.out("  dec  $directAddr") }
             return
         }
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         if(offset==0.toUByte() && asmgen.isTargetCpu(CpuType.CPU65C02)) {
             asmgen.out("  lda  ($zpPtrVar)")
             repeat(amount) {
@@ -2272,7 +2272,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceByteAdd(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         when(value.kind) {
             SourceStorageKind.LITERALNUMBER -> {
                 val number = value.number!!.number.toInt()
@@ -2320,7 +2320,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceByteSub(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         when(value.kind) {
             SourceStorageKind.LITERALNUMBER -> {
                 val number = value.number!!.number.toInt()
@@ -2369,7 +2369,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceByteXor(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         when(value.kind) {
             SourceStorageKind.LITERALNUMBER -> {
                 val number = value.number!!.number.toInt()
@@ -2412,7 +2412,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceWordXor(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         when(value.kind) {
             SourceStorageKind.LITERALNUMBER -> {
                 val number = value.number!!.number.toInt()
@@ -2456,7 +2456,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceByteOr(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         when(value.kind) {
             SourceStorageKind.LITERALNUMBER -> {
                 val number = value.number!!.number.toInt()
@@ -2499,7 +2499,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceWordOr(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         when(value.kind) {
             SourceStorageKind.LITERALNUMBER -> {
                 val number = value.number!!.number.toInt()
@@ -2543,7 +2543,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceByteAnd(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         when(value.kind) {
             SourceStorageKind.LITERALNUMBER -> {
                 val number = value.number!!.number.toInt()
@@ -2586,7 +2586,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceWordAnd(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         when(value.kind) {
             SourceStorageKind.LITERALNUMBER -> {
                 val number = value.number!!.number.toInt()
@@ -2630,7 +2630,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceLongAnd(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         when(value.kind) {
             SourceStorageKind.LITERALNUMBER -> {
                 val number = value.number!!.number.toLongHex()
@@ -2701,7 +2701,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceLongOr(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         when(value.kind) {
             SourceStorageKind.LITERALNUMBER -> {
                 val number = value.number!!.number.toLongHex()
@@ -2772,7 +2772,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     private fun inplaceLongXor(target: PtrTarget, value: AsmAssignSource) {
-        val (zpPtrVar, offset) = deref(target.pointer)
+        val [zpPtrVar, offset] = deref(target.pointer)
         when(value.kind) {
             SourceStorageKind.LITERALNUMBER -> {
                 val number = value.number!!.number.toLongHex()
@@ -2864,7 +2864,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
             asmgen.out("  sta  P8ZP_SCRATCH_W1 |  sty  P8ZP_SCRATCH_W1+1")
             // Get target pointer address
             target.pointer?.let { ptr ->
-                val (ptrVar, offset) = deref(ptr)
+                val [ptrVar, offset] = deref(ptr)
                 // 4-byte copy loop from (P8ZP_SCRATCH_W1) to (ptrVar)+offset
                 asmgen.out("""
                     ldx  #4

@@ -37,7 +37,7 @@ cannot be carried across statements or loop iterations.
 | P6 | prefer inline shift-add over a library call for `*const` | codegen policy | ~1% | REJECTED: 8-10 cycles faster but ~7 bytes larger per site | none |
 | P7a | address strength reduction within a loop | IR / Simple AST | ~20% for bulk fill loops | not present | 1 week |
 | P7b | the same across a call boundary | IR / Simple AST | ~10-15% for cell-by-cell drawing | not present, needs P11 or a cache | 1-2 weeks |
-| P8 | branch-chain compound conditions | codegen (port from IR) | ~1% here, general | not present, algorithm exists in the IR backend | 2-5 days |
+| P8 | branch-chain compound conditions | codegen (port from IR) | ~1% here, general | IMPLEMENTED in the classic 6502 backend | done |
 | P9 | lint: warn on scratch-pointer stores | diagnostics | locates the problem in user code | IMPLEMENTED for slow 6502 direct stores | done |
 | P10 | split loops at page boundaries (stretch) | Simple AST / IR | up to ~30% for bulk fills | not present | weeks |
 | P11 | inline small leaf subroutines | optimiser | ~8-10%, enables P7b | inliner exists, blocked by a 6502 parameter limit | 1 week |
@@ -46,7 +46,7 @@ The single most important correction from verification: P7 (both halves) is the
 general solution for removing repeated address rebuilds across wide-offset loops
 and calls. P4 removes the rebuild for byte indexes against numeric bases, while
 P1 removes the save/restore around constant stores that still need a pointer build.
-P1, P2, P3, P4, and P9 are implemented, and P6 is rejected (see 4/P6).
+P1, P2, P3, P4, P8, and P9 are implemented, and P6 is rejected (see 4/P6).
 
 ---
 
@@ -655,7 +655,7 @@ conservative. The address-adjustment must handle the case where the row changes
 Tests: as P7a, plus a test that alternates two different rows to prove the cache
 invalidates rather than producing a wrong pointer.
 
-### P8. Branch-chain compound conditions
+### P8. Branch-chain compound conditions (IMPLEMENTED)
 
 Target: default backend. **Corrected: port an algorithm that already exists in
 the same repository for the IR backend.**
@@ -701,10 +701,14 @@ Conditions: flag lifetime. The existing leaf emitters already handle flag use
 correctly; a recursive wrapper must not insert anything between a comparison and
 its branch. Only branch, never reorder.
 
-Tests: assembly-output tests for `or`, `and`, nested combinations, and `not` over
-a compound condition, asserting that no `lda #1`/`lda #0` materialisation appears
-in a condition context. `simulate()` tests for truth values, especially
-short-circuit cases with side effects in the right operand.
+Implemented: `IfElseAsmGen.chainCondition` now walks the `and`/`or`/`not` tree
+with true/false labels, reusing the existing per-width comparison emitters for the
+leaves. Value contexts still use `optimizedLogicalExpr`; only condition contexts
+change. Indirect or indexed single-`goto` targets fall back to the old path.
+
+Tests: `simulate()` tests for truth values and short-circuit side effects, plus
+byte, word, long, BIT-test and `goto`-target cases. The float leaf is checked in
+generated assembly because ksim65 cannot execute the KERNAL-based floats library.
 
 ### P9. Lint warning on scratch-pointer stores (IMPLEMENTED)
 
@@ -971,7 +975,7 @@ compiling test programs with the local build.
 | P6 | REJECTED: inline shift-add is 8-10 cycles faster but ~7 bytes larger per site; the `jsr` to the 13 table constants stays | `AsmGen.kt:56,60`; `BinaryOpAssignmentsGen.kt:457-536`; `ConstMultiply.kt:17-18,25` |
 | P7a | not implemented; only 14 free ZP bytes, three 2-byte slots | `VariableAllocator.kt:49-121,137-170`; `AstPreprocessor.kt:308-317`; `TestZeropageAllocation.kt:119,181-185` |
 | P7b | not implemented; blocked on inlining or on a callee-side cache | as P7a, plus `Inliner.kt:283-319` |
-| P8 | not implemented; the IR backend already has the recursive algorithm | `BinaryOpAssignmentsGen.kt:1617-1765`; `IfElseAsmGen.kt:55-67,290-307,339-340`; `CodeDesugarer.kt:188-201`; `IRCodeGen.kt:1501-1542` |
+| P8 | IMPLEMENTED: compound if conditions branch-chain in the classic 6502 backend; `TestExecution6502.kt` covers byte/word/long/BIT-test/goto paths and an assembly check covers floats | `IfElseAsmGen.kt:87-225` (`chainCondition`, `cloneComparison`); `IRCodeGen.kt:1501-1542` |
 | P9 | IMPLEMENTED: warns on slow 6502 direct memory stores; `-ignorefootguns` suppresses it | `AstChecker.kt:2672-2733`; `TestAstChecks.kt` |
 | P10 | not implemented | - |
 | P11 | inliner exists and is on by default, but 6502 is limited to one parameter | `Inliner.kt:166-186,271-346,283-319`; `Extensions.kt:60-62`; grammar `:362,:379` |

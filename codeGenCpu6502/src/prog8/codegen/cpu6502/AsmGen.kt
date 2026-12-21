@@ -191,7 +191,7 @@ class AsmGen6502Internal (
         // We cannot set a different 6502 CPU target for the 64tass assembler, because we still need to support the STP and WAI instructions...
         // so we have to scan for these instructions ourselves.
         val invalid = Regex("""\s*((rmb\s|smb\s|bbs\s|bbr\s)|(rmb[0-7]|smb[0-7]|bbs[0-7]|bbr[0-7]))""", RegexOption.IGNORE_CASE)
-        for((index, line) in asmLines.withIndex()) {
+        for([index, line] in asmLines.withIndex()) {
             if(line.length>=4 && invalid.matchesAt(line, 0)) {
                 errors.err(
                     "invalid assembly instruction used (not compatible with the 65816 CPU): ${line.trim()}",
@@ -1645,10 +1645,10 @@ $repeatLabel""")
                         pla
                         sta  ($name2),y""")
                 } else {
-                    val (zpVar, offset) = pointerGen.deref(v1, true)
+                    val [zpVar, offset] = pointerGen.deref(v1, true)
                     require(offset == 0.toUByte())
                     out("  lda  $zpVar |  ldy  $zpVar+1 |  sta  P8ZP_SCRATCH_W1 |  sty  P8ZP_SCRATCH_W1+1")
-                    val (zpVar2, offset2) = pointerGen.deref(v2, true)
+                    val [zpVar2, offset2] = pointerGen.deref(v2, true)
                     require(offset2 == 0.toUByte())
                     out("  lda  $zpVar2 |  ldy  $zpVar2+1 |  jsr  prog8_lib.swap_words")
                 }
@@ -1778,10 +1778,10 @@ $repeatLabel""")
                     sty  $varname1+3""")
             }
             else if(swap.target1.pointerDeref!=null && swap.target2.pointerDeref!=null) {
-                val (zpVar, offset) = pointerGen.deref(swap.target1.pointerDeref!!, true)
+                val [zpVar, offset] = pointerGen.deref(swap.target1.pointerDeref!!, true)
                 require(offset == 0.toUByte())
                 out("  lda  $zpVar |  ldy  $zpVar+1 |  sta  P8ZP_SCRATCH_W1 |  sty  P8ZP_SCRATCH_W1+1")
-                val (zpVar2, offset2) = pointerGen.deref(swap.target2.pointerDeref!!, true)
+                val [zpVar2, offset2] = pointerGen.deref(swap.target2.pointerDeref!!, true)
                 require(offset2 == 0.toUByte())
                 out("  lda  $zpVar2 |  ldy  $zpVar2+1 |  jsr  prog8_lib.swap_longs")
             }
@@ -1865,10 +1865,10 @@ $repeatLabel""")
                     jsr  floats.swap_floats""")
             }
             else if(swap.target1.pointerDeref!=null || swap.target2.pointerDeref!=null) {
-                val (zpVar, offset) = pointerGen.deref(swap.target1.pointerDeref!!, true)
+                val [zpVar, offset] = pointerGen.deref(swap.target1.pointerDeref!!, true)
                 require(offset == 0.toUByte())
                 out("  lda  $zpVar |  ldy  $zpVar+1 |  sta  P8ZP_SCRATCH_W1 |  sty  P8ZP_SCRATCH_W1+1")
-                val (zpVar2, offset2) = pointerGen.deref(swap.target2.pointerDeref!!, true)
+                val [zpVar2, offset2] = pointerGen.deref(swap.target2.pointerDeref!!, true)
                 require(offset2 == 0.toUByte())
                 out("  lda  $zpVar2 |  ldy  $zpVar2+1 |  jsr  floats.swap_floats")
             }
@@ -2084,9 +2084,9 @@ $repeatLabel""")
                 translateFunctionCall(fcall)
                 
                 // Move each return value from the called function's return registers to our return registers
-                calledReturnRegs.zip(returnRegs).forEachIndexed { index, (fromRegTo, toRegTo) ->
-                    val (fromReg, fromType) = fromRegTo
-                    val (toReg, toType) = toRegTo
+                calledReturnRegs.zip(returnRegs).forEachIndexed { index, [fromRegTo, toRegTo] ->
+                    val [fromReg, fromType] = fromRegTo
+                    val [toReg, toType] = toRegTo
                     require(fromType == toType) { "return type mismatch at position $index" }
 
                     if(fromType.isFloat) {
@@ -2728,7 +2728,7 @@ $repeatLabel""")
                 if(preferZeropage) {
                     val result = zeropage.allocate(counterVar, DataType.forDt(dt), null, stmt.position, errors)
                     val address = result.fold(
-                        success = { (val addr = address) -> addr },
+                        success = { it.address },
                         failure = { null }
                     )
                     asmInfo.extraVars.add(Triple(dt, counterVar, address))  // null: allocate normally
