@@ -2253,9 +2253,12 @@ $shortcutLabel:""")
             }
             "/" -> {
                 // replacing division by shifting is done in an optimizer step.
-                if (dt.isUnsignedByte)
-                    asmgen.out("  lda  $name |  ldy  #$value |  jsr  prog8_math.divmod_ub_asm |  sty  $name")
-                else
+                if (dt.isUnsignedByte) {
+                    if (value in asmgen.optimizedByteDivisions)
+                        asmgen.out("  lda  $name |  jsr  prog8_math.div_byte_$value |  sta  $name")
+                    else
+                        asmgen.out("  lda  $name |  ldy  #$value |  jsr  prog8_math.divmod_ub_asm |  sty  $name")
+                } else
                     asmgen.out("  lda  $name |  ldy  #$value |  jsr  prog8_math.divmod_b_asm |  sty  $name")
             }
             "%" -> {

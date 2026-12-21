@@ -54,6 +54,9 @@ class AsmGen6502Internal (
     // 320 and 640 are deliberately absent: the removed routines ignored the multiplicand's high
     // byte. The generic expansion handles them in 27-29 instructions.
     internal val optimizedWordMultiplications = setOf(3,5,6,7,9,10,12,14,15,20,25,40,50,80,100)
+    // unsigned byte division by a constant, handled by prog8_math.div_byte_N.
+    // Powers of two are not listed, the optimizer turns those into shifts.
+    internal val optimizedByteDivisions = setOf(3,5,6,7,9,10,11,12,13,14,15,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,40)
 
     // Thin wrappers over the shared expansion in codeCore, so this backend and codeGenNew6502 emit
     // an identical sequence. Works on the raw bit pattern, exactly like the hand-written

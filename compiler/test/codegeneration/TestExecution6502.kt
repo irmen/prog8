@@ -1625,6 +1625,46 @@ class TestExecution6502 : FunSpec({
         val machine = result.simulate(maxCycles = 5000000)
         machine.assertMemory(0x0340, 0)
     }
+
+    test("byte divide by constant library routines (classic 6502 codegen)") {
+        // every constant divisor is checked against the generic divmod_ub_asm for all 256 dividends,
+        // through both the '/' expression path and the '/=' in-place path
+        val divisors = listOf(3,5,6,7,9,10,11,12,13,14,15,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,40)
+        val checks = divisors.joinToString("\n") { k ->
+            """
+                kvar = $k
+                r1 = x / $k
+                r2 = x / kvar
+                if r1 != r2 and fail == 0  fail = $k
+                x2 = x
+                x2 /= $k
+                if x2 != r2 and fail == 0  fail = 200
+            """.trimIndent()
+        }
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+            main {
+                &ubyte @shared fail = $0340
+                ubyte @shared x, x2, kvar, r1, r2
+
+                sub checkall() {
+                    $${checks}
+                }
+
+                sub start() {
+                    fail = 0
+                    for x in 0 to 255 {
+                        checkall()
+                    }
+                }
+            }
+        """.trimIndent()
+        val result = compileText(C64Target(), true, src, outputDir, newCodegen = false)!!
+        val machine = result.simulate(maxCycles = 20000000)
+        machine.assertMemory(0x0340, 0)
+    }
 })
 
 // signed divmod() and the signed remainder operator (%) on the 6502 targets:

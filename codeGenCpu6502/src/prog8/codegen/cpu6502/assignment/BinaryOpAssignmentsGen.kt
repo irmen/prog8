@@ -346,6 +346,12 @@ internal class BinaryOpAssignmentsGen(
         when {
             expr.type.isUnsignedByte -> {
                 assignmentAsmGen.assignExpressionToRegister(expr.left, RegisterOrPair.A, false)
+                val constDivisor = expr.right.asConstInteger()
+                if (constDivisor != null && constDivisor in asmgen.optimizedByteDivisions) {
+                    asmgen.out("  jsr  prog8_math.div_byte_$constDivisor")
+                    assignmentAsmGen.assignRegisterByte(target, CpuRegister.A, false, true)
+                    return true
+                }
                 if(!directIntoY(expr.right)) asmgen.out("  pha")
                 assignmentAsmGen.assignExpressionToRegister(expr.right, RegisterOrPair.Y, false)
                 if(!directIntoY(expr.right)) asmgen.out("  pla")
