@@ -56,7 +56,10 @@ class AsmGen6502Internal (
     internal val optimizedWordMultiplications = setOf(3,5,6,7,9,10,12,14,15,20,25,40,50,80,100)
     // unsigned byte division by a constant, handled by prog8_math.div_byte_N.
     // Powers of two are not listed, the optimizer turns those into shifts.
-    internal val optimizedByteDivisions = setOf(3,5,6,7,9,10,11,12,13,14,15,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,40)
+    internal val optimizedByteDivisions = setOf(3,5,6,7,9,10,11,12,13,14,15,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,40,60)
+    // the divisors that also have a mul_byte_N routine, and therefore a mod_byte_N routine.
+    // 24, 30, 40 and 60 are exceptions: their mod_byte_N routine inlines the multiplication instead.
+    internal val optimizedByteRemainders = optimizedByteDivisions.intersect(optimizedByteMultiplications) + setOf(24,30,40,60)
 
     // Thin wrappers over the shared expansion in codeCore, so this backend and codeGenNew6502 emit
     // an identical sequence. Works on the raw bit pattern, exactly like the hand-written
@@ -74,6 +77,25 @@ class AsmGen6502Internal (
         val expansion = byteShiftAddExpansion(value) ?: return false
         expansion.forEach { out("  $it") }
         return true
+    }
+
+    // Emits code that multiplies A (byte) by the given constant. Clobbers A, Y and P8ZP_SCRATCH_REG.
+    internal fun emitByteMultiplyByConstant(value: Int) {
+        when {
+            value in optimizedByteMultiplications -> out("  jsr  prog8_math.mul_byte_$value")
+            value in powersOfTwoInt -> {
+                val shifts = Integer.numberOfTrailingZeros(value)
+                if (shifts >= 8) out("  lda  #0") else repeat(shifts) { out("  asl  a") }
+            }
+            byteShiftAddExpansion(value) != null -> emitByteShiftAdd(value)
+            else -> out("  ldy  #$value |  jsr  prog8_math.multiply_bytes")
+        }
+    }
+
+    // Emits code that computes A = A % divisor for an unsigned byte, via the
+    // mod_byte_N subroutine (which reuses div_byte_N plus a multiply and subtract).
+    internal fun emitUnsignedByteRemainderByConstant(divisor: Int) {
+        out("  jsr  prog8_math.mod_byte_$divisor")
     }
 
     internal val loopEndLabels = ArrayDeque<String>()

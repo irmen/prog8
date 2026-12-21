@@ -3,7 +3,6 @@ package prog8.codegen.cpu6502.assignment
 import prog8.code.StExtSub
 import prog8.code.ast.*
 import prog8.code.core.*
-import prog8.code.cpu6502.byteShiftAddExpansion
 import prog8.code.cpu6502.wordShiftAddExpansion
 import prog8.codegen.cpu6502.AsmGen6502Internal
 import prog8.codegen.cpu6502.toLongHex
@@ -284,6 +283,15 @@ internal class BinaryOpAssignmentsGen(
         when {
             expr.type.isUnsignedByte -> {
                 assignmentAsmGen.assignExpressionToRegister(expr.left, RegisterOrPair.A, false)
+                val constDivisor = expr.right.asConstInteger()
+                if (constDivisor != null && constDivisor in asmgen.optimizedByteRemainders) {
+                    asmgen.emitUnsignedByteRemainderByConstant(constDivisor)
+                    if(target.register==RegisterOrPair.A)
+                        asmgen.out("  cmp  #0")     // fix the status register
+                    else
+                        assignmentAsmGen.assignRegisterByte(target, CpuRegister.A, false, true)
+                    return true
+                }
                 if(!directIntoY(expr.right)) asmgen.out("  pha")
                 assignmentAsmGen.assignExpressionToRegister(expr.right, RegisterOrPair.Y, false)
                 if(!directIntoY(expr.right)) asmgen.out("  pla")
@@ -487,20 +495,7 @@ internal class BinaryOpAssignmentsGen(
             when {
                 expr.type.isByte -> {
                     assignmentAsmGen.assignExpressionToRegister(expr.left, RegisterOrPair.A, expr.type.isSigned)
-                    if (value in asmgen.optimizedByteMultiplications)
-                        asmgen.out("  jsr  prog8_math.mul_byte_${value}")
-                    else if(value in powersOfTwoInt) {
-                        val shifts = log2(value.toDouble()).toInt()
-                        if(shifts>=8) {
-                            asmgen.out("  lda  #0")
-                        } else {
-                            repeat(shifts) { asmgen.out("  asl  a") }
-                        }
-                    }
-                    else if(byteShiftAddExpansion(value)!=null)
-                        asmgen.emitByteShiftAdd(value)
-                    else
-                        asmgen.out("  ldy  #$value |  jsr  prog8_math.multiply_bytes")
+                    asmgen.emitByteMultiplyByConstant(value)
                     assignmentAsmGen.assignRegisterByte(target, CpuRegister.A, false, true)
                     return true
                 }

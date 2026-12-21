@@ -1629,7 +1629,7 @@ class TestExecution6502 : FunSpec({
     test("byte divide by constant library routines (classic 6502 codegen)") {
         // every constant divisor is checked against the generic divmod_ub_asm for all 256 dividends,
         // through both the '/' expression path and the '/=' in-place path
-        val divisors = listOf(3,5,6,7,9,10,11,12,13,14,15,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,40)
+        val divisors = listOf(3,5,6,7,9,10,11,12,13,14,15,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,40,60)
         val checks = divisors.joinToString("\n") { k ->
             """
                 kvar = $k
@@ -1639,6 +1639,15 @@ class TestExecution6502 : FunSpec({
                 x2 = x
                 x2 /= $k
                 if x2 != r2 and fail == 0  fail = 200
+                r1 = x % $k
+                r2 = x % kvar
+                if r1 != r2 and fail == 0  fail = $k
+                x2 = x
+                x2 %= $k
+                if x2 != r2 and fail == 0  fail = 200
+                q1, r1 = divmod(x, $k)
+                q2, r2 = divmod(x, kvar)
+                if (q1 != q2 or r1 != r2) and fail == 0  fail = $k
             """.trimIndent()
         }
         val src = $$"""
@@ -1647,7 +1656,7 @@ class TestExecution6502 : FunSpec({
             %address $1000
             main {
                 &ubyte @shared fail = $0340
-                ubyte @shared x, x2, kvar, r1, r2
+                ubyte @shared x, x2, kvar, r1, r2, q1, q2
 
                 sub checkall() {
                     $${checks}

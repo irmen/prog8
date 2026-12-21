@@ -145,7 +145,7 @@ class TestCompilerOnExamplesC64: FunSpec({
 
     val onlyC64 = cartesianProduct(
         listOf(
-            ExampleSizes("balloonflight", c64SizeOptimized=1738, c64SizeUnoptimized=1861),
+            ExampleSizes("balloonflight", c64SizeOptimized=1777, c64SizeUnoptimized=1836),
             ExampleSizes("banking", c64SizeOptimized=677, c64SizeUnoptimized=685),
             ExampleSizes("bdmusic-irq", c64SizeOptimized=1001, c64SizeUnoptimized=1008),
             ExampleSizes("bdmusic", c64SizeOptimized=938, c64SizeUnoptimized=1000),
@@ -161,7 +161,7 @@ class TestCompilerOnExamplesC64: FunSpec({
             ExampleSizes("simplemultiplexer", c64SizeOptimized=924, c64SizeUnoptimized=986),
             ExampleSizes("sprites", c64SizeOptimized=959, c64SizeUnoptimized=1065),
             ExampleSizes("starfield", c64SizeOptimized=725, c64SizeUnoptimized=746),
-            ExampleSizes("vera64-balloonflight", c64SizeOptimized=4638, c64SizeUnoptimized=4747),
+            ExampleSizes("vera64-balloonflight", c64SizeOptimized=4647, c64SizeUnoptimized=4754),
             ExampleSizes("vera64-bobs", c64SizeOptimized=2707, c64SizeUnoptimized=2978),
             ExampleSizes("vera64-kefrenbars", c64SizeOptimized=2598, c64SizeUnoptimized=2747),
             ExampleSizes("turtle-gfx", c64SizeOptimized=2701, c64SizeUnoptimized=2779),
@@ -216,12 +216,12 @@ class TestCompilerOnExamplesCx16: FunSpec({
             ExampleSizes("amiga", cx16SizeOptimized=7591, cx16SizeUnoptimized=7620),
             ExampleSizes("audioroutines", cx16SizeOptimized=948, cx16SizeUnoptimized=949),
             ExampleSizes("automatons", cx16SizeOptimized=1037, cx16SizeUnoptimized=1047),
-            ExampleSizes("balloonflight", cx16SizeOptimized=4139, cx16SizeUnoptimized=4190),
+            ExampleSizes("balloonflight", cx16SizeOptimized=4148, cx16SizeUnoptimized=4197),
             ExampleSizes("bdmusic", cx16SizeOptimized=2337, cx16SizeUnoptimized=2425),
             ExampleSizes("bobs", cx16SizeOptimized=2987, cx16SizeUnoptimized=3200),
             ExampleSizes("bubbleuniverse", cx16SizeOptimized=1367, cx16SizeUnoptimized=1418),
             ExampleSizes("bullethell", cx16SizeOptimized=3143, cx16SizeUnoptimized=3197),
-            ExampleSizes("charfade", cx16SizeOptimized=1050, cx16SizeUnoptimized=1061),
+            ExampleSizes("charfade", cx16SizeOptimized=1095, cx16SizeUnoptimized=1106),
             ExampleSizes("charsets", cx16SizeOptimized=1122, cx16SizeUnoptimized=1134),
             ExampleSizes("circles", cx16SizeOptimized=2667, cx16SizeUnoptimized=2696),
             ExampleSizes("cobramk3-cpu", cx16SizeOptimized=7801, cx16SizeUnoptimized=7886),
@@ -233,7 +233,7 @@ class TestCompilerOnExamplesCx16: FunSpec({
             ExampleSizes("interpolation", cx16SizeOptimized=3594, cx16SizeUnoptimized=3619),
             ExampleSizes("kefrenbars", cx16SizeOptimized=2273, cx16SizeUnoptimized=2355),
             ExampleSizes("keyboardhandler", cx16SizeOptimized=412, cx16SizeUnoptimized=422),
-            ExampleSizes("landscape", cx16SizeOptimized=1655, cx16SizeUnoptimized=1702),
+            ExampleSizes("landscape", cx16SizeOptimized=1747, cx16SizeUnoptimized=1794),
             ExampleSizes("life", cx16SizeOptimized=1318, cx16SizeUnoptimized=1384),
             ExampleSizes("mandelbrot", cx16SizeOptimized=1107, cx16SizeUnoptimized=1117),
             ExampleSizes("multi-irq-new", cx16SizeOptimized=1078, cx16SizeUnoptimized=1080),
@@ -278,7 +278,7 @@ class TestCompilerOnExamplesBothC64andCx16: FunSpec({
 
     val bothCx16AndC64 = cartesianProduct(
         listOf(
-            ExampleSizes("balls", c64SizeOptimized=883, c64SizeUnoptimized=908, cx16SizeOptimized=872, cx16SizeUnoptimized=893),
+            ExampleSizes("balls", c64SizeOptimized=936, c64SizeUnoptimized=961, cx16SizeOptimized=912, cx16SizeUnoptimized=933),
             ExampleSizes("boingball", c64SizeOptimized=1493, c64SizeUnoptimized=1548, cx16SizeOptimized=1463, cx16SizeUnoptimized=1511),
             ExampleSizes("cube3d", c64SizeOptimized=2560, c64SizeUnoptimized=2583, cx16SizeOptimized=2499, cx16SizeUnoptimized=2521),
             ExampleSizes("cube3d-float", c64SizeOptimized=2386, c64SizeUnoptimized=2393, cx16SizeOptimized=2279, cx16SizeUnoptimized=2286),
@@ -286,7 +286,7 @@ class TestCompilerOnExamplesBothC64andCx16: FunSpec({
             ExampleSizes("dirlist", c64SizeOptimized=1504, c64SizeUnoptimized=1510, cx16SizeOptimized=1508, cx16SizeUnoptimized=1510),
             ExampleSizes("fibonacci", c64SizeOptimized=570, c64SizeUnoptimized=574, cx16SizeOptimized=624, cx16SizeUnoptimized=628),
             ExampleSizes("fractal-tree", c64SizeOptimized=2778, c64SizeUnoptimized=2786, cx16SizeOptimized=1166, cx16SizeUnoptimized=1173),
-            ExampleSizes("maze", c64SizeOptimized=2940, c64SizeUnoptimized=2974, cx16SizeOptimized=2741, cx16SizeUnoptimized=2754),
+            ExampleSizes("maze", c64SizeOptimized=3018, c64SizeUnoptimized=3052, cx16SizeOptimized=2741, cx16SizeUnoptimized=2754),
             ExampleSizes("mandelbrot", c64SizeOptimized=1157, c64SizeUnoptimized=1160, cx16SizeOptimized=1107, cx16SizeUnoptimized=1117),
             ExampleSizes("mandelbrot-gfx", c64SizeOptimized=1473, c64SizeUnoptimized=1475, cx16SizeOptimized=941, cx16SizeUnoptimized=946),
             ExampleSizes("multitasking", c64SizeOptimized=1899, c64SizeUnoptimized=1938, cx16SizeOptimized=1808, cx16SizeUnoptimized=1842),
@@ -296,7 +296,7 @@ class TestCompilerOnExamplesBothC64andCx16: FunSpec({
             ExampleSizes("screencodes", c64SizeOptimized=639, c64SizeUnoptimized=644, cx16SizeOptimized=647, cx16SizeUnoptimized=656),
             ExampleSizes("swirl", c64SizeOptimized=1010, c64SizeUnoptimized=1027, cx16SizeOptimized=1039, cx16SizeUnoptimized=1056),
             ExampleSizes("swirl-float", c64SizeOptimized=664, c64SizeUnoptimized=665, cx16SizeOptimized=528, cx16SizeUnoptimized=529),
-            ExampleSizes("tehtriz", c64SizeOptimized=4291, c64SizeUnoptimized=4447, cx16SizeOptimized=6151, cx16SizeUnoptimized=6380),
+            ExampleSizes("tehtriz", c64SizeOptimized=4298, c64SizeUnoptimized=4454, cx16SizeOptimized=6158, cx16SizeUnoptimized=6387),
             ExampleSizes("textelite", c64SizeOptimized=11156, c64SizeUnoptimized=11353, cx16SizeOptimized=10694, cx16SizeUnoptimized=10812),
             ExampleSizes("pointers/animalgame", c64SizeOptimized=1965, c64SizeUnoptimized=1998, cx16SizeOptimized=1991, cx16SizeUnoptimized=2020),
             ExampleSizes("pointers/binarytree", c64SizeOptimized=2672, c64SizeUnoptimized=2735, cx16SizeOptimized=2175, cx16SizeUnoptimized=2192),

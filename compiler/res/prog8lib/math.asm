@@ -1604,7 +1604,236 @@ div_byte_40	.proc
 		rts
 		.pend
 
+div_byte_60	.proc
+		; A = A / 60  (60 = 30*2, so reuse div_byte_30 and shift once)
+		jsr  div_byte_30
+		lsr  a
+		rts
+		.pend
+
 ; ----------- end optimized divisions -----------
+
+; ----------- optimized remainders (in-place A (byte)) ---------
+; Unsigned byte remainder by a constant: A = A % N. Uses div_byte_N for the quotient
+; and mul_byte_N for N*quotient, then A = A - N*quotient. Only for divisors that have
+; both routines.
+
+mod_byte_3	.proc
+		; A = A % 3
+		sta  P8ZP_SCRATCH_B1
+		jsr  div_byte_3
+		jsr  mul_byte_3
+		eor  #$ff
+		sec
+		adc  P8ZP_SCRATCH_B1
+		rts
+		.pend
+
+mod_byte_5	.proc
+		; A = A % 5
+		sta  P8ZP_SCRATCH_B1
+		jsr  div_byte_5
+		jsr  mul_byte_5
+		eor  #$ff
+		sec
+		adc  P8ZP_SCRATCH_B1
+		rts
+		.pend
+
+mod_byte_6	.proc
+		; A = A % 6
+		sta  P8ZP_SCRATCH_B1
+		jsr  div_byte_6
+		jsr  mul_byte_6
+		eor  #$ff
+		sec
+		adc  P8ZP_SCRATCH_B1
+		rts
+		.pend
+
+mod_byte_7	.proc
+		; A = A % 7
+		sta  P8ZP_SCRATCH_B1
+		jsr  div_byte_7
+		jsr  mul_byte_7
+		eor  #$ff
+		sec
+		adc  P8ZP_SCRATCH_B1
+		rts
+		.pend
+
+mod_byte_9	.proc
+		; A = A % 9
+		sta  P8ZP_SCRATCH_B1
+		jsr  div_byte_9
+		jsr  mul_byte_9
+		eor  #$ff
+		sec
+		adc  P8ZP_SCRATCH_B1
+		rts
+		.pend
+
+mod_byte_10	.proc
+		; A = A % 10
+		sta  P8ZP_SCRATCH_B1
+		jsr  div_byte_10
+		jsr  mul_byte_10
+		eor  #$ff
+		sec
+		adc  P8ZP_SCRATCH_B1
+		rts
+		.pend
+
+mod_byte_11	.proc
+		; A = A % 11
+		sta  P8ZP_SCRATCH_B1
+		jsr  div_byte_11
+		jsr  mul_byte_11
+		eor  #$ff
+		sec
+		adc  P8ZP_SCRATCH_B1
+		rts
+		.pend
+
+mod_byte_12	.proc
+		; A = A % 12
+		sta  P8ZP_SCRATCH_B1
+		jsr  div_byte_12
+		jsr  mul_byte_12
+		eor  #$ff
+		sec
+		adc  P8ZP_SCRATCH_B1
+		rts
+		.pend
+
+mod_byte_13	.proc
+		; A = A % 13
+		sta  P8ZP_SCRATCH_B1
+		jsr  div_byte_13
+		jsr  mul_byte_13
+		eor  #$ff
+		sec
+		adc  P8ZP_SCRATCH_B1
+		rts
+		.pend
+
+mod_byte_14	.proc
+		; A = A % 14
+		sta  P8ZP_SCRATCH_B1
+		jsr  div_byte_14
+		jsr  mul_byte_14
+		eor  #$ff
+		sec
+		adc  P8ZP_SCRATCH_B1
+		rts
+		.pend
+
+mod_byte_15	.proc
+		; A = A % 15
+		sta  P8ZP_SCRATCH_B1
+		jsr  div_byte_15
+		jsr  mul_byte_15
+		eor  #$ff
+		sec
+		adc  P8ZP_SCRATCH_B1
+		rts
+		.pend
+
+mod_byte_20	.proc
+		; A = A % 20
+		sta  P8ZP_SCRATCH_B1
+		jsr  div_byte_20
+		jsr  mul_byte_20
+		eor  #$ff
+		sec
+		adc  P8ZP_SCRATCH_B1
+		rts
+		.pend
+
+mod_byte_25	.proc
+		; A = A % 25
+		sta  P8ZP_SCRATCH_B1
+		jsr  div_byte_25
+		jsr  mul_byte_25
+		eor  #$ff
+		sec
+		adc  P8ZP_SCRATCH_B1
+		rts
+		.pend
+
+mod_byte_24	.proc
+		; A = A % 24  (no mul_byte_24 exists, so the multiplication is inlined here)
+		sta  P8ZP_SCRATCH_B1
+		jsr  div_byte_24
+		sta  P8ZP_SCRATCH_REG
+		asl  a
+		clc
+		adc  P8ZP_SCRATCH_REG
+		asl  a
+		asl  a
+		asl  a
+		eor  #$ff
+		sec
+		adc  P8ZP_SCRATCH_B1
+		rts
+		.pend
+
+mod_byte_40	.proc
+		; A = A % 40  (no mul_byte_40 exists, so the multiplication is inlined here)
+		sta  P8ZP_SCRATCH_B1
+		jsr  div_byte_40
+		sta  P8ZP_SCRATCH_REG
+		asl  a
+		asl  a
+		clc
+		adc  P8ZP_SCRATCH_REG
+		asl  a
+		asl  a
+		asl  a
+		eor  #$ff
+		sec
+		adc  P8ZP_SCRATCH_B1
+		rts
+		.pend
+
+mod_byte_30	.proc
+		; A = A % 30  (tailored: no mul_byte_30, the multiplication is inlined here)
+		sta  P8ZP_SCRATCH_B1
+		jsr  div_byte_30
+		sta  P8ZP_SCRATCH_REG
+		asl  a
+		asl  a
+		asl  a
+		asl  a
+		sec
+		sbc  P8ZP_SCRATCH_REG
+		asl  a
+		eor  #$ff
+		sec
+		adc  P8ZP_SCRATCH_B1
+		rts
+		.pend
+
+mod_byte_60	.proc
+		; A = A % 60  (tailored: no mul_byte_60, the multiplication is inlined here)
+		sta  P8ZP_SCRATCH_B1
+		jsr  div_byte_60
+		sta  P8ZP_SCRATCH_REG
+		asl  a
+		asl  a
+		asl  a
+		asl  a
+		sec
+		sbc  P8ZP_SCRATCH_REG
+		asl  a
+		asl  a
+		eor  #$ff
+		sec
+		adc  P8ZP_SCRATCH_B1
+		rts
+		.pend
+
+; ----------- end optimized remainders -----------
 
 
 ; support for bit shifting that is too large to be unrolled:

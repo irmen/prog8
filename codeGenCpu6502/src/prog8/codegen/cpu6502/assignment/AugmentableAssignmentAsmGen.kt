@@ -124,7 +124,7 @@ internal class AugmentableAssignmentAsmGen(private val program: PtProgram,
         if(!elementDt.isByteOrBool && !elementDt.isWord && !elementDt.isLong)
             throw AssemblyError("inplace modification of pointer field for type $elementDt not supported ${target.position}")
         val ptrTarget = PtrTarget(target)
-        val (zpPtrVar, offset) = ptrgen.deref(ptrTarget.pointer)
+        val [zpPtrVar, offset] = ptrgen.deref(ptrTarget.pointer)
         require(zpPtrVar=="P8ZP_SCRATCH_PTR")
 
         val elementTemp = asmgen.createTempVarReused(elementDt.base, false, target.origAstTarget ?: target.pointer!!)
@@ -2269,12 +2269,15 @@ $shortcutLabel:""")
                         jsr  prog8_math.divmod_b_asm
                         lda  prog8_math.divmod_b_asm._remainder
                         sta  $name""")
-                else
-                    asmgen.out("""
-                        lda  $name
-                        ldy  #$value
-                        jsr  prog8_math.remainder_ub_asm
-                        sta  $name""")
+                else {
+                    asmgen.out("  lda  $name")
+                    if (value in asmgen.optimizedByteRemainders) {
+                        asmgen.emitUnsignedByteRemainderByConstant(value)
+                    } else {
+                        asmgen.out("  ldy  #$value |  jsr  prog8_math.remainder_ub_asm")
+                    }
+                    asmgen.out("  sta  $name")
+                }
             }
             "<<" -> {
                 if(value>=8) {
