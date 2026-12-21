@@ -47,17 +47,13 @@ class AsmGen6502Internal (
     preassignedCallSiteIds: Map<PtAsmSub, UByte> = emptyMap()
 ) {
 
-    // 40, 50, 80 and 100 are deliberately absent: prog8_math's mul_byte_40/50/80/100 are wrong.
-    // They mask the multiplicand with `and #7` or `and #3` and index a small table, which only
-    // works if x*k mod 256 has that period. The true period is 256/gcd(k,256), i.e. 32, 128, 16
-    // and 64 entries respectively, so the tables are far too small (e.g. mul_byte_100 returns
-    // (x&3)*100, giving 0 for x=4 where the answer is 144). The generic expansion below computes
-    // them correctly in 8-11 instructions.
+    // 40, 50, 80 and 100 are deliberately absent: the removed table-based routines for them were
+    // wrong (their tables were smaller than the true period 256/gcd(k,256)). The generic expansion
+    // below handles them correctly in 8-11 instructions.
     internal val optimizedByteMultiplications = setOf(3,5,6,7,9,10,11,12,13,14,15,20,25)
-    // 320 and 640 are deliberately absent: mul_word_320/640 compute (low byte of x)*320/*640 and
-    // ignore the multiplicand's high byte, so they are wrong for any x >= 256 (the comment
-    // "msb in Y doesn't matter" is false). The generic expansion handles them in 27-29 instructions.
-    internal val optimizedWordMultiplications = setOf(3,5,6,7,9,10,12,15,20,25,40,50,80,100)
+    // 320 and 640 are deliberately absent: the removed routines ignored the multiplicand's high
+    // byte. The generic expansion handles them in 27-29 instructions.
+    internal val optimizedWordMultiplications = setOf(3,5,6,7,9,10,12,14,15,20,25,40,50,80,100)
 
     // Thin wrappers over the shared expansion in codeCore, so this backend and codeGenNew6502 emit
     // an identical sequence. Works on the raw bit pattern, exactly like the hand-written

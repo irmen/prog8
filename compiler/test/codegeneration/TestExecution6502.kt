@@ -1563,6 +1563,68 @@ class TestExecution6502 : FunSpec({
         lines.any { it.startsWith("bne ") && it.endsWith("_or") } shouldBe true
         lines.any { it == "jsr  floats.vars_less_f" } shouldBe true
     }
+
+    test("word multiply by constant library routines (classic 6502 codegen)") {
+        // every constant routine is checked against the generic multiply_words with the
+        // same factor, over both halves of the word (a, a<<8 + a)
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+            main {
+                &ubyte @shared fail = $0340
+                uword @shared w, kvar, r1, r2
+                ubyte @shared a
+
+                sub checkall(uword w2) {
+                    w = w2
+                    kvar = 10
+                    r1 = w * 10
+                    r2 = w * kvar
+                    if r1 != r2 and fail == 0  fail = 1
+                    kvar = 12
+                    r1 = w * 12
+                    r2 = w * kvar
+                    if r1 != r2 and fail == 0  fail = 2
+                    kvar = 14
+                    r1 = w * 14
+                    r2 = w * kvar
+                    if r1 != r2 and fail == 0  fail = 3
+                    kvar = 25
+                    r1 = w * 25
+                    r2 = w * kvar
+                    if r1 != r2 and fail == 0  fail = 4
+                    kvar = 40
+                    r1 = w * 40
+                    r2 = w * kvar
+                    if r1 != r2 and fail == 0  fail = 5
+                    kvar = 50
+                    r1 = w * 50
+                    r2 = w * kvar
+                    if r1 != r2 and fail == 0  fail = 6
+                    kvar = 80
+                    r1 = w * 80
+                    r2 = w * kvar
+                    if r1 != r2 and fail == 0  fail = 7
+                    kvar = 100
+                    r1 = w * 100
+                    r2 = w * kvar
+                    if r1 != r2 and fail == 0  fail = 8
+                }
+
+                sub start() {
+                    fail = 0
+                    for a in 0 to 255 {
+                        checkall(a as uword)
+                        checkall(((a as uword) << 8) + a)
+                    }
+                }
+            }
+        """.trimIndent()
+        val result = compileText(C64Target(), true, src, outputDir, newCodegen = false)!!
+        val machine = result.simulate(maxCycles = 5000000)
+        machine.assertMemory(0x0340, 0)
+    }
 })
 
 // signed divmod() and the signed remainder operator (%) on the 6502 targets:

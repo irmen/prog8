@@ -838,11 +838,11 @@ mul_word_10	.proc
 		rol  P8ZP_SCRATCH_W1+1
 		clc
 		adc  P8ZP_SCRATCH_W2
-		sta  P8ZP_SCRATCH_W1
+		tay
 		lda  P8ZP_SCRATCH_W1+1
 		adc  P8ZP_SCRATCH_W2+1
 		sta  P8ZP_SCRATCH_W1+1
-		lda  P8ZP_SCRATCH_W1
+		tya
 		asl  a
 		rol  P8ZP_SCRATCH_W1+1
 		ldy  P8ZP_SCRATCH_W1+1
@@ -885,11 +885,11 @@ mul_word_12	.proc
 		rol  P8ZP_SCRATCH_W1+1
 		clc
 		adc  P8ZP_SCRATCH_W2
-		sta  P8ZP_SCRATCH_W1
+		tay
 		lda  P8ZP_SCRATCH_W1+1
 		adc  P8ZP_SCRATCH_W2+1
 		sta  P8ZP_SCRATCH_W1+1
-		lda  P8ZP_SCRATCH_W1
+		tya
 		asl  a
 		rol  P8ZP_SCRATCH_W1+1
 		asl  a
@@ -925,7 +925,15 @@ mul_byte_14	.proc
 		rts
 		.pend
 
-; mul_word_14 is skipped (too much code)
+mul_word_14	.proc
+		; AY = AY * 7 * 2  (shares the unrolled sequence of mul_word_7)
+		jsr  mul_word_7
+		sty  P8ZP_SCRATCH_REG
+		asl  a
+		rol  P8ZP_SCRATCH_REG
+		ldy  P8ZP_SCRATCH_REG
+		rts
+		.pend
 
 mul_byte_15	.proc
 		; A=A*16 - A
@@ -1009,11 +1017,11 @@ mul_word_25	.proc
 		rol  P8ZP_SCRATCH_W1+1
 		clc
 		adc  P8ZP_SCRATCH_W2
-		sta  P8ZP_SCRATCH_W1
+		tay
 		lda  P8ZP_SCRATCH_W1+1
 		adc  P8ZP_SCRATCH_W2+1
 		sta  P8ZP_SCRATCH_W1+1
-		lda  P8ZP_SCRATCH_W1
+		tya
 		asl  a
 		rol  P8ZP_SCRATCH_W1+1
 		asl  a
