@@ -141,12 +141,6 @@ main {
                 return n1 * x * x + 0.984375;
             }
         }
-
-        sub ease2(ubyte t) -> float {
-            ; 'smootherstep'
-            float x = t as float/256
-            return x * x * x * (x * (x * 6 - 15) + 10)
-        }
     }
 
     sub lerp_normal() {

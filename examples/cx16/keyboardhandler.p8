@@ -7,7 +7,8 @@
 
 main {
 
-    bool stop_program
+    bool @shared stop_program
+    ubyte @shared last_key = 0
 
     sub start() {
         stop_program = false
@@ -19,7 +20,12 @@ main {
         sys.clear_irqd()
 
         while not stop_program {
-            ; wait
+            sys.set_irqd()
+            ubyte k = last_key
+            last_key = 0
+            sys.clear_irqd()
+            if k != 0
+                handle_key(k)
         }
 
         sys.set_irqd()
@@ -27,12 +33,7 @@ main {
         sys.clear_irqd()
     }
 
-    sub keyboard_handler(ubyte keynum) -> ubyte {
-        ; NOTE: this handler routine expects the keynum in A and return value in A
-        ;       which is thankfully how prog8 translates this subroutine's calling convention.
-        ; NOTE: it may be better to store the keynum somewhere else and let the main program
-        ;       loop figure out what to do with it, rather than putting it all in the handler routine
-
+    sub handle_key(ubyte keynum) {
         txt.print_ubhex(keynum, true)
         txt.spc()
         if keynum & $80 !=0
@@ -40,7 +41,15 @@ main {
         else
             txt.chrout('d')
         txt.nl()
+    }
 
+    sub keyboard_handler(ubyte keynum) -> ubyte {
+        ; NOTE: this handler routine expects the keynum in A and return value in A
+        ;       which is thankfully how prog8 translates this subroutine's calling convention.
+        ; NOTE: keep the handler short and do not call slow/screen I/O here; it runs in the
+        ;       keyboard scan/IRQ context and heavy work can freeze the machine when typing fast.
+
+        last_key = keynum
         if keynum==$6e {
             ; escape stops the program
             main.stop_program = true

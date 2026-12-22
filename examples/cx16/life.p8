@@ -79,7 +79,7 @@ main {
 
         ; randomize whole world
         uword offset = STRIDE+1
-        for y in 0 to HEIGHT-1 {
+        repeat HEIGHT {
             for x in 0 to WIDTH-1 {
                 active_world[offset+x] = math.rnd() & 1
             }

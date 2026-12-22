@@ -97,7 +97,7 @@ main {
         for c in 0 to 255 {
             ubyte @zp s = math.sin8u(c)     ; chance
             ; for all the pixels in the 8x8 character grid, determine (with a rnd chance) if they should be on or off
-            for i in 0 to 7 {
+            repeat 8 {
                 ubyte b=0
                 ubyte @zp ii
                 for ii in 0 to 7 {
