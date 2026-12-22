@@ -1,6 +1,7 @@
 .PHONY:  all clean
 
-all: main-c64.prg main-cx16.prg main-pet.prg atari-hello.xex atari-fibonacci.xex neo-hello.bin f256-hello.bin
+all: main-c64.prg main-cx16.prg main-pet.prg atari-hello.xex atari-fibonacci.xex neo-hello.bin f256-hello.bin \
+     acorn-hello-bbc.bin acorn-hello-electron.bin acorn-graphics-bbc.bin acorn-graphics-electron.bin
 
 clean:
 	rm -f *.prg *.PRG *.xex *.bin *.asm *.vice-*
@@ -28,6 +29,14 @@ neo-hello.bin: src/neo-hello.p8
 
 f256-hello.bin: src/f256-hello.p8
 	prog8c -target targetconfigs/f256.properties src/f256-hello.p8
+
+acorn-%-bbc.bin: src/acorn-%.p8
+	prog8c -target targetconfigs/bbc.properties $<
+	mv acorn-$*.bin $@
+
+acorn-%-electron.bin: src/acorn-%.p8
+	prog8c -target targetconfigs/electron.properties $<
+	mv acorn-$*.bin $@
 
 run-atari-hello:
 	prog8c -target targetconfigs/atari.properties src/atari-hello.p8 -emu
