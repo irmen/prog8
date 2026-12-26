@@ -3,15 +3,13 @@
 Status: proposal / plan for the remaining items, verified against the compiler
 source at the time of writing. P5, P7a and P11 are deferred compiler-only
 proposals: no source file changes and no language changes are assumed or
-proposed. Appendix C contains the language-level companion (memory regions),
-which does propose source-visible syntax.
+proposed.
 
 Applies to: 6502-family targets (c64, c128, pet32, cx16). The problem described
 here does not exist in the m68k and virtual backends; see section 2.5.
 
-Verification note: every proposal in section 4 was checked against the working
+Verification note: every proposal in section 3 was checked against the working
 tree by reading the code and by compiling test cases with the local build.
-Appendix B lists the exact locations and current state.
 
 ---
 
@@ -33,8 +31,7 @@ cannot be carried across statements or loop iterations.
 
 P7a would be the general solution for removing repeated address rebuilds across
 wide-offset loops, but it is deferred because the pattern is rare in practice.
-P5 and P11 are deferred as well. Appendix C contains the remaining language-level
-design proposals for named memory regions.
+P5 and P11 are deferred as well.
 
 ---
 
@@ -183,86 +180,9 @@ backend already has a `storex.b reg,[BASE+idx]` instruction that emits
 through a memory register file. Every proposal below states which backend it
 targets; all of them target the default backend.
 
-### 2.6 The same access, four source forms
-
-The shape can be written in several ways in Prog8 today, and the cost differs
-by 3x depending on how the base is expressed. Measured on the C64 target,
-storing one byte at `base + index`:
-
-| source form (index is a byte) | emitted addressing | cycles |
-|---|---|---:|
-| `uword base` that landed in zero page, `base[i] = v` | `ldy i / lda #v / sta (base),y` | 10 |
-| same, but the variable is outside zero page | copy to scratch, then `sta (scratch),y` | 22 |
-| `@(BASE + (i)) = v` with a numeric constant base | scratch rebuild plus `pha`/`pla` | 29 |
-| `base[w] = v` with a 16-bit index | scratch rebuild, index low byte in Y | 26 |
-
-Consequences:
-
-- **A cheap form does exist today**, but it depends on the base being a
-  *variable* that the allocator happened to put in zero page. That is a
-  non-local, luck-dependent property: `uword` variables are promoted when their
-  usage score is high enough (`VariableAllocator.kt:98-116`), and pointer-typed
-  declarations are promoted outright (`AstPreprocessor.kt:308-317`). Nothing in
-  the source guarantees it, and when it is not promoted the same statement costs
-  22 cycles instead of 10.
-- **A numeric constant base is never in that set.** `@(SCREEN + (i))` always
-  takes the scratch path, so the most obvious spelling of an access that could
-  be three instructions is the most expensive one.
-- **A byte index is cheaper than a word index**, because the word form cannot
-  use Y as the index and rebuilds the pointer even when the value is known to
-  fit in a byte.
-
-This changes the framing of the problem in two ways. First, there is no need to
-invent a new idiom for users: holding the base in a `uword` (ideally `@zp`) and
-indexing it with a byte is already cheap. Second, the remaining complaint is not
-"no cheap form exists" but "the cheap form is fragile and the obvious form is
-not it".
-
 ---
 
-## 3. How other implementations avoid it
-
-All of these are compiled for the same CPU, so the constraint is shared. What
-differs is whether the language gives the address a representation the backend
-can keep.
-
-| implementation style | how a cell is written | per-store cost |
-|---|---|---:|
-| hand-written assembly | `sta BASE,x` over page spans, or `sta (ptr),y` plus `inc ptr` | 5-6 |
-| C (pointer value) | `ptr[i] = ch`, `*ptr++ = ch`; the same syntax covers a constant base and a variable pointer | 5-10 |
-| Pascal-like with pointer variables | `screenPtr[0] := ch`, `screenPtr[i] := ch` | 6-10 |
-| language with page dispatch in source | switch on the high byte, then index with the low byte | 5 plus dispatch |
-| inline assembly escape hatch | hand-written store kernel | ~15 |
-| **Prog8, general form** | `@(BASE + (offset))` | **26-29** |
-
-Three properties the others have:
-
-1. **One syntax spans both cases.** In C, `screen[pos]` is valid and sensible
-   whether `screen` is a constant address or a variable pointer, and the
-   compiler picks the addressing mode. In Prog8 the syntax chooses the codegen:
-   `@(addr)` is always the slow path, `&ubyte[256]` is always the fast path but
-   cannot span more than one page.
-2. **The address is a value**, so it survives across statements and iterations.
-   `ptr[i]`, `pos++`, `*text++` all mean "keep the computed address". Prog8's
-   `@(...)` re-materialises it per statement; the offset variable can only ever
-   be an addend. Nothing in the source can express "keep this address".
-3. **Optimizing passes exist** in the C toolchains that turn
-   `screen[pos] = ch; pos++` into a pointer induction variable. Prog8 has no
-   such pass, so the human has to write `sp += 1` by hand.
-
-Phrased as a compiler statement:
-
-> `@(base + expr)` is neither a pointer value (so it cannot be carried in a
-> register or a zero page cell across statements) nor an array index (so it
-> cannot use absolute indexing). It exists only inside the statement that uses
-> it, and must therefore be constructed from scratch every time.
-
-Every proposal in section 4 either makes that construction cheaper, or gives the
-address one of those two representations internally.
-
----
-
-## 4. Proposed compiler work
+## 3. Proposed compiler work
 
 Each proposal states where the code lives today, what it does now, what it
 should do, the expected saving, the safety conditions, and how it would be
@@ -442,7 +362,7 @@ is smaller than the estimate.
 
 ---
 
-## 5. Ordering and expected outcome
+## 4. Ordering and expected outcome
 
 Percentages are of the measured screen-construction cost in a representative
 workload: a roughly 5 KB C64 program that writes about 1,800 cells per screen
@@ -462,7 +382,7 @@ were ever reconsidered.
 
 ---
 
-## 6. Verification method
+## 5. Verification method
 
 Cycle-exact, no instrumentation in the program, cheap enough to run per commit:
 
@@ -501,7 +421,7 @@ suite, not just this workload.
 
 ---
 
-## 7. Risks, and open questions
+## 6. Risks, and open questions
 
 - **Store order and side effects.** Every proposal here is load elimination,
   common subexpression elimination, or address strength reduction. None of them
@@ -521,21 +441,13 @@ suite, not just this workload.
 - **Size assertions.** `TestCompilerOnExamples` asserts exact output sizes.
   Every peephole and every inlining change will shift them. This is expected;
   attribute each delta rather than bulk-updating.
-- **Open question: how much should the compiler spend to avoid the poke
-  syntax?** Fixed-address page arrays already reach 5 to 6 cycles per store and
-  need no compiler work; a better diagnostic may be enough to steer users there,
-  with P7a as the deeper fix.
-- **Open question: is the 256-byte cap on byte arrays load bearing?** If it
-  exists only because of the 8-bit index, the memory-regions proposal in
-  Appendix C makes it less relevant; if it exists for layout reasons, a
-  memory-mapped array spanning pages would need its own dispatch strategy.
 
 ---
 
 ## Appendix A: measurements this document is based on
 
-Environment: Prog8 14.0-BETA3 (git b9fae182, the same commit as this working
-tree), 64tass 1.60.3270M, PAL C64 under `x64sc` with the binary monitor.
+Environment: Prog8 14.0-BETA3 (git b9fae182) at measurement time, 64tass
+1.60.3270M, PAL C64 under `x64sc` with the binary monitor.
 
 Workload: a roughly 5 KB C64 program using the general `@(BASE + offset)` shape
 for all screen writes. Screen construction for one full screen build costs about
@@ -572,107 +484,5 @@ same screen, with byte-identical output. That is 2.0x, and it is the practical
 upper bound of what the proposals above are trying to achieve without any source
 change.
 
----
 
-## Appendix B: verification status
 
-Everything here was checked by reading the working tree and, where noted, by
-compiling test programs with the local build.
-
-| id | verified state | where |
-|---|---|---|
-| P5 | DEFERRED: two-argument cliff remains; extra register save/restores outweigh the gain | `FunctionCallAsmGen.kt:29-38,212-244,242`; `ProgramAndVarsGen.kt:564-594,592`; `technical.rst:407-432` |
-| P7a | DEFERRED: rare in examples (1/183 files, 0 hot loops); only 14 free ZP bytes on C64, three 2-byte slots | `VariableAllocator.kt:49-121,137-170`; `AstPreprocessor.kt:308-317`; `TestZeropageAllocation.kt:119,181-185` |
-| P11 | DEFERRED: inliner exists and is on by default, but 6502 is limited to one parameter; only 1 eligible sub in examples (`maze.celladdr`, 31 call sites) | `Inliner.kt:166-186,271-346,283-319`; `Extensions.kt:60-62`; grammar `:362,:379` |
-
-Two further facts that affect planning:
-
-- The assembly optimiser runs for all 6502 targets whenever optimisations are
-  enabled (`AsmGen.kt:124-132`) and is only disabled globally by `-noopt`; there
-  is no per-pass switch.
-- Its test suite is `codeGenCpu6502/test/TestAsmOptimizer.kt`.
-
-Behavioural checks run while verifying (compiled with the local build, target
-c64, assembly inspected):
-
-| check | result |
-|---|---|
-| `uword base` in zero page, `base[i] = v` | `ldy i / lda #v / sta (base),y`, 10 cycles |
-| `uword base` outside zero page, `base[i] = v` | copy to scratch then `sta (scratch),y`, 22 cycles |
-| `-newcodegen`, page array store | `storex.b` / `sta $0400,x` (the new backend has the instruction) |
-| `-newcodegen`, `@(const + var) = v` | `storei.b` through a fixed zero page pointer at `$04` |
-
-## Appendix C: memory regions, named bases for cheap 6502 memory access
-
-Status: design notes for the remaining memory-region feature (2D regions).
-
-### 0. Open questions (answer these before implementing)
-
-1. 2D regions (`&ubyte[40][25] screen = $0400`, `screen[x, y]`): add them, or keep regions one-dimensional?
-
-### 1. Problem
-
-A memory access in Prog8 is an anonymous address expression, `@(BASE + offset)`.
-It has no representation the backend can keep, so the 6502 backend rebuilds a
-16-bit address in a scratch pair on every store (26-29 cycles). The cheap forms
-exist but are fragile:
-
-- `uword base; base[i] = v` is 10 cycles if `base` lands in ZP, 22 otherwise.
-  Placement is a usage-score heuristic, not a contract.
-- `&ubyte[N] row = ADDR; row[j] = 1` emits `sta row,y` (5-7 cycles) for a byte
-  index, and large regions up to 65535 bytes are supported. Word-indexed
-  accesses use the compiler's scratch zero page pointer, without requiring an
-  explicit `@zp` variable.
-
-A plain `uword` base in ZP uses `(base),y`; outside ZP it copies to scratch first.
-
-Other languages give the base a name and a type (`screen[pos]`, `ptr[i]`), which
-is what lets the compiler pick an addressing mode and reuse an address.
-
-### 2. Proposal
-
-#### 2.1 Hardware registers unchanged
-
-A single memory-mapped variable is a region of length one; `@(...)` keeps
-working. No special case.
-
-### 3. What this removes
-
-After this, no program needs `@(BASE + offset)` for a buffer:
-
-- random access, word offset: `region[word]`, one pointer build, cheaper when
-  the region proves the page
-
-`@(...)` remains for hardware registers and computed jumps, where a rebuild
-per access does not matter.
-
-### 4. Migration
-
-- Existing `@(...)` code compiles exactly as today. Opt-in by declaration.
-- A lint check can become a migration aid: "this access could be a region".
-- Docs guidance: name buffers, then never mention their address again.
-
-### 5. Portability
-
-| target | `region[ubyte]` | `region[uword]` |
-|---|---|---|
-| 6502 | `sta BASE,x` | ZP pointer, or absolute when provable |
-| m68k | `move.b d,(CONST,a2)` | same, one instruction |
-| virtual | `storei.b` with displacement | same opcode |
-
-Base + length + element size is the same input on all backends; no
-target-specific source needed.
-
-### 6. Costs and risks
-
-- Bounds analysis is the new machinery. Where a page-aware lowering cannot be
-  proved, lowering falls back to the current pointer build, so it degrades
-  safely.
-- Making `@nosplit` mandatory for all memory-mapped regions is a small
-  source-compatibility question (an error today only for words).
-- Tests: `simulate()` tests asserting written bytes and no per-access pointer
-  rebuild.
-
-### 7. Alternatives considered
-
-- Addressing-mode suffix on `@`, e.g. `@[i]`. Renames the problem.

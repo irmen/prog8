@@ -1214,12 +1214,10 @@ class TestExecution6502 : FunSpec({
             subroutine.count { it.startsWith("sta") && it.contains("p8v_buf,y") } shouldBe 1
             subroutine.count { it.startsWith("lda") && it.contains("p8v_buf,y") } shouldBe 1
             // the word-index paths build the full address
-            subroutine.count { it == "sta  (P8ZP_SCRATCH_W2),y" } shouldBe if (optimize) 1 else 2
-            subroutine.count { it == "lda  (P8ZP_SCRATCH_W2),y" } shouldBe if (optimize) 1 else 2
-            if (optimize) {
-                subroutine.any { it == "sta  $07e7" } shouldBe true
-                subroutine.any { it == "lda  $07e7" } shouldBe true
-            }
+            subroutine.count { it == "sta  (P8ZP_SCRATCH_W2),y" } shouldBe 1
+            subroutine.count { it == "lda  (P8ZP_SCRATCH_W2),y" } shouldBe 1
+            subroutine.any { it == "sta  $07e7" } shouldBe true
+            subroutine.any { it == "lda  $07e7" } shouldBe true
 
             val machine = compileResult.simulate()
             machine.assertMemory(0x0407, 0x11)
@@ -1546,6 +1544,108 @@ class TestExecution6502 : FunSpec({
                 machine.assertMemory(0x0300, 13)
                 machine.assertMemory(0x0301, 16)
                 machine.assertMemory(0x0302, 30)
+            }
+        }
+    }
+
+    test("memory region 2D indexing within 256 bytes keeps absolute indexed access") {
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+
+            main {
+                &ubyte[16][16] screen = $0400
+                &ubyte result1 = $0300
+                &ubyte result2 = $0301
+                &ubyte poweroff = $f203
+
+                sub start() {
+                    ubyte @shared row = 15
+                    ubyte @shared col = 15
+                    screen[2][3] = 11
+                    screen[row][col] = 22
+                    result1 = screen[2][3]
+                    result2 = screen[row][col]
+                    poweroff = 1
+                }
+            }
+        """.trimIndent()
+
+        for (target in listOf(C64Target(), Cx16Target())) {
+            for (optimize in listOf(false, true)) {
+                val compileResult = compileText(target, optimize, src, outputDir, writeAssembly=true)!!
+                val asmFile = compileResult.compilationOptions.outputDir.resolve(compileResult.compilerAst.name + ".asm")
+                val lines = Files.readAllLines(asmFile).map { it.trim() }
+                val start = lines.indexOfFirst { it.startsWith("p8s_start") && it.endsWith(".proc") }
+                start shouldNotBe -1
+                val end = lines.drop(start + 1).indexOf(".pend")
+                end shouldNotBe -1
+                val subroutine = lines.subList(start + 1, start + 1 + end)
+
+                subroutine.count { it.startsWith("sta") && it.contains("p8v_screen,y") } shouldBe if (optimize) 1 else 2
+                subroutine.count { it.startsWith("lda") && it.contains("p8v_screen,y") } shouldBe if (optimize) 1 else 2
+                subroutine.none { it.contains("(P8ZP_SCRATCH_W2)") } shouldBe true
+
+                val machine = compileResult.simulate()
+                machine.assertMemory(0x0423, 11)
+                machine.assertMemory(0x04ff, 22)
+                machine.assertMemory(0x0300, 11)
+                machine.assertMemory(0x0301, 22)
+            }
+        }
+    }
+
+    test("memory region 2D indexing supports regions larger than 256 bytes") {
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+
+            main {
+                &ubyte[40][25] screen = $0400
+                &ubyte result1 = $0300
+                &ubyte result2 = $0301
+                &ubyte result3 = $0302
+                &ubyte poweroff = $f203
+
+                sub start() {
+                    uword @shared row = 20
+                    uword @shared col = 1
+                    ubyte @shared brow = 20
+                    ubyte @shared bcol = 0
+                    screen[4][6] = 11
+                    screen[row][col] = 22
+                    screen[brow][bcol] = 33
+                    result1 = screen[4][6]
+                    result2 = screen[row][col]
+                    result3 = screen[brow][bcol]
+                    poweroff = 1
+                }
+            }
+        """.trimIndent()
+
+        for (target in listOf(C64Target(), Cx16Target())) {
+            for (optimize in listOf(false, true)) {
+                val compileResult = compileText(target, optimize, src, outputDir, writeAssembly=true)!!
+                val asmFile = compileResult.compilationOptions.outputDir.resolve(compileResult.compilerAst.name + ".asm")
+                val lines = Files.readAllLines(asmFile).map { it.trim() }
+                val start = lines.indexOfFirst { it.startsWith("p8s_start") && it.endsWith(".proc") }
+                start shouldNotBe -1
+                val end = lines.drop(start + 1).indexOf(".pend")
+                end shouldNotBe -1
+                val subroutine = lines.subList(start + 1, start + 1 + end)
+
+                subroutine.any { it.startsWith("sta") && it.contains("(P8ZP_SCRATCH_W2)") } shouldBe true
+                subroutine.any { it.startsWith("lda") && it.contains("(P8ZP_SCRATCH_W2)") } shouldBe true
+
+                val machine = compileResult.simulate(maxCycles = 2_000_000)
+                machine.assertMemory(0x046a, 11)
+                machine.assertMemory(0x05f5, 22)
+                machine.assertMemory(0x05f4, 33)
+                machine.assertMemory(0x0300, 11)
+                machine.assertMemory(0x0301, 22)
+                machine.assertMemory(0x0302, 33)
             }
         }
     }

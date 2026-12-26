@@ -478,10 +478,32 @@ _after:
             if(numCols.constValue(program)==null)
                 return noModifications    // not a constant (yet); AstChecker will report it
             val innerIndex = nested.indexer.indexExpr
+            val totalElements = targetVarDecl.arraysize?.constIndex()
+            val elementSize = targetVarDecl.datatype.sub?.let { target.memorySize(it) } ?: 1
+            val widenIndex = targetVarDecl.type==VarDeclType.MEMORY && target.cpu.is6502 &&
+                    totalElements!=null && totalElements.toLong() * elementSize > 256
 
             // Calculate: row * numCols + col
-            val rowTimesCols = BinaryExpression(innerIndex, "*", numCols.copy(), arrayIndexedExpression.position)
-            val flatIndex = BinaryExpression(rowTimesCols, "+", outerIndex.copy(), arrayIndexedExpression.position)
+            val flatIndex: Expression = if(widenIndex) {
+                val innerConst = innerIndex.constValue(program)?.number
+                val outerConst = outerIndex.constValue(program)?.number
+                val colsConst = numCols.constValue(program)?.number
+                val constantFlat = if(innerConst!=null && outerConst!=null && colsConst!=null)
+                    (innerConst.toLong() * colsConst.toLong() + outerConst.toLong()).takeIf { it in 0..65535 }
+                else
+                    null
+                if(constantFlat != null)
+                    NumericLiteral(BaseDataType.UWORD, constantFlat.toDouble(), arrayIndexedExpression.position)
+                else {
+                    val rowTimesCols = BinaryExpression(TypecastExpression(innerIndex.copy(), DataType.UWORD, true, innerIndex.position),
+                        "*", numCols.copy(), arrayIndexedExpression.position)
+                    BinaryExpression(rowTimesCols, "+", TypecastExpression(outerIndex.copy(), DataType.UWORD, true, outerIndex.position),
+                        arrayIndexedExpression.position)
+                }
+            } else {
+                val rowTimesCols = BinaryExpression(innerIndex, "*", numCols.copy(), arrayIndexedExpression.position)
+                BinaryExpression(rowTimesCols, "+", outerIndex.copy(), arrayIndexedExpression.position)
+            }
 
             // Create flattened ArrayIndexedExpression
             val flatArrayIndex = ArrayIndex(flatIndex, arrayIndexedExpression.position)
@@ -505,7 +527,9 @@ _after:
 
         val indexExpr = arrayIndexedExpression.indexer.indexExpr
         val arrayVar = arrayIndexedExpression.plainarrayvar!!.targetVarDecl()
-        if(arrayVar!=null && arrayVar.type==VarDeclType.MEMORY && !arrayVar.is2DArray && target.cpu.is6502) {
+        if(arrayVar!=null && arrayVar.type==VarDeclType.MEMORY && target.cpu.is6502) {
+            if(parent is ArrayIndexedExpression && parent.nestedArray===arrayIndexedExpression)
+                return noModifications
             val indexDt = indexExpr.inferType(program).getOrUndef()
             if(indexDt.isWord || indexDt.isLong)
                 return lowerMemoryRegionWordIndex(arrayIndexedExpression, arrayVar, parent)
@@ -632,7 +656,10 @@ _after:
         val scaledIndexFitsByte = indexRange != null && indexRange.first >= 0 &&
                 indexRange.last.toLong() * elementSize <= 255
         if (supportedElement && (regionFitsByte || scaledIndexFitsByte)) {
-            val lowByteIndex = FunctionCallExpression(IdentifierReference(listOf("lsb"), pos), mutableListOf(indexExpr.copy()), pos)
+            val lowByteIndex: Expression = if (constIndex != null)
+                NumericLiteral(BaseDataType.UBYTE, constIndex.toDouble(), pos)
+            else
+                FunctionCallExpression(IdentifierReference(listOf("lsb"), pos), mutableListOf(indexExpr.copy()), pos)
             return listOf(AstReplaceNode(indexExpr, lowByteIndex, arrayIndexedExpression.indexer))
         }
         val indexDt = indexExpr.inferType(program).getOrUndef()
@@ -644,7 +671,14 @@ _after:
             typedIndex
         else
             BinaryExpression(typedIndex, "*", NumericLiteral(BaseDataType.UWORD, elementSize.toDouble(), pos), pos)
-        val address: Expression = BinaryExpression(NumericLiteral(BaseDataType.UWORD, baseAddress, pos), "+", scaledIndex, pos)
+        val address: Expression = if (constIndex != null) {
+            val absolute = baseAddress.toInt() + constIndex * elementSize
+            if (absolute in 0..65535)
+                NumericLiteral(BaseDataType.UWORD, absolute.toDouble(), pos)
+            else
+                BinaryExpression(NumericLiteral(BaseDataType.UWORD, baseAddress, pos), "+", scaledIndex, pos)
+        } else
+            BinaryExpression(NumericLiteral(BaseDataType.UWORD, baseAddress, pos), "+", scaledIndex, pos)
         val isTarget = parent is AssignTarget
 
         fun peekCall(name: String) = FunctionCallExpression(IdentifierReference(listOf(name), pos), mutableListOf(address.copy()), pos)
@@ -665,7 +699,7 @@ _after:
                 }
             }
             BaseDataType.BOOL, BaseDataType.UWORD, BaseDataType.WORD, BaseDataType.LONG, BaseDataType.FLOAT -> {
-                val (peekName, pokeName) = when(elementType) {
+                val [peekName, pokeName] = when(elementType) {
                     BaseDataType.BOOL -> "peekbool" to "pokebool"
                     BaseDataType.UWORD, BaseDataType.WORD -> "peekw" to "pokew"
                     BaseDataType.LONG -> "peekl" to "pokel"
@@ -1626,7 +1660,7 @@ _after:
                         return listOf(AstReplaceNode(assignment, newAssignment, assignment.parent))
                     }
 
-                    val (pokeFunc, valueCast) = pokeFunc(assignTarget.inferType(program).getOrUndef())
+                    val [pokeFunc, valueCast] = pokeFunc(assignTarget.inferType(program).getOrUndef())
                     val value = if(valueCast==null) assignment.value else TypecastExpression(assignment.value, valueCast, true, assignment.value.position)
                     val pokeCall = FunctionCallStatement(IdentifierReference(listOf(pokeFunc), assignment.position),
                         mutableListOf(address, value), false, assignment.position)
@@ -1672,8 +1706,8 @@ _after:
         if(parent !is AssignTarget && !deref.derefLast && deref.chain.last().second!=null) {
             // l1^^.s[i]: read through an indexed final field, in any expression context
             val addrElem = indexedFinalFieldAddress(deref) ?: return noModifications
-            val (address, elemDt) = addrElem
-            val (peekFunc, cast) = when {
+            val [address, elemDt] = addrElem
+            val [peekFunc, cast] = when {
                 elemDt.isBool -> "peekbool" to null
                 elemDt.isUnsignedByte -> "peek" to null
                 elemDt.isSignedByte -> "peek" to DataType.BYTE
@@ -1699,7 +1733,7 @@ _after:
                     if (parent.value isSameAs deref) {
                         // get rid of ArrayIndexedPtrDereference in the assignment value
                         // x = z[i]^^ -->  x = peekX(z[i])
-                        val (peekFunc, cast) =
+                        val [peekFunc, cast] =
                             if(dt.isBool) "peekbool" to null
                             else if (dt.isUnsignedByte) "peek" to null
                             else if (dt.isSignedByte) "peek" to DataType.BYTE
@@ -1742,7 +1776,7 @@ _after:
                 val dt = deref.inferType(program).getOrUndef()
                 if(dt.isNumericOrBool) {
                     // if it's something else beside number (like, a struct instance) we don't support rewriting that...
-                    val (pokeFunc, cast) = pokeFunc(dt)
+                    val [pokeFunc, cast] = pokeFunc(dt)
                     val indexer = deref.chain.last().second!!
                     val identifier = IdentifierReference(deref.chain.map { it.first }, deref.position)
                     val indexed = ArrayIndexedExpression(identifier, null, null, indexer, deref.position)
@@ -1863,7 +1897,7 @@ _after:
         var address: Expression = if(useTmpVar) tmpIdent!!.copy() else baseValue
         var currentStruct: StructDecl = struct
         var fieldDt: DataType? = null
-        for((index, field) in fields.withIndex()) {
+        for([index, field] in fields.withIndex()) {
             val fieldName = field.nameInSource.joinToString(".")
             fieldDt = currentStruct.getFieldType(fieldName)
             if(fieldDt==null) {
@@ -2155,7 +2189,7 @@ _after:
                 val struct = elemDt.subType as StructDecl
                 val allremovals = mutableListOf<VarDecl>()
                 var changes = false
-                array.value.withIndex().forEach { (index, elt) ->
+                array.value.withIndex().forEach { [index, elt] ->
                     if(elt is ArrayLiteral) {
                         array.value[index] = convertArrayIntoStructInitializer(elt, struct, isStructPointerElem)
                         changes = true

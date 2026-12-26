@@ -540,9 +540,8 @@ or when adding more stuff to the array later. Here are some examples of arrays::
     - long arrays to 64 elements
     - float arrays to 51 elements
 
-    A one-dimensional memory-mapped array at a fixed address (``&ubyte[1000] buf = $0400``) is the exception
-    on these targets: it can be up to 65535 bytes and accept a word (16-bit) index as well as a byte index.
-    See "Arrays at a specific memory location" below.
+    Memory-mapped arrays at a fixed address are not subject to this limit; see
+    "Arrays at a specific memory location" below.
 
     On the m68k targets (amiga500, amiga1200, qemu68k) the total array size limit is **32768 bytes**. There the
     byte/bool array limit is 32768 elements, the word array limit is 16384 elements, and the long, float and
@@ -606,7 +605,7 @@ the total number of elements (rows × columns). Nested list initializers
 
 **Size limitations:**
 
-The combined array size is subject to the same limits as regular 1D arrays:
+For regular (non-memory-mapped) 2D arrays, the combined array size is subject to the same limits as regular 1D arrays:
 
 - For byte arrays (``ubyte``, ``byte``, ``bool``): maximum **256 elements** total (rows × columns ≤ 256).
 - For split word arrays (``uword``, ``word``, ``str``): maximum **256 elements** total, which occupies 512 bytes of storage (LSB and MSB arrays).
@@ -643,34 +642,20 @@ This way you can set the second character on the second row from the top like th
 
     top5screenrows[41] = '!'
 
-On the 6502-family targets, a one-dimensional memory-mapped array is not limited to 256 bytes or an 8-bit
-index: it can be up to 65535 bytes (so up to 65535 byte or bool elements, 32767 ``@nosplit`` word elements,
-16383 long elements, or 65535 bytes of float elements), and can be indexed with a byte or a word index::
+On the 6502-family targets, a memory-mapped array at a fixed address is not limited to 256 bytes or an
+8-bit index: it can be up to 65535 bytes and can be indexed with a byte or a word (16-bit) index::
 
     &ubyte[1000] screenbuf = $0400
     uword offset = 888
     screenbuf[offset] = '!'        ; 16-bit index write
     ubyte c = screenbuf[offset]    ; 16-bit index read
 
-The byte-indexed form (index 0-255) still uses the fast absolute-indexed access.
-For a region of at most 256 bytes, a word index also uses the fast absolute-indexed access
-with the low byte as index, because any valid index into the region is below 256.
-For larger regions, that lowering is used when the compiler can prove the index is below 256
-(for example a constant, a byte-typed expression, or a masked or shifted expression such as
-``offset & $ff`` or ``offset >> 8``)::
-
-    &ubyte[256] tilemap = $0400
-    uword offset = $0205
-    tilemap[offset] = 7            ; valid index is below 256: fast absolute-indexed write
-
-    &ubyte[1000] screenbuf = $0400
-    screenbuf[offset & $ff] = 7   ; provably below 256: fast absolute-indexed write
-
+This applies to both one-dimensional and two-dimensional memory-mapped arrays.
+The compiler uses the fast absolute-indexed access when it can prove the index fits in a byte,
+and otherwise the general 16-bit address calculation through its scratch zero-page pointer
+(no explicit ``@zp`` variable is needed).
 As with any array indexing, the index must be within the declared region; accesses are not
 bounds-checked.
-Other word-indexed accesses reach the entire region but use the general 16-bit address
-calculation through the compiler's scratch zero page pointer (no explicit ``@zp`` variable
-is needed), which is slower per access.
 
 **Array indexing on a pointer variable:**
 

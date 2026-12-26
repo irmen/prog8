@@ -21,7 +21,7 @@ internal class AstChecker(private val program: Program,
 ) : IAstVisitor {
 
     private fun arrayByteLimit(decl: VarDecl): Int =
-        if(decl.type==VarDeclType.MEMORY && options.compTarget.cpu.is6502 && !decl.is2DArray && decl.datatype.sub?.isNumericOrBool==true) 65535
+        if(decl.type==VarDeclType.MEMORY && options.compTarget.cpu.is6502 && decl.datatype.sub?.isNumericOrBool==true) 65535
         else options.compTarget.ARRAY_SIZE_LIMIT.toInt()
 
     override fun visit(program: Program) {
@@ -2561,7 +2561,7 @@ internal class AstChecker(private val program: Program,
             if (arrayVarDt!=null && !arrayVarDt.isPointer) {
                 if (options.compTarget.cpu.is6502) {
                     if (!(dtxNum issimpletype BaseDataType.UBYTE) && !(dtxNum issimpletype BaseDataType.BYTE)) {
-                        val isMemoryRegion = (target as? VarDecl)?.let { it.type == VarDeclType.MEMORY && !it.is2DArray } == true
+                        val isMemoryRegion = (target as? VarDecl)?.let { it.type == VarDeclType.MEMORY } == true
                         if (!isMemoryRegion)
                             errors.err("array indexing is limited to byte size 0..255", arrayIndexedExpression.position)
                     }
