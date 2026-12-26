@@ -1173,6 +1173,170 @@ class TestExecution6502 : FunSpec({
         }
     }
 
+    test("memory region supports 16-bit indexing while byte indexing stays absolute indexed") {
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+
+            main {
+                &ubyte[1000] buf = $0400
+                &ubyte poweroff = $f203
+                &ubyte result1 = $02
+                &ubyte result2 = $03
+                &ubyte result3 = $04
+
+                sub start() {
+                    ubyte @shared idx8 = 7
+                    uword @shared idx16 = 300
+                    buf[idx8] = $11
+                    buf[idx16] = $22
+                    buf[999] = $33
+                    result1 = buf[idx8]
+                    result2 = buf[idx16]
+                    result3 = buf[999]
+                    poweroff = 1
+                }
+            }
+        """.trimIndent()
+
+        for (optimize in listOf(false, true)) {
+            val compileResult = compileText(C64Target(), optimize, src, outputDir, writeAssembly=true)!!
+            val asmFile = compileResult.compilationOptions.outputDir.resolve(compileResult.compilerAst.name + ".asm")
+            val lines = Files.readAllLines(asmFile).map { it.trim() }
+            val start = lines.indexOfFirst { it.startsWith("p8s_start") && it.endsWith(".proc") }
+            start shouldNotBe -1
+            val end = lines.drop(start + 1).indexOf(".pend")
+            end shouldNotBe -1
+            val subroutine = lines.subList(start + 1, start + 1 + end)
+
+            // the byte-index path must remain the direct absolute indexed access
+            subroutine.count { it.startsWith("sta") && it.contains("p8v_buf,y") } shouldBe 1
+            subroutine.count { it.startsWith("lda") && it.contains("p8v_buf,y") } shouldBe 1
+            // the word-index paths build the full address
+            subroutine.count { it == "sta  (P8ZP_SCRATCH_W2),y" } shouldBe if (optimize) 1 else 2
+            subroutine.count { it == "lda  (P8ZP_SCRATCH_W2),y" } shouldBe if (optimize) 1 else 2
+            if (optimize) {
+                subroutine.any { it == "sta  $07e7" } shouldBe true
+                subroutine.any { it == "lda  $07e7" } shouldBe true
+            }
+
+            val machine = compileResult.simulate()
+            machine.assertMemory(0x0407, 0x11)
+            machine.assertMemory(0x052c, 0x22)
+            machine.assertMemory(0x07e7, 0x33)
+            machine.assertMemory(0x02, 0x11)
+            machine.assertMemory(0x03, 0x22)
+            machine.assertMemory(0x04, 0x33)
+        }
+    }
+
+    test("memory region supports 16-bit indexing for word elements") {
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+
+            main {
+                &uword[1000] @nosplit words = $0400
+                &uword result = $02
+                &ubyte poweroff = $f203
+
+                sub start() {
+                    uword @shared idx = 300
+                    words[idx] = $1234
+                    result = words[idx]
+                    poweroff = 1
+                }
+            }
+        """.trimIndent()
+
+        for (optimize in listOf(false, true)) {
+            val compileResult = compileText(C64Target(), optimize, src, outputDir)!!
+            val machine = compileResult.simulate()
+            machine.assertMemory(0x0658, 0x34)
+            machine.assertMemory(0x0659, 0x12)
+            machine.assertMemory(0x02, 0x34)
+            machine.assertMemory(0x03, 0x12)
+        }
+    }
+
+    test("memory region 16-bit index supports augmented assignments and loops") {
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+
+            main {
+                &ubyte[1000] buf = $0400
+                &ubyte result1 = $02
+                &ubyte result2 = $03
+                &ubyte result3 = $04
+                &ubyte poweroff = $f203
+
+                sub start() {
+                    uword @shared idx = 300
+                    buf[idx] = 10
+                    buf[idx] += 5
+                    buf[idx]++
+                    buf[idx] = buf[idx] + 2
+                    buf[idx] -= 1
+                    buf[idx]--
+                    result1 = buf[idx]
+                    for i in 0 to 999 {
+                        buf[i] = 1
+                    }
+                    result2 = buf[idx]
+                    result3 = buf[999]
+                    poweroff = 1
+                }
+            }
+        """.trimIndent()
+
+        for (target in listOf(C64Target(), Cx16Target())) {
+            val compileResult = compileText(target, true, src, outputDir)!!
+            val machine = compileResult.simulate(maxCycles = 2_000_000)
+            machine.assertMemory(0x02, 16)
+            machine.assertMemory(0x03, 1)
+            machine.assertMemory(0x04, 1)
+            machine.assertMemory(0x0400, 1)
+            machine.assertMemory(0x07e7, 1)
+        }
+    }
+
+    test("memory region 16-bit index handles base low-byte carry") {
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+
+            main {
+                &ubyte[1000] buf = $0401
+                &ubyte result = $02
+                &ubyte poweroff = $f203
+
+                sub start() {
+                    uword @shared idx = 255
+                    buf[idx] = 10
+                    buf[idx]++
+                    result = buf[idx]
+                    buf[300] = 22
+                    poweroff = 1
+                }
+            }
+        """.trimIndent()
+
+        for (target in listOf(C64Target(), Cx16Target())) {
+            for (optimize in listOf(false, true)) {
+                val compileResult = compileText(target, optimize, src, outputDir)!!
+                val machine = compileResult.simulate()
+                machine.assertMemory(0x0500, 11)   // $0401 + 255, with carry into the high byte
+                machine.assertMemory(0x052d, 22)   // $0401 + 300
+                machine.assertMemory(0x02, 11)
+            }
+        }
+    }
+
     test("adjacent numeric-base stores on 65C02 with optimizations disabled") {
         val src = $$"""
             %option no_sysinit

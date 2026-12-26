@@ -505,6 +505,11 @@ _after:
 
         val indexExpr = arrayIndexedExpression.indexer.indexExpr
         val arrayVar = arrayIndexedExpression.plainarrayvar!!.targetVarDecl()
+        if(arrayVar!=null && arrayVar.type==VarDeclType.MEMORY && !arrayVar.is2DArray && target.cpu.is6502) {
+            val indexDt = indexExpr.inferType(program).getOrUndef()
+            if(indexDt.isWord || indexDt.isLong)
+                return lowerMemoryRegionWordIndex(arrayIndexedExpression, arrayVar, parent)
+        }
         // uword (16-bit) or long (32-bit) variables can hold a pointer value and can be indexed as such
         val isUwordPointerHolder = arrayVar!=null && arrayVar.datatype.isUnsignedWord && target.POINTER_MEM_SIZE <= 2u
         val isLongPointerHolder = arrayVar!=null && arrayVar.datatype.isLong && target.POINTER_MEM_SIZE > 2u
@@ -602,6 +607,75 @@ _after:
 //            }
 //        }
         return noModifications
+    }
+
+    private fun lowerMemoryRegionWordIndex(arrayIndexedExpression: ArrayIndexedExpression, arrayVar: VarDecl, parent: Node): Iterable<AstModification> {
+        val pos = arrayIndexedExpression.position
+        val indexExpr = arrayIndexedExpression.indexer.indexExpr
+        val constIndex = indexExpr.constValue(program)?.number?.toInt()
+        val arraySize = arrayVar.arraysize?.constIndex()
+        if(constIndex != null && arraySize != null && constIndex !in 0..<arraySize)
+            return noModifications
+        val baseAddress = arrayVar.value?.constValue(program)?.number ?: return noModifications
+        if(baseAddress !in 0.0..65535.0)
+            return noModifications
+        val indexDt = indexExpr.inferType(program).getOrUndef()
+        val typedIndex: Expression = if(indexDt == target.pointerType)
+            indexExpr.copy()
+        else
+            TypecastExpression(indexExpr.copy(), target.pointerType, true, pos)
+        val elementType = arrayVar.datatype.sub ?: return noModifications
+        val elementSize = target.memorySize(elementType)
+        val scaledIndex: Expression = if(elementSize == 1)
+            typedIndex
+        else
+            BinaryExpression(typedIndex, "*", NumericLiteral(BaseDataType.UWORD, elementSize.toDouble(), pos), pos)
+        val address: Expression = BinaryExpression(NumericLiteral(BaseDataType.UWORD, baseAddress, pos), "+", scaledIndex, pos)
+        val isTarget = parent is AssignTarget
+
+        fun peekCall(name: String) = FunctionCallExpression(IdentifierReference(listOf(name), pos), mutableListOf(address.copy()), pos)
+
+        when(elementType) {
+            BaseDataType.UBYTE, BaseDataType.BYTE -> {
+                if(isTarget) {
+                    val memwrite = DirectMemoryWrite(address, pos)
+                    val newtarget = AssignTarget(null, null, memwrite, null, false, position = pos)
+                    return listOf(AstReplaceNode(parent, newtarget, parent.parent))
+                } else {
+                    val memread = DirectMemoryRead(address, pos)
+                    val replacement = if(elementType==BaseDataType.BYTE)
+                        TypecastExpression(memread, DataType.BYTE, true, memread.position)
+                    else
+                        memread
+                    return listOf(AstReplaceNode(arrayIndexedExpression, replacement, parent))
+                }
+            }
+            BaseDataType.BOOL, BaseDataType.UWORD, BaseDataType.WORD, BaseDataType.LONG, BaseDataType.FLOAT -> {
+                val (peekName, pokeName) = when(elementType) {
+                    BaseDataType.BOOL -> "peekbool" to "pokebool"
+                    BaseDataType.UWORD, BaseDataType.WORD -> "peekw" to "pokew"
+                    BaseDataType.LONG -> "peekl" to "pokel"
+                    BaseDataType.FLOAT -> "peekf" to "pokef"
+                }
+                if(isTarget) {
+                    val assignment = parent.parent as? Assignment ?: return noModifications
+                    val args = mutableListOf(address, assignment.value)
+                    val poke = FunctionCallStatement(IdentifierReference(listOf(pokeName), pos), args, false, pos)
+                    return listOf(AstReplaceNode(assignment, poke, assignment.parent))
+                } else {
+                    val peek = peekCall(peekName)
+                    val replacement = if(elementType==BaseDataType.WORD)
+                        TypecastExpression(peek, DataType.WORD, true, peek.position)
+                    else
+                        peek
+                    return listOf(AstReplaceNode(arrayIndexedExpression, replacement, parent))
+                }
+            }
+            else -> {
+                errors.err("memory region with 16-bit index does not support element type $elementType", pos)
+                return noModifications
+            }
+        }
     }
 
     override fun after(expr: BinaryExpression, parent: Node): Iterable<AstModification> {

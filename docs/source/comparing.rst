@@ -52,7 +52,8 @@ Data types
 - strings and arrays are mutable: you can change their contents, but always keep the original storage size in mind to avoid overwriting memory outside of the buffer.
 - maximum string length is 255 characters + a trailing 0 byte.
 - word arrays are split into 2 separate arrays by default (this is configurable): one for the LSBs and one for the MSBs of the words. This enables efficient 6502 instructions to access the words.
-- On 6502 targets, arrays are limited to 256 bytes (512 bytes for split word arrays); the maximum number of elements depends on the element size.
+- On 6502 targets, regular arrays are limited to 256 bytes (512 bytes for split word arrays); the maximum number of elements depends on the element size.
+  One-dimensional memory-mapped arrays (``&ubyte[1000] buf = $0400``) can be up to 65535 bytes and accept 16-bit indices on 6502.
   M68K arrays are limited to 32768 bytes and virtual-target arrays to 65535 bytes. You can use larger "arrays" via pointer indexing, see below at Pointers.
   One way of obtaining memory to store such an "array" is by using the ``memory()`` builtin function.
 - there is limited support for structs and typed pointers, see below at "Pointers and Structs".

@@ -530,8 +530,8 @@ or when adding more stuff to the array later. Here are some examples of arrays::
     char = string[-2]           ; the second-to-last character in the string (Python-style indexing from the end)
 
 .. note::
-    On the 6502-family targets (c64, c128, cx16, pet32) the 8-bit index register limits an array to be
-    indexable by a single byte. This means:
+    On the 6502-family targets (c64, c128, cx16, pet32) the 8-bit index register limits a regular
+    (non-memory-mapped) array to be indexable by a single byte. This means:
 
     - byte/string arrays are limited to 256 elements (255 characters for a string, because of the
       terminating null byte)
@@ -539,6 +539,10 @@ or when adding more stuff to the array later. Here are some examples of arrays::
       length is 128. See below for details about this distinction.
     - long arrays to 64 elements
     - float arrays to 51 elements
+
+    A one-dimensional memory-mapped array at a fixed address (``&ubyte[1000] buf = $0400``) is the exception
+    on these targets: it can be up to 65535 bytes and accept a word (16-bit) index as well as a byte index.
+    See "Arrays at a specific memory location" below.
 
     On the m68k targets (amiga500, amiga1200, qemu68k) the total array size limit is **32768 bytes**. There the
     byte/bool array limit is 32768 elements, the word array limit is 16384 elements, and the long, float and
@@ -638,6 +642,19 @@ For instance to reference the first 5 rows of the Commodore 64's screen matrix a
 This way you can set the second character on the second row from the top like this::
 
     top5screenrows[41] = '!'
+
+On the 6502-family targets, a one-dimensional memory-mapped array is not limited to 256 bytes or an 8-bit
+index: it can be up to 65535 bytes (so up to 65535 byte or bool elements, 32767 ``@nosplit`` word elements,
+16383 long elements, or 65535 bytes of float elements), and can be indexed with a byte or a word index::
+
+    &ubyte[1000] screenbuf = $0400
+    uword offset = 888
+    screenbuf[offset] = '!'        ; 16-bit index write
+    ubyte c = screenbuf[offset]    ; 16-bit index read
+
+The byte-indexed form (index 0-255) still uses the fast absolute-indexed access.
+A word index reaches the entire region but uses the general 16-bit address calculation,
+which is slower per access.
 
 **Array indexing on a pointer variable:**
 

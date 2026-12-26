@@ -20,6 +20,10 @@ internal class AstChecker(private val program: Program,
                           private val options: CompilationOptions
 ) : IAstVisitor {
 
+    private fun arrayByteLimit(decl: VarDecl): Int =
+        if(decl.type==VarDeclType.MEMORY && options.compTarget.cpu.is6502 && !decl.is2DArray && decl.datatype.sub?.isNumericOrBool==true) 65535
+        else options.compTarget.ARRAY_SIZE_LIMIT.toInt()
+
     override fun visit(program: Program) {
         require(program === this.program)
         // there must be a single 'main' block with a 'start' subroutine for the program entry point.
@@ -1202,7 +1206,7 @@ internal class AstChecker(private val program: Program,
                 if(arraysize!=null) {
                     val arraySize = arraysize.constIndex() ?: 1
                     val dt = decl.datatype
-                    val byteLimit = options.compTarget.ARRAY_SIZE_LIMIT.toInt()
+                    val byteLimit = arrayByteLimit(decl)
                     val wordLimit = byteLimit / 2
                     val longLimit = byteLimit / 4
                     val floatLimit = byteLimit / options.compTarget.FLOAT_MEM_SIZE.toInt()
@@ -1342,7 +1346,7 @@ internal class AstChecker(private val program: Program,
                             err("2D array dimensions must be positive")
                     }
                 }
-                val byteLimit = options.compTarget.ARRAY_SIZE_LIMIT.toInt()
+                val byteLimit = arrayByteLimit(decl)
                 val wordLimit = byteLimit / 2
                 val longLimit = byteLimit / 4
                 val floatLimit = byteLimit / options.compTarget.FLOAT_MEM_SIZE.toInt()
@@ -2556,8 +2560,11 @@ internal class AstChecker(private val program: Program,
             val arrayVarDt = arrayIndexedExpression.plainarrayvar?.inferType(program)
             if (arrayVarDt!=null && !arrayVarDt.isPointer) {
                 if (options.compTarget.cpu.is6502) {
-                    if (!(dtxNum issimpletype BaseDataType.UBYTE) && !(dtxNum issimpletype BaseDataType.BYTE))
-                        errors.err("array indexing is limited to byte size 0..255", arrayIndexedExpression.position)
+                    if (!(dtxNum issimpletype BaseDataType.UBYTE) && !(dtxNum issimpletype BaseDataType.BYTE)) {
+                        val isMemoryRegion = (target as? VarDecl)?.let { it.type == VarDeclType.MEMORY && !it.is2DArray } == true
+                        if (!isMemoryRegion)
+                            errors.err("array indexing is limited to byte size 0..255", arrayIndexedExpression.position)
+                    }
                 } else if (!(dtxNum.isUnsignedWord || dtxNum.isBytes || dtxNum.isWords)) {
                     errors.err("array indexing on the 68000 requires an unsigned word index", arrayIndexedExpression.position)
                 }
