@@ -1527,7 +1527,7 @@ internal class AugmentableAssignmentAsmGen(private val program: PtProgram,
 
         if(address.operator=="+") {
             // materialize the full 16-bit address once in the scratch ZP pointer instead of calling the AY helpers
-            val literal = value.number?.number?.toInt() ?: value.boolean?.asInt()
+            val literal = value.number?.number?.toInt()
             if(literal != null) {
                 asmgen.assignExpressionToRegister(address, RegisterOrPair.AY)
                 asmgen.out("  sta  P8ZP_SCRATCH_W2 |  sty  P8ZP_SCRATCH_W2+1")

@@ -651,9 +651,14 @@ On the 6502-family targets, a memory-mapped array at a fixed address is not limi
     ubyte c = screenbuf[offset]    ; 16-bit index read
 
 This applies to both one-dimensional and two-dimensional memory-mapped arrays.
-The compiler uses the fast absolute-indexed access when it can prove the index fits in a byte,
-and otherwise the general 16-bit address calculation through its scratch zero-page pointer
-(no explicit ``@zp`` variable is needed).
+The byte-indexed form (index 0-255) uses the fast absolute-indexed access.
+For a region of at most 256 bytes, a word index also uses the fast absolute-indexed access
+with the low byte as index, because any valid index into the region is below 256.
+For larger regions, that lowering is used when the compiler can prove the index is below 256
+(for example a constant, a byte-typed expression, or a masked or shifted expression such as
+``offset & $ff`` or ``offset >> 8``). Other word-indexed accesses use the general 16-bit address
+calculation through the compiler's scratch zero-page pointer (no explicit ``@zp`` variable
+is needed), which is slower per access.
 As with any array indexing, the index must be within the declared region; accesses are not
 bounds-checked.
 

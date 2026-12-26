@@ -572,6 +572,8 @@ class Inliner(private val program: Program, private val options: CompilationOpti
     override fun after(assignment: Assignment, parent: Node): Iterable<AstModification> {
         // Handle multi-value assignments: split `a, b = func()` into separate assignments
         val multiTargets = assignment.target.multi ?: return noModifications
+        if (multiTargets.any { !it.void && it.identifier == null })
+            return noModifications
         val fcall = assignment.value as? FunctionCallExpression ?: return noModifications
 
         val sub = fcall.target.targetStatement(program.builtinFunctions) as? Subroutine

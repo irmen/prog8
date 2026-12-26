@@ -633,6 +633,14 @@ _after:
         return noModifications
     }
 
+    private fun isWordIndexedMemoryRegion(arrayIndexed: ArrayIndexedExpression): Boolean {
+        val arrayVar = arrayIndexed.plainarrayvar?.targetVarDecl() ?: return false
+        if(arrayVar.type!=VarDeclType.MEMORY || !target.cpu.is6502)
+            return false
+        val indexDt = arrayIndexed.indexer.indexExpr.inferType(program).getOrUndef()
+        return indexDt.isWord || indexDt.isLong
+    }
+
     private fun lowerMemoryRegionWordIndex(arrayIndexedExpression: ArrayIndexedExpression, arrayVar: VarDecl, parent: Node): Iterable<AstModification> {
         val pos = arrayIndexedExpression.position
         val indexExpr = arrayIndexedExpression.indexer.indexExpr
@@ -680,6 +688,10 @@ _after:
         } else
             BinaryExpression(NumericLiteral(BaseDataType.UWORD, baseAddress, pos), "+", scaledIndex, pos)
         val isTarget = parent is AssignTarget
+        if(isTarget && parent.parent !is Assignment) {
+            errors.err("16-bit index on a memory-mapped array can only be assigned in a plain or augmented assignment", pos)
+            return noModifications
+        }
 
         fun peekCall(name: String) = FunctionCallExpression(IdentifierReference(listOf(name), pos), mutableListOf(address.copy()), pos)
 
@@ -2235,6 +2247,10 @@ _after:
     }
 
     override fun after(swap: Swap, parent: Node): Iterable<AstModification> {
+        if(listOf(swap.t1, swap.t2).any { it.arrayindexed?.let { arr -> isWordIndexedMemoryRegion(arr) } == true }) {
+            errors.err("swap() on a memory-mapped array element with a 16-bit index is not supported", swap.position)
+            return noModifications
+        }
         val dt1 = swap.t1.inferType(program)
         val dt2 = swap.t2.inferType(program)
         if (!dt1.isStructInstance || !dt2.isStructInstance || dt1 != dt2)
