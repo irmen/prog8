@@ -1337,6 +1337,161 @@ class TestExecution6502 : FunSpec({
         }
     }
 
+    test("memory region word index within 256 bytes uses absolute indexed access") {
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+
+            main {
+                &ubyte[256] buf = $0400
+                &ubyte result1 = $0300
+                &ubyte result2 = $0301
+                &ubyte result3 = $0302
+                &ubyte result4 = $0303
+                &ubyte poweroff = $f203
+
+                sub start() {
+                    uword @shared idx = $0205
+                    uword @shared idx2 = $0107
+                    ubyte @shared small = 9
+                    buf[idx] = $11
+                    buf[idx]++
+                    buf[idx2 % 256] = $22
+                    buf[idx >> 8] = $33
+                    buf[small as uword] = $44
+                    result1 = buf[idx]
+                    result2 = buf[idx2 % 256]
+                    result3 = buf[idx >> 8]
+                    result4 = buf[small as uword]
+                    poweroff = 1
+                }
+            }
+        """.trimIndent()
+
+        for (target in listOf(C64Target(), Cx16Target())) {
+            for (optimize in listOf(false, true)) {
+                val compileResult = compileText(target, optimize, src, outputDir, writeAssembly=true)!!
+                val asmFile = compileResult.compilationOptions.outputDir.resolve(compileResult.compilerAst.name + ".asm")
+                val lines = Files.readAllLines(asmFile).map { it.trim() }
+                val start = lines.indexOfFirst { it.startsWith("p8s_start") && it.endsWith(".proc") }
+                start shouldNotBe -1
+                val end = lines.drop(start + 1).indexOf(".pend")
+                end shouldNotBe -1
+                val subroutine = lines.subList(start + 1, start + 1 + end)
+
+                subroutine.count { it.startsWith("sta") && it.contains("p8v_buf,y") } shouldBe 4
+                subroutine.count { it.startsWith("lda") && it.contains("p8v_buf,y") } shouldBe 4
+                subroutine.count { it.startsWith("inc") && it.contains("p8v_buf,x") } shouldBe 1
+                subroutine.count { it == "sta  (P8ZP_SCRATCH_W2),y" } shouldBe 0
+                subroutine.count { it == "lda  (P8ZP_SCRATCH_W2),y" } shouldBe 0
+
+                val machine = compileResult.simulate(maxCycles = 2_000_000)
+                machine.assertMemory(0x0405, 0x12)
+                machine.assertMemory(0x0407, 0x22)
+                machine.assertMemory(0x0402, 0x33)
+                machine.assertMemory(0x0409, 0x44)
+                machine.assertMemory(0x0300, 0x12)
+                machine.assertMemory(0x0301, 0x22)
+                machine.assertMemory(0x0302, 0x33)
+                machine.assertMemory(0x0303, 0x44)
+            }
+        }
+    }
+
+    test("memory region word index within 256 bytes supports word elements") {
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+
+            main {
+                &uword[128] @nosplit words = $0400
+                &uword result = $02
+                &ubyte poweroff = $f203
+
+                sub start() {
+                    uword @shared idx = 5
+                    words[idx] = $1234
+                    result = words[idx]
+                    poweroff = 1
+                }
+            }
+        """.trimIndent()
+
+        for (optimize in listOf(false, true)) {
+            val compileResult = compileText(C64Target(), optimize, src, outputDir, writeAssembly=true)!!
+            val asmFile = compileResult.compilationOptions.outputDir.resolve(compileResult.compilerAst.name + ".asm")
+            val lines = Files.readAllLines(asmFile).map { it.trim() }
+            val start = lines.indexOfFirst { it.startsWith("p8s_start") && it.endsWith(".proc") }
+            start shouldNotBe -1
+            val end = lines.drop(start + 1).indexOf(".pend")
+            end shouldNotBe -1
+            val subroutine = lines.subList(start + 1, start + 1 + end)
+
+            subroutine.count { it.startsWith("sta") && it.contains("p8v_words,y") } shouldBe 1
+            subroutine.count { it.startsWith("sta") && it.contains("p8v_words+1,y") } shouldBe 1
+            subroutine.count { it.startsWith("lda") && it.contains("p8v_words,y") } shouldBe 1
+            subroutine.count { it.startsWith("ldx") && it.contains("p8v_words+1,y") } shouldBe 1
+            subroutine.count { it == "sta  (P8ZP_SCRATCH_W2),y" } shouldBe 0
+            subroutine.count { it == "lda  (P8ZP_SCRATCH_W2),y" } shouldBe 0
+
+            val machine = compileResult.simulate()
+            machine.assertMemory(0x040a, 0x34)
+            machine.assertMemory(0x040b, 0x12)
+            machine.assertMemory(0x02, 0x34)
+            machine.assertMemory(0x03, 0x12)
+        }
+    }
+
+    test("memory region word index on a larger region keeps the general path unless provable") {
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+
+            main {
+                &ubyte[1000] buf = $0400
+                &ubyte[1000] buf2 = $0800
+                &ubyte result = $0300
+                &ubyte result2 = $0301
+                &ubyte poweroff = $f203
+
+                sub start() {
+                    uword @shared idx = 300
+                    buf[idx] = $42
+                    buf2[idx & $ff] = $43
+                    result = buf[idx]
+                    result2 = buf2[idx & $ff]
+                    poweroff = 1
+                }
+            }
+        """.trimIndent()
+
+        for (optimize in listOf(false, true)) {
+            val compileResult = compileText(C64Target(), optimize, src, outputDir, writeAssembly=true)!!
+            val asmFile = compileResult.compilationOptions.outputDir.resolve(compileResult.compilerAst.name + ".asm")
+            val lines = Files.readAllLines(asmFile).map { it.trim() }
+            val start = lines.indexOfFirst { it.startsWith("p8s_start") && it.endsWith(".proc") }
+            start shouldNotBe -1
+            val end = lines.drop(start + 1).indexOf(".pend")
+            end shouldNotBe -1
+            val subroutine = lines.subList(start + 1, start + 1 + end)
+
+            subroutine.any { it == "sta  (P8ZP_SCRATCH_W2),y" } shouldBe true
+            subroutine.any { it == "lda  (P8ZP_SCRATCH_W2),y" } shouldBe true
+            subroutine.none { it.startsWith("sta") && it.contains("p8v_buf,y") } shouldBe true
+            subroutine.any { it.startsWith("sta") && it.contains("p8v_buf2,y") } shouldBe true
+            subroutine.any { it.startsWith("lda") && it.contains("p8v_buf2,y") } shouldBe true
+
+            val machine = compileResult.simulate()
+            machine.assertMemory(0x052c, 0x42)
+            machine.assertMemory(0x082c, 0x43)
+            machine.assertMemory(0x0300, 0x42)
+            machine.assertMemory(0x0301, 0x43)
+        }
+    }
+
     test("adjacent numeric-base stores on 65C02 with optimizations disabled") {
         val src = $$"""
             %option no_sysinit

@@ -636,23 +636,22 @@ is what lets the compiler pick an addressing mode and reuse an address.
 
 Word-indexed accesses on a fixed-address region currently use the general
 direct-memory address calculation (26-29 cycles for byte elements). The
-remaining lowerings are defined by what the compiler can prove:
+remaining lowering is defined by what the compiler can prove:
 
 | access | compiler knows | lowering | per cell |
 |---|---|---|---|
-| `region[uword]`, length <= 256 | index provably < 256 | low byte as index | 5-7 |
 | `region[uword]`, length > 256 | word index, unknown range | page + index via ZP pointer | ~20-26 |
 
-The first row is the key for future optimization: a declared length proves a
-word index cannot leave the base page, making it as cheap as a byte index.
-That information does not exist in the language yet.
+A declared length only proves a word index stays on the 6502 base page when
+the index itself is known to be below 256; a full-range word index on a larger
+region still needs a page-aware pointer or a cursor.
 
 Example:
 
 ```prog8
 &ubyte[1000] buf = $0400
-buf[w] = 1        ; word index; cheap iff compiler proves w < len(buf)
-buf[j] = 2        ; byte index; always absolute indexed
+buf[w] = 1        ; word index, unknown range: page + index
+buf[j] = 2        ; byte index; absolute indexed
 ```
 
 #### 2.2 Hardware registers unchanged
@@ -689,13 +688,13 @@ target-specific source needed.
 
 ### 6. Costs and risks
 
-- Bounds analysis is the new machinery. Where `index < length` cannot be
+- Bounds analysis is the new machinery. Where a page-aware lowering cannot be
   proved, lowering falls back to the current pointer build, so it degrades
-  safely. Loop ranges plus constant comparisons cover the cases that matter.
+  safely.
 - Making `@nosplit` mandatory for all memory-mapped regions is a small
   source-compatibility question (an error today only for words).
-- Tests: provable index ranges, plus `simulate()` tests asserting written
-  bytes and no per-iteration rebuild.
+- Tests: `simulate()` tests asserting written bytes and no per-access pointer
+  rebuild.
 
 ### 7. Alternatives considered
 

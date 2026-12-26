@@ -653,8 +653,23 @@ index: it can be up to 65535 bytes (so up to 65535 byte or bool elements, 32767 
     ubyte c = screenbuf[offset]    ; 16-bit index read
 
 The byte-indexed form (index 0-255) still uses the fast absolute-indexed access.
-A word index reaches the entire region but uses the general 16-bit address calculation,
-which is slower per access.
+For a region of at most 256 bytes, a word index also uses the fast absolute-indexed access
+with the low byte as index, because any valid index into the region is below 256.
+For larger regions, that lowering is used when the compiler can prove the index is below 256
+(for example a constant, a byte-typed expression, or a masked or shifted expression such as
+``offset & $ff`` or ``offset >> 8``)::
+
+    &ubyte[256] tilemap = $0400
+    uword offset = $0205
+    tilemap[offset] = 7            ; valid index is below 256: fast absolute-indexed write
+
+    &ubyte[1000] screenbuf = $0400
+    screenbuf[offset & $ff] = 7   ; provably below 256: fast absolute-indexed write
+
+As with any array indexing, the index must be within the declared region; accesses are not
+bounds-checked.
+Other word-indexed accesses reach the entire region but use the general 16-bit address
+calculation, which is slower per access.
 
 **Array indexing on a pointer variable:**
 

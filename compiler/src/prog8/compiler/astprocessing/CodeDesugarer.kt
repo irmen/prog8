@@ -619,13 +619,28 @@ _after:
         val baseAddress = arrayVar.value?.constValue(program)?.number ?: return noModifications
         if(baseAddress !in 0.0..65535.0)
             return noModifications
+        val elementType = arrayVar.datatype.sub ?: return noModifications
+        val elementSize = target.memorySize(elementType)
+        val supportedElement = when(elementType) {
+            BaseDataType.UBYTE, BaseDataType.BYTE, BaseDataType.BOOL,
+            BaseDataType.UWORD, BaseDataType.WORD, BaseDataType.LONG, BaseDataType.FLOAT -> true
+            else -> false
+        }
+        // a region that fits an 8-bit index has no valid index above 255; otherwise only use the low byte
+        // when the index expression is provably below 256
+        val regionFitsByte = arraySize != null && arraySize * elementSize <= 256
+        val indexRange = possibleValueRange(indexExpr)
+        val scaledIndexFitsByte = indexRange != null && indexRange.first >= 0 &&
+                indexRange.last.toLong() * elementSize <= 255
+        if (supportedElement && (regionFitsByte || scaledIndexFitsByte)) {
+            val lowByteIndex = FunctionCallExpression(IdentifierReference(listOf("lsb"), pos), mutableListOf(indexExpr.copy()), pos)
+            return listOf(AstReplaceNode(indexExpr, lowByteIndex, arrayIndexedExpression.indexer))
+        }
         val indexDt = indexExpr.inferType(program).getOrUndef()
         val typedIndex: Expression = if(indexDt == target.pointerType)
             indexExpr.copy()
         else
             TypecastExpression(indexExpr.copy(), target.pointerType, true, pos)
-        val elementType = arrayVar.datatype.sub ?: return noModifications
-        val elementSize = target.memorySize(elementType)
         val scaledIndex: Expression = if(elementSize == 1)
             typedIndex
         else
@@ -675,6 +690,107 @@ _after:
                 errors.err("memory region with 16-bit index does not support element type $elementType", pos)
                 return noModifications
             }
+        }
+    }
+
+    private fun possibleValueRange(expr: Expression): IntRange? {
+        val cv = expr.constValue(program)
+        if (cv != null) {
+            val number = cv.number
+            if (cv.type.isInteger && number >= Int.MIN_VALUE && number <= Int.MAX_VALUE && number == number.toInt().toDouble())
+                return number.toInt()..number.toInt()
+            return null
+        }
+        return when (expr) {
+            is TypecastExpression -> typecastValueRange(expr)
+            is BinaryExpression -> binaryValueRange(expr)
+            else -> typeValueRange(expr.inferType(program).getOrUndef())
+        }
+    }
+
+    private fun typeValueRange(dt: DataType): IntRange? = when {
+        dt.isUnsignedByte -> 0..255
+        dt.isBool -> 0..1
+        dt.isUnsignedWord -> 0..65535
+        dt.isSignedByte -> -128..127
+        dt.isSignedWord -> -32768..32767
+        dt.isLong -> Int.MIN_VALUE..Int.MAX_VALUE
+        else -> null
+    }
+
+    private fun typecastValueRange(cast: TypecastExpression): IntRange? {
+        val inner = possibleValueRange(cast.expression) ?: return null
+        return when {
+            cast.type.isUnsignedByte -> 0..255
+            cast.type.isBool -> 0..1
+            cast.type.isUnsignedWord && inner.first >= 0 && inner.last <= 65535 -> inner
+            cast.type.isSignedWord && inner.first >= 0 && inner.last <= 32767 -> inner
+            cast.type.isLong && inner.first >= 0 -> inner
+            cast.type.isSignedByte && inner.first >= 0 && inner.last <= 127 -> inner
+            else -> null
+        }
+    }
+
+    private fun binaryValueRange(expr: BinaryExpression): IntRange? {
+        fun intConst(e: Expression): Int? {
+            val cv = e.constValue(program) ?: return null
+            if (!cv.type.isInteger) return null
+            val number = cv.number
+            if (number < Int.MIN_VALUE || number > Int.MAX_VALUE) return null
+            return number.toInt()
+        }
+        fun bounded(lo: Long, hi: Long): IntRange? =
+            if (lo <= hi && lo >= Int.MIN_VALUE && hi <= Int.MAX_VALUE) lo.toInt()..hi.toInt() else null
+
+        val left = possibleValueRange(expr.left)
+        val right = possibleValueRange(expr.right)
+        val leftConst = intConst(expr.left)
+        val rightConst = intConst(expr.right)
+        return when (expr.operator) {
+            "&" -> {
+                if (rightConst != null && rightConst in 0..255) 0..rightConst
+                else if (leftConst != null && leftConst in 0..255) 0..leftConst
+                else if (left != null && left.first >= 0 && left.last <= 255) 0..255
+                else if (right != null && right.first >= 0 && right.last <= 255) 0..255
+                else if (left != null && right != null && left.first >= 0 && right.first >= 0) {
+                    val hi = minOf(left.last, right.last)
+                    if (hi <= 255) 0..hi else null
+                } else null
+            }
+            "%" -> {
+                if (left != null && left.first >= 0) {
+                    val divisor = rightConst?.takeIf { it > 0 }
+                        ?: right?.takeIf { it.first > 0 }?.last
+                    if (divisor != null) {
+                        val hi = minOf(left.last, divisor - 1)
+                        if (hi in 0..255) 0..hi else null
+                    } else null
+                } else null
+            }
+            "+" -> if (left != null && right != null)
+                bounded(left.first.toLong() + right.first, left.last.toLong() + right.last) else null
+            "-" -> if (left != null && right != null)
+                bounded(left.first.toLong() - right.last, left.last.toLong() - right.first) else null
+            "*" -> if (left != null && right != null) {
+                val products = listOf(
+                    left.first.toLong() * right.first,
+                    left.first.toLong() * right.last,
+                    left.last.toLong() * right.first,
+                    left.last.toLong() * right.last
+                )
+                bounded(products.min(), products.max())
+            } else null
+            "/" -> if (left != null && right != null && left.first >= 0 && right.first > 0)
+                bounded((left.first / right.last).toLong(), (left.last / right.first).toLong()) else null
+            "<<" -> if (left != null && left.first >= 0 && rightConst != null && rightConst in 0..31) {
+                val factor = 1L shl rightConst
+                bounded(left.first.toLong() * factor, left.last.toLong() * factor)
+            } else null
+            ">>" -> if (left != null && left.first >= 0 && rightConst != null && rightConst in 0..31)
+                bounded(left.first.toLong() shr rightConst, left.last.toLong() shr rightConst) else null
+            "|", "^" -> if (left != null && right != null && left.first >= 0 && right.first >= 0 && left.last <= 255 && right.last <= 255)
+                0..255 else null
+            else -> typeValueRange(expr.inferType(program).getOrUndef())
         }
     }
 
