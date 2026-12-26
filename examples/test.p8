@@ -12,5 +12,11 @@ main {
         area2[idx]++
         area1[idx] =22
         area2[idx]=22
+
+;        ubyte @shared idxb = 3
+;
+;        &ubyte[40][25] screen = $0400
+;        screen[4][6] = 33
+;        screen[idxb][idxb] = 44
     }
 }

@@ -1524,6 +1524,41 @@ internal class AugmentableAssignmentAsmGen(private val program: PtProgram,
             asmgen.out("  sta  ($zpPointerVarName),y")
             return true
         }
+
+        if(address.operator=="+") {
+            // materialize the full 16-bit address once in the scratch ZP pointer instead of calling the AY helpers
+            val literal = value.number?.number?.toInt() ?: value.boolean?.asInt()
+            if(literal != null) {
+                asmgen.assignExpressionToRegister(address, RegisterOrPair.AY)
+                asmgen.out("  sta  P8ZP_SCRATCH_W2 |  sty  P8ZP_SCRATCH_W2+1")
+                asmgen.out("  ldy  #0 |  lda  (P8ZP_SCRATCH_W2),y")
+                when(operator) {
+                    "|" -> asmgen.out("  ora  #$literal")
+                    "&" -> asmgen.out("  and  #$literal")
+                    "^" -> asmgen.out("  eor  #$literal")
+                    "+" -> asmgen.out("  clc |  adc  #$literal")
+                    "-" -> asmgen.out("  sec |  sbc  #$literal")
+                    else -> return false
+                }
+                asmgen.out("  sta  (P8ZP_SCRATCH_W2),y")
+                return true
+            }
+            assignValueToA()
+            asmgen.out("  pha")
+            asmgen.assignExpressionToRegister(address, RegisterOrPair.AY)
+            asmgen.out("  sta  P8ZP_SCRATCH_W2 |  sty  P8ZP_SCRATCH_W2+1")
+            asmgen.out("  ldy  #0 |  pla |  sta  P8ZP_SCRATCH_REG |  lda  (P8ZP_SCRATCH_W2),y")
+            when(operator) {
+                "|" -> asmgen.out("  ora  P8ZP_SCRATCH_REG")
+                "&" -> asmgen.out("  and  P8ZP_SCRATCH_REG")
+                "^" -> asmgen.out("  eor  P8ZP_SCRATCH_REG")
+                "+" -> asmgen.out("  clc |  adc  P8ZP_SCRATCH_REG")
+                "-" -> asmgen.out("  sec |  sbc  P8ZP_SCRATCH_REG")
+                else -> return false
+            }
+            asmgen.out("  sta  (P8ZP_SCRATCH_W2),y")
+            return true
+        }
         return false
     }
 

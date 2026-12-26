@@ -604,8 +604,7 @@ c64, assembly inspected):
 
 ## Appendix C: memory regions, named bases for cheap 6502 memory access
 
-Status: design proposals for the remaining memory-region features. The items
-below are not implemented.
+Status: design notes for the remaining memory-region feature (2D regions).
 
 ### 0. Open questions (answer these before implementing)
 
@@ -621,9 +620,9 @@ exist but are fragile:
 - `uword base; base[i] = v` is 10 cycles if `base` lands in ZP, 22 otherwise.
   Placement is a usage-score heuristic, not a contract.
 - `&ubyte[N] row = ADDR; row[j] = 1` emits `sta row,y` (5-7 cycles) for a byte
-  index, and large regions up to 65535 bytes are supported, but word-indexed
-  accesses use the general direct-memory address calculation rather than the
-  cheaper page-aware lowerings proposed below.
+  index, and large regions up to 65535 bytes are supported. Word-indexed
+  accesses use the compiler's scratch zero page pointer, without requiring an
+  explicit `@zp` variable.
 
 A plain `uword` base in ZP uses `(base),y`; outside ZP it copies to scratch first.
 
@@ -632,29 +631,7 @@ is what lets the compiler pick an addressing mode and reuse an address.
 
 ### 2. Proposal
 
-#### 2.1 Cheaper lowering for word-indexed regions
-
-Word-indexed accesses on a fixed-address region currently use the general
-direct-memory address calculation (26-29 cycles for byte elements). The
-remaining lowering is defined by what the compiler can prove:
-
-| access | compiler knows | lowering | per cell |
-|---|---|---|---|
-| `region[uword]`, length > 256 | word index, unknown range | page + index via ZP pointer | ~20-26 |
-
-A declared length only proves a word index stays on the 6502 base page when
-the index itself is known to be below 256; a full-range word index on a larger
-region still needs a page-aware pointer or a cursor.
-
-Example:
-
-```prog8
-&ubyte[1000] buf = $0400
-buf[w] = 1        ; word index, unknown range: page + index
-buf[j] = 2        ; byte index; absolute indexed
-```
-
-#### 2.2 Hardware registers unchanged
+#### 2.1 Hardware registers unchanged
 
 A single memory-mapped variable is a region of length one; `@(...)` keeps
 working. No special case.

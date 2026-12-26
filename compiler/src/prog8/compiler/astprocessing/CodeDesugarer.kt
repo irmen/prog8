@@ -626,8 +626,7 @@ _after:
             BaseDataType.UWORD, BaseDataType.WORD, BaseDataType.LONG, BaseDataType.FLOAT -> true
             else -> false
         }
-        // a region that fits an 8-bit index has no valid index above 255; otherwise only use the low byte
-        // when the index expression is provably below 256
+        // a region within 256 bytes has no valid index above 255; otherwise require an index provably below 256
         val regionFitsByte = arraySize != null && arraySize * elementSize <= 256
         val indexRange = possibleValueRange(indexExpr)
         val scaledIndexFitsByte = indexRange != null && indexRange.first >= 0 &&

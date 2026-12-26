@@ -1492,6 +1492,64 @@ class TestExecution6502 : FunSpec({
         }
     }
 
+    test("memory region large word index augmented assignments use scratch ZP pointer") {
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+
+            main {
+                &ubyte[1000] buf = $0400
+                &ubyte result1 = $0300
+                &ubyte result2 = $0301
+                &ubyte result3 = $0302
+                &ubyte poweroff = $f203
+
+                sub start() {
+                    uword @shared idx = 300
+                    ubyte @shared delta = 3
+                    buf[idx] = 10
+                    buf[idx] += 5
+                    buf[idx]++
+                    buf[idx] -= 2
+                    buf[idx]--
+                    result1 = buf[idx]
+                    buf[idx] += delta
+                    result2 = buf[idx]
+                    buf[idx] |= $0f
+                    buf[idx] &= $1f
+                    buf[idx] ^= $01
+                    result3 = buf[idx]
+                    poweroff = 1
+                }
+            }
+        """.trimIndent()
+
+        for (target in listOf(C64Target(), Cx16Target())) {
+            for (optimize in listOf(false, true)) {
+                val compileResult = compileText(target, optimize, src, outputDir, writeAssembly=true)!!
+                val asmFile = compileResult.compilationOptions.outputDir.resolve(compileResult.compilerAst.name + ".asm")
+                val lines = Files.readAllLines(asmFile).map { it.trim() }
+                val start = lines.indexOfFirst { it.startsWith("p8s_start") && it.endsWith(".proc") }
+                start shouldNotBe -1
+                val end = lines.drop(start + 1).indexOf(".pend")
+                end shouldNotBe -1
+                val subroutine = lines.subList(start + 1, start + 1 + end)
+
+                subroutine.any { it == "sta  (P8ZP_SCRATCH_W2),y" } shouldBe true
+                subroutine.any { it == "lda  (P8ZP_SCRATCH_W2),y" } shouldBe true
+                subroutine.none { it.contains("read_byte_from_address_in_AY") } shouldBe true
+                subroutine.none { it.contains("write_byte_X_to_address_in_AY") } shouldBe true
+
+                val machine = compileResult.simulate()
+                machine.assertMemory(0x052c, 30)
+                machine.assertMemory(0x0300, 13)
+                machine.assertMemory(0x0301, 16)
+                machine.assertMemory(0x0302, 30)
+            }
+        }
+    }
+
     test("adjacent numeric-base stores on 65C02 with optimizations disabled") {
         val src = $$"""
             %option no_sysinit

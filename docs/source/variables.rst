@@ -669,7 +669,8 @@ For larger regions, that lowering is used when the compiler can prove the index 
 As with any array indexing, the index must be within the declared region; accesses are not
 bounds-checked.
 Other word-indexed accesses reach the entire region but use the general 16-bit address
-calculation, which is slower per access.
+calculation through the compiler's scratch zero page pointer (no explicit ``@zp`` variable
+is needed), which is slower per access.
 
 **Array indexing on a pointer variable:**
 
