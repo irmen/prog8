@@ -1,19 +1,17 @@
 # Better pointers: cheap memory stores for `constant + variable` addresses
 
-Status: proposal / plan, verified against the compiler source at the time of
-writing. The sections below are compiler-only: no source file changes and no
-language changes are assumed or proposed. Appendix C contains the language-level
-companion (memory regions), which does propose source-visible syntax.
+Status: proposal / plan for the remaining items, verified against the compiler
+source at the time of writing. P5, P7a and P11 are deferred compiler-only
+proposals: no source file changes and no language changes are assumed or
+proposed. Appendix C contains the language-level companion (memory regions),
+which does propose source-visible syntax.
 
 Applies to: 6502-family targets (c64, c128, pet32, cx16). The problem described
 here does not exist in the m68k and virtual backends; see section 2.5.
 
 Verification note: every proposal in section 4 was checked against the working
 tree by reading the code and by compiling test cases with the local build.
-Three items turned out to be partially implemented already, and two were
-misclassified in the first draft (P3 is not expressible as an assembly
-peephole, P11 is not "write an inliner"). Appendix B lists the exact locations
-and what already exists.
+Appendix B lists the exact locations and current state.
 
 ---
 
@@ -29,24 +27,14 @@ cannot be carried across statements or loop iterations.
 
 | id | change | kind | fraction of a drawn screen (measured) | verified state | effort |
 |---|---|---|---|---|---|
-| P1 | load a constant store value after the pointer build | codegen path | ~6% | IMPLEMENTED for numeric bases requiring pointer construction | done |
-| P2 | hoist index and constant across consecutive absolute-indexed stores | asm peephole | applies to code using fixed-address arrays | IMPLEMENTED for repeated absolute-indexed stores | done |
-| P3 | build the address once for two stores to different bases | codegen | ~7% | IMPLEMENTED for adjacent numeric-base stores with a shared word index | done |
-| P4 | `@(const + ubyte_expr)` emits absolute indexing | codegen rule | closes the last fast-form gap | IMPLEMENTED for numeric bases with byte-variable indexes | done |
-| P5 | pass three byte arguments in A/X/Y | calling convention | ~3-4% | two-argument cliff | 2-3 days |
-| P6 | prefer inline shift-add over a library call for `*const` | codegen policy | ~1% | REJECTED: 8-10 cycles faster but ~7 bytes larger per site | none |
-| P7a | address strength reduction within a loop | IR / Simple AST | ~20% for bulk fill loops | not present | 1 week |
-| P7b | the same across a call boundary | IR / Simple AST | ~10-15% for cell-by-cell drawing | not present, needs P11 or a cache | 1-2 weeks |
-| P8 | branch-chain compound conditions | codegen (port from IR) | ~1% here, general | IMPLEMENTED in the classic 6502 backend | done |
-| P9 | lint: warn on scratch-pointer stores | diagnostics | locates the problem in user code | IMPLEMENTED for slow 6502 direct stores | done |
-| P10 | split loops at page boundaries (stretch) | Simple AST / IR | up to ~30% for bulk fills | not present | weeks |
-| P11 | inline small leaf subroutines | optimiser | ~8-10%, enables P7b | inliner exists, blocked by a 6502 parameter limit | 1 week |
+| P5 | pass three byte arguments in A/X/Y | calling convention | ~3-4% | DEFERRED: extra register save/restores outweigh the gain | - |
+| P7a | address strength reduction within a loop | IR / Simple AST | ~20% for bulk fill loops | DEFERRED: rare in examples (1/183 files, 0 hot loops); ZP tight on C64 | - |
+| P11 | inline small leaf subroutines | optimiser | ~8-10% | DEFERRED: rare in examples (1 sub, 31 call sites); 8-10% needs locals/memory-write bodies too | - |
 
-The single most important correction from verification: P7 (both halves) is the
-general solution for removing repeated address rebuilds across wide-offset loops
-and calls. P4 removes the rebuild for byte indexes against numeric bases, while
-P1 removes the save/restore around constant stores that still need a pointer build.
-P1, P2, P3, P4, P8, and P9 are implemented, and P6 is rejected (see 4/P6).
+P7a would be the general solution for removing repeated address rebuilds across
+wide-offset loops, but it is deferred because the pattern is rare in practice.
+P5 and P11 are deferred as well. Appendix C is a separate, unimplemented
+language proposal for named memory regions.
 
 ---
 
@@ -228,7 +216,7 @@ This changes the framing of the problem in two ways. First, there is no need to
 invent a new idiom for users: holding the base in a `uword` (ideally `@zp`) and
 indexing it with a byte is already cheap. Second, the remaining complaint is not
 "no cheap form exists" but "the cheap form is fragile and the obvious form is
-not it", which is exactly what P4 and P9 address.
+not it".
 
 ---
 
@@ -281,191 +269,7 @@ should do, the expected saving, the safety conditions, and how it would be
 tested. Examples are generic; `BASE`, `BASE2`, `OFFSET` and `VALUE` stand for
 any constant base, offset variable and value.
 
-### P1. Load a constant store value after the pointer build (IMPLEMENTED)
-
-Target: default backend.
-
-Where: the store value path is
-`PrimitiveAssignmentsGen.storeRegisterAInMemoryAddress` (:2013), which dispatches
-on the address shape (:2025-2111) and reaches
-`AssignmentAsmGen.storeByteInAToAddressExpression` (:658).
-
-Original failure: two fast paths already existed, and both only covered the
-case where the base was a pointer *variable*:
-
-- `AssignmentAsmGen.kt:667-692`: when the address expression is
-  `identifier + index`, a constant value emits the pointer setup first and then
-  `lda #VALUE`, deliberately avoiding a register round trip. A helper,
-  `isConstReloadableAddress` (:650-656), is the predicate that decides whether an
-  address expression is capable of this; before P1 it required
-  `left is PtIdentifier` and a byte or word index.
-- `PrimitiveAssignmentsGen.kt:2089-2105`: the same idea for `pointer + constant`
-  offsets, with the comment "need to load constant after setting up pointer, not
-  before".
-
-Neither matched a **numeric constant base**. `isConstReloadableAddress` returned
-false, `saveA` was therefore true (`PrimitiveAssignmentsGen.kt:2020-2021`), and
-the code fell through to the generic tail of `storeByteInAToAddressExpression`
-(`AssignmentAsmGen.kt:731-734`):
-
-```
-    if(saveA) asmgen.out("  pha")
-    assignExpressionToVariable(address, "P8ZP_SCRATCH_W2", DataType.UWORD)
-    if(saveA) asmgen.out("  pla")
-    asmgen.storeAIntoZpPointerVar("P8ZP_SCRATCH_W2", false)
-```
-
-which is where `lda #VALUE / pha / ... / pla / sta (W2),y` came from.
-
-Implemented: `isConstReloadableAddress` now accepts a numeric `PtNumber` base
-with an unsigned-word offset. When that address still needs a full pointer build,
-`storeByteInAToAddressExpression` computes the address into `P8ZP_SCRATCH_W2`,
-then loads the constant and stores it. This avoids the `pha`/`pla` pair. The
-existing callers for 65C02 `stz` and constant stores use the widened predicate.
-P4 handles the byte-index case directly; P1 covers numeric-base cases that still
-need a pointer, such as a word index.
-
-```
-        ; compute the complete address into SCRATCH
-        lda  #VALUE
-        ldy  #0
-        sta  (SCRATCH),y
-```
-
-Saving: 7 cycles per affected constant store by removing `pha`/`pla`. A
-1,000-iteration fill with two arrays does this twice per iteration: about 14,000
-cycles, 6% of screen construction in the measured workload. For non-constant
-values the existing `tax`/`txa` form stays.
-
-Conditions: none beyond "the value is a constant". The value expression must not
-read the scratch pair.
-
-Tests: `TestExecution6502` checks optimized and unoptimized C64 builds, verifies
-that the constant is loaded after pointer setup with no `pha`/`pla`, and checks
-the written memory byte.
-
-### P2. Hoist index and constant across consecutive absolute-indexed stores (IMPLEMENTED)
-
-Target: default backend, assembly peephole.
-
-Where: `optimizeSameIndexedConstantStores` in `AsmOptimizer.kt`, registered in
-the 14-line peephole passes.
-
-Original state: the existing index-reload pass could not match this shape because
-`lda #IMM` sits between `ldy` and the store:
-
-```
-        ldy  i
-        lda  #$20
-        sta  PAGE0,y
-        ldy  i
-        lda  #$20
-        sta  PAGE1,y
-```
-
-Implemented: the pass matches repeated `ldy IDX / lda #IMM / sta BASE,y`
-sequences within a 14-line window. It removes the later `ldy` and `lda` only
-when the index and immediate operands match and intervening instructions preserve
-A. The shared `canDropIndexReload` guard keeps the optimization from crossing
-Y changes, control flow, labels, writes to the index operand, or volatile IO
-reads. Indirect stores are treated conservatively as possible aliases.
-
-Saving: measured on a four-page clear, 101 to about 53 cycles per iteration,
-i.e. 25,000 to 13,500 cycles for 1,000 cells, equal to hand-written cost per
-cell. Note this only helps code that already uses fixed-address arrays; the
-general `@(BASE + offset)` shape is not affected.
-
-Conditions: store order is preserved (this is load elimination only). Removal is
-by line index and applied in reverse, so each removed line must be emitted once.
-
-Tests: `TestAsmOptimizer.kt` covers a three-store run, volatile IO indexes,
-intervening `iny`, possible aliasing via indirect stores, and differing
-immediates. Store order is unchanged.
-
-### P3. Build the address once for two stores to different bases (IMPLEMENTED)
-
-Target: default backend codegen.
-
-Where: adjacent-statement pairing in `AsmGen.translateStatements` and
-`AssignmentAsmGen.tryTranslateMemoryStorePair`.
-
-Implemented: consecutive direct byte stores with a shared `uword` identifier
-offset and numeric bases at or above `$0100` share the first computed address.
-The second base difference adjusts the scratch pointer by one byte when its low
-byte is zero, or by the full word otherwise. Calls and non-matching statement
-shapes retain ordinary address lowering. Simple variable and literal byte
-values are accepted; complex values fall back to the regular path.
-
-For the screen/colour pair:
-
-```
-        lda  OFFSET / sta SCRATCH / lda OFFSET+1 / clc / adc #>BASE / sta SCRATCH+1
-        ldy  #0 / lda VALUE / sta (SCRATCH),y
-        lda  SCRATCH+1 / clc / adc #>(BASE2-BASE) / sta SCRATCH+1   ; high byte only
-        lda  VALUE2 / sta (SCRATCH),y
-```
-
-43 cycles for the pair instead of 52, and fewer when the second base's low byte
-is zero (then the adjustment is a three-instruction high-byte add). For a
-general base difference, a 16-bit add still beats a rebuild.
-
-Saving: about 9 cycles per cell pair, roughly 7% of screen construction.
-
-Conditions: the statements must be adjacent, use the same word-index variable,
-and have simple values. The `BASE >= $0100` guard avoids confusing the common
-zero-page-pointer-plus-small-offset form with a numeric base. With P4
-implemented, byte-sized offsets to numeric bases continue to use absolute
-indexing instead.
-
-Tests: `TestExecution6502` checks the high-byte-only adjustment, the full
-16-bit adjustment when low bytes differ, and fallback across an intervening
-call. Both optimized and unoptimized builds are simulated for the primary pair.
-
-### P4. `@(const + ubyte_expr)` uses absolute indexing (IMPLEMENTED)
-
-Target: default backend.
-
-Status: IMPLEMENTED in the default 6502 backend.
-
-Where: `AsmGen.pointerViaIndexRegisterPossible` (:2256-2290) already detects
-`word|pointer + ubyte` and returns the pair. The array store path uses it:
-`PrimitiveAssignmentsGen.kt:2049-2080` emits `ldx offset / sta varname,x` for
-`addressOfIdentifier != null`. The read side has an analogous fast path in
-`AssignmentAsmGen.kt:574-600`.
-
-Original failure: for a numeric base the detection succeeded, but the callers
-immediately cast the left side to `PtAddressOf` and require an identifier,
-which a `PtNumber` is not. Control then fell through to
-`tryOptimizedPointerAccessWithA` and finally to the scratch rebuild.
-
-Implemented: both the byte read and store paths now recognize a numeric
-`PtNumber` base and byte-index identifier, and emit absolute indexed access:
-
-```
-        ldx  OFFSET
-        lda  BASE,x
-        ; or sta BASE,x when storing
-```
-
-The store value is already in A or is loaded as needed. More complex byte-index
-expressions retain the existing fallback. Bases below `$0100` also retain the
-pointer path: `zp,X` wraps within zero page instead of carrying into `$0100`.
-
-The absolute-indexed store itself is 5 cycles; loading X and the store value
-adds to the complete source-level cost. In the small read/write test, the
-generated code shrank from 170 to 154 bytes. This does not help the general
-word-offset shape, but closes the byte-index gap without requiring a pointer
-variable or a lucky zero page promotion.
-
-Conditions: 8-bit index, numeric constant base at or above `$0100`, and the
-natural 64K wrap is acceptable (which is what absolute indexing does).
-`BASE + 255` must not cross into a region the caller does not expect.
-
-Tests: `TestExecution6502` checks generated reads and stores plus memory results
-for optimized and unoptimized C64 builds. It also checks that a zero-page base
-whose byte index crosses `$00ff` retains 16-bit carry behavior.
-
-### P5. Pass three byte arguments in A/X/Y
+### P5. Pass three byte arguments in A/X/Y (DEFERRED)
 
 Target: default backend.
 
@@ -505,46 +309,7 @@ Tests: assembly-output tests for 3 byte args (A/X/Y) and for 3 args where one is
 a word (must fall back to cells); a `simulate()` test that runs a three-argument
 subroutine and asserts the parameter values.
 
-### P6. Prefer inline shift-add over a library call for `*const` (REJECTED)
-
-Target: default backend. **Decision: not worth the size increase; the current
-policy stays.**
-
-Where: four emitters make the same decision:
-
-- `BinaryOpAssignmentsGen.kt:457-536` (`optimizedMultiplyExpr`),
-- `AugmentableAssignmentAsmGen.kt:2247-2257` (byte, in-place `*=`),
-- `AugmentableAssignmentAsmGen.kt:2561-2596` (word, in-place),
-- `PointerAssignmentsGen.kt:866-873` and :1208-1229 (index scaling).
-
-Current state, verified: for a byte multiply the order is (1) constants in
-`optimizedByteMultiplications` (`AsmGen.kt:56`:
-`3,5,6,7,9,10,11,12,13,14,15,20,25`) go to `jsr prog8_math.mul_byte_N`; (2)
-powers of two become shifts; (3) other constants up to the instruction budget
-become an inline shift-add via `byteShiftAddExpansion`
-(`codeCore/.../ConstMultiply.kt:25`, budget 24 instructions, :18); (4) the rest
-call the generic `multiply_bytes`. So `x * 10` always takes the `jsr` even
-though an inline expansion for 10 exists and is cheaper at runtime.
-
-Why it is rejected: the inline form saves 8-10 cycles per multiply (the `jsr`
-plus the routine costs about 34, the inline form about 26) but costs about 7
-extra bytes at every call site. The gain is confined to collision and index
-arithmetic, so it is about 1% of the measured workload, while the size cost is
-paid program-wide and per site. There is no size/speed switch in the 6502
-backend to put this behind (`options.optimize` only gates the peephole pass,
-`AsmGen.kt:124-132`), and adding one to chase 1% is not justified.
-
-The instruction budget in `ConstMultiply.kt` already reflects the same policy:
-it is a gate on generated size, not on the constant's magnitude, because cycles
-alone would argue for expanding nearly every multiply and bloating every
-program.
-
-Reopen if: a multiply site is measurably hot, for example inside a tight loop,
-and a per-site size/speed policy becomes worth having. A source rewrite covers
-that case today without a compiler change: write `(x << 3) + (x << 1)` instead
-of `x * 10` to get the inline expansion.
-
-### P7a. Address strength reduction within a loop
+### P7a. Address strength reduction within a loop (DEFERRED)
 
 Target: default backend. Kind: optimiser pass (Simple AST or IR), not a
 peephole.
@@ -610,158 +375,19 @@ bytes and that the generated assembly contains the pointer increment and no
 per-iteration address rebuild. Also test invalidation: a write to the index
 variable inside the loop must fall back to the current form.
 
-### P7b. The same idea across a call boundary
+Deferred: the pattern is rare in practice. Across all 183 bundled example files,
+only one contains `@(CONST + induction_var)` in a loop
+(`examples/c64/plasma.p8:124`, a one-time charset generation loop), and none
+of the 65 cx16 examples do. Hot drawing loops in the examples already use
+hand-written `@zp` cursor variables (for example
+`examples/c64/plasma.p8:95-108` and `examples/c64/starfield.p8`) or typed
+pointer arrays. On C64 zero page is the binding constraint (14 usable bytes,
+three 2-byte slots); on cx16 zero page is plentiful (`CX16Zeropage` frees
+0x22..0x7f in `BASICSAFE`), but the pattern is even rarer there. On m68k
+there is no zero page and the address is encoded as a displacement or index in
+the instruction, so this proposal does not apply.
 
-Target: default backend. Kind: optimiser pass or codegen cache. Harder half.
-
-In idiomatic code the address is usually computed *inside* a small store helper
-while the loop that walks the region lives in the caller:
-
-```prog8
-; helper: computes the address for every cell
-sub plot(ubyte x, ubyte y, ubyte value) {
-    uword offset = ROW_START[y] + x
-    @(BASE + (offset)) = value
-}
-
-; caller: walks a row, one call per cell
-while (x <= x2) {
-    plot(x, y, VALUE)
-    x += 1
-}
-```
-
-Every call rebuilds an address that is exactly one greater than the previous
-one, but no loop in the helper's body knows that. Two routes, both verified as
-feasible:
-
-- **P11 first.** Once the helper is inlined into the caller's loop, the address
-  expression is in the loop body and P7a applies unchanged. Today P11 is blocked
-  by the one-parameter limit for 6502 (see P11), so lifting that limit comes
-  first.
-- **Or a small cache in the helper.** Remember the last address inputs and the
-  pointer built for them; if the next call differs by a small constant in one
-  coordinate, adjust the pointer instead of rebuilding. Two compares pay for
-  themselves immediately; any non-matching call invalidates. This needs no
-  inlining and covers row and column walks.
-
-Saving: 25,000 to 35,000 cycles on a 1,800-cell screen build, with the upper end
-requiring the inliner.
-
-Conditions: the cache must be routine-owned state; invalidation must be
-conservative. The address-adjustment must handle the case where the row changes
-(stride 40) as well as the +1 column walk.
-
-Tests: as P7a, plus a test that alternates two different rows to prove the cache
-invalidates rather than producing a wrong pointer.
-
-### P8. Branch-chain compound conditions (IMPLEMENTED)
-
-Target: default backend. **Corrected: port an algorithm that already exists in
-the same repository for the IR backend.**
-
-Where, current behaviour verified:
-
-- `BinaryOpAssignmentsGen.optimizedLogicalExpr` (:1617-1765) always produces a
-  0/1 value in A, materialising each comparison with `lda #1 / jmp / lda #0`.
-- `IfElseAsmGen.translateIfByte` intercepts logical operators on purpose
-  (:290-307) and then branches on that value with `beq`/`bne`.
-- The branch-chained machinery exists per comparison
-  (`translateIfByte/Word/Long/Float`, `translateIfElseBodies` :252-269,
-  `translateJumpElseBodies` :271-285) but throws on non-comparison operators
-  (:339-340).
-- `while` has no codegen node: it is desugared to an `IfElse` with the condition
-  wrapped in `not` (`CodeDesugarer.kt:188-201`), and `not` is handled by
-  materialising the child (`IfElseAsmGen.kt:55-67`). `invertCondition` only
-  inverts comparisons (`AstExpressions.kt:2318-2329`, `Operators.kt:9-18`), so a
-  compound condition always arrives as `not(or(...))` and always takes the
-  materialising route.
-
-Proposed: port `IRCodeGen.translateCondition` (:1501-1542) to `IfElseAsmGen`.
-That function already does the right thing recursively:
-
-```
-if operator == "or"  -> branch left to the body label, then translate right
-if operator == "and" -> branch left to a skip label, then translate right
-if comparison        -> existing per-width comparison emitters
-if prefix == "not"   -> translate the child with the true/false labels swapped
-```
-
-The 6502 side needs a `translateCondition(condition, onTrue, onFalse)` that
-reuses the existing `translateIfByte/Word/Long/Float` emitters for the leaves and
-handles `or`/`and`/`not` recursively. Value contexts keep using
-`optimizedLogicalExpr`; only condition contexts change.
-
-Saving: about 100 cycles per evaluation of a three-term condition. Decimal
-conversion loops evaluate such a condition ten times per digit position, so this
-is worth a few thousand cycles in the measured workload and more in programs
-with many compound `if`s.
-
-Conditions: flag lifetime. The existing leaf emitters already handle flag use
-correctly; a recursive wrapper must not insert anything between a comparison and
-its branch. Only branch, never reorder.
-
-Implemented: `IfElseAsmGen.chainCondition` now walks the `and`/`or`/`not` tree
-with true/false labels, reusing the existing per-width comparison emitters for the
-leaves. Value contexts still use `optimizedLogicalExpr`; only condition contexts
-change. Indirect or indexed single-`goto` targets fall back to the old path.
-
-Tests: `simulate()` tests for truth values and short-circuit side effects, plus
-byte, word, long, BIT-test and `goto`-target cases. The float leaf is checked in
-generated assembly because ksim65 cannot execute the KERNAL-based floats library.
-
-### P9. Lint warning on scratch-pointer stores (IMPLEMENTED)
-
-Target: diagnostics.
-
-Where: `AstChecker.visit(DirectMemoryWrite)` in
-`compiler/src/prog8/compiler/astprocessing/AstChecker.kt`. Infos go through
-`errors.info(msg, position)` and are gated by `-ignorefootguns`.
-
-Original state: there was no lint for slow `@(...)` stores or address arithmetic.
-
-Implemented: on 6502-family targets, direct stores with a dynamic `+` address
-offset are reported when the suggested fast form can actually be used. The
-checker skips library code, constant-only addresses, the P4 absolute-indexed
-form, and byte-indexed accesses through a base known to be in zero page, in
-either operand order. It also stays quiet when the base is only *possibly*
-allocated to zero page (the real allocation happens later, during codegen) or
-when the index is a word whose range is not known to fit a byte.
-
-The diagnostic is:
-
-> slow store; use a zero-page base with a ubyte index if possible
-
-It is advisory only; it does not change code generation.
-
-Tests: `TestAstChecks` verifies infos for explicitly non-zero-page pointer bases
-with a byte index, and no info for the P4 byte-indexed path, constant offsets,
-a required-zero-page cursor, the reversed byte-plus-pointer form with a
-possibly zero-page pointer, or a word index that cannot be narrowed safely.
-
-### P10 (stretch). Split loops at page boundaries
-
-Target: default backend. Kind: Simple AST / IR pass.
-
-For `@(BASE + v)` where `BASE` is constant and `v` is an induction variable
-with a known range, split the loop into segments in which `BASE + v` keeps a
-constant high byte. Within a segment the store becomes `sta BASE_PLUS_PAGE,x`
-with the low byte in X, 5 cycles.
-
-For a 1,000-cell clear this reproduces the hand-written structure: four spans,
-one index register, four stores per iteration. 90,000 cycles become roughly
-14,000.
-
-This is the transformation that removes the need for the page-array idiom
-entirely, so it is the one that puts general Prog8 source at hand-written cost
-for bulk fills. It needs range information for the induction variable (the loop
-bound is usually a constant) and must preserve store order. Consider it after
-P7a.
-
-Tests: as P7a, plus boundary cases where the range starts mid-page or spans a
-single page, and a case where the bound is not a constant (must fall back).
-
-### P11. Inline small leaf subroutines
+### P11. Inline small leaf subroutines (DEFERRED)
 
 Target: optimiser. **Corrected: an inliner exists and works; the limitation is a
 6502-only parameter count restriction.**
@@ -788,15 +414,15 @@ Current state, verified:
 So a small store helper with three or four byte parameters can never be
 inlined today, on either the automatic or the explicit path.
 
-Proposed: lift the one-parameter restriction for 6502. Since P5 establishes
-A/X/Y as the argument registers, inlining a three-byte-parameter helper is
-straightforward: substitute the arguments for the parameters, and require the
-argument expressions to be side-effect free (the m68k path already has the
-machinery and the checks at :283-319). Keep the single-body-statement rule for
-the explicit `inline` keyword at first; relax it later if needed.
+Proposed: lift the one-parameter restriction for 6502. This does not depend on
+P5 (which is deferred): inlining substitutes the argument expressions for the
+parameters textually, and requires those expressions to be side-effect free
+(the m68k path already has the machinery and the checks at :283-319). Keep the
+single-body-statement and no-locals rules for the first cut; a helper with
+local variables stays uninlined until those restrictions are relaxed later.
 
 Saving: about 8-10% of screen construction directly (two staged calls per cell in
-a redraw loop), and it is the precondition for the upper range of P7b.
+a redraw loop).
 
 Conditions: no recursion, no address-taken subroutines, and a size cap. Note
 that `TestCompilerOnExamples` asserts exact output sizes per example
@@ -806,6 +432,13 @@ shift those values; expect to update them and attribute each delta.
 Tests: inliner unit tests for 2- and 3-parameter subs on 6502, for a call site
 with a side-effecting argument (must not inline), and for the existing
 single-parameter paths (must not regress).
+
+Deferred: in the current examples only one subroutine would become newly
+eligible on 6502 (`examples/maze.p8:308 celladdr`, called 31 times), and none in
+the cx16 or c64 examples. The 8-10% saving is an unmeasured estimate that also
+requires relaxing the no-locals and direct-memory-write address rules for the
+plan's own `plot` helper, so the benefit from lifting only the parameter limit
+is smaller than the estimate.
 
 ---
 
@@ -819,25 +452,13 @@ are measured.
 | step | changes | expected effect | risk |
 |---|---|---|---|
 | 0 | today | 100% (reference) | - |
-| 1 | P9 | no change; the problem becomes visible | none |
-| 2 | P1, P4 | about 12% faster | low, local codegen |
-| 3 | P3 | up to 7% | low |
-| 4 | P2 | nothing for `@(...)` code; large for array-based drawing | low |
-| 5 | P8 | about 1-2% here, more in condition-heavy code | low |
-| 6 | P5 | about 4% | medium: calling convention |
-| 7 | P7a | about 20% faster (bulk fill loops) | medium: ZP budget |
-| 8 | P11 | about 8-10% faster, opens P7b | medium: inliner rules |
-| 9 | P7b | about 12% faster again (cell-by-cell drawing) | medium |
-| 10 | P10 | a further 20-30% on bulk fills (stretch) | high |
+| 1 | P5 | about 4% (deferred) | medium: calling convention |
+| 2 | P7a | about 20% (deferred) | medium: ZP budget |
+| 3 | P11 | about 8-10% (deferred) | medium: inliner rules |
 
-Cumulative if everything except the stretch lands: roughly 45-50% faster, with
-the unchanged source. The hand-rewritten equivalent measured 2.0x, so the two
-numbers are consistent.
-
-Steps 1 to 4 are local and independently testable, and should be done first
-because they are cheap and carry no design risk. Steps 7 to 9 are the ones that
-matter: they give the address a representation, which is the only way the
-difference becomes general rather than case-by-case.
+All remaining compiler proposals are deferred. The hand-rewritten equivalent
+measured 2.0x, so the estimates are in the right order of magnitude if they
+were ever reconsidered.
 
 ---
 
@@ -874,7 +495,7 @@ Acceptance criteria per proposal:
   sizes is attributed (rebuild with the change reverted and diff the two
   generated `.asm` files, as the project notes recommend).
 
-Additional requirement for P5, P7 and P11: they change calling conventions,
+Additional requirement for P5, P7a and P11: they change calling conventions,
 optimiser behaviour, or add compiler-managed state, so they need the full test
 suite, not just this workload.
 
@@ -888,7 +509,7 @@ suite, not just this workload.
   order matters, and there is no `volatile` qualifier to protect them. The
   existing asm passes enforce this with `machine.isIOAddress` and
   `looksLikeIOAddress`; new passes must use the same guards.
-- **Zero page pressure is the binding constraint for P7.** 14 free bytes on C64
+- **Zero page pressure is the binding constraint for P7a.** 14 free bytes on C64
   with `basicsafe`, only three 2-byte slots beyond scratch. Prefer one shared
   reloadable cache slot over per-routine state, and fall back cleanly when the
   pool is exhausted. Losing a promotion is expensive: moving two cursors from
@@ -902,14 +523,12 @@ suite, not just this workload.
   attribute each delta rather than bulk-updating.
 - **Open question: how much should the compiler spend to avoid the poke
   syntax?** Fixed-address page arrays already reach 5 to 6 cycles per store and
-  need no compiler work; a better diagnostic plus P4 may be enough to steer
-  users there, with P7 and P10 as the deeper fixes.
-- **P3 after P4.** P4 handles byte-indexed pairs as absolute-indexed accesses;
-  P3 remains useful for word offsets and is implemented for that case.
+  need no compiler work; a better diagnostic may be enough to steer users there,
+  with P7a as the deeper fix.
 - **Open question: is the 256-byte cap on byte arrays load bearing?** If it
-  exists only because of the 8-bit index, P4 makes it less relevant; if it
-  exists for layout reasons, a memory-mapped array spanning pages would need its
-  own dispatch strategy, which is effectively P10 in data form.
+  exists only because of the 8-bit index, the memory-regions proposal in
+  Appendix C makes it less relevant; if it exists for layout reasons, a
+  memory-mapped array spanning pages would need its own dispatch strategy.
 
 ---
 
@@ -942,21 +561,16 @@ Supporting facts, all measured:
   cells pay two staged calls.
 - Argument staging: two byte arguments use A and Y; three or more use one static
   cell per argument at 8 cycles each.
-- `pha`/`pla` around the pointer build is emitted only for constant store values.
-- Constant multiply by 10 becomes a call to a shift-and-add helper: 12 cycles of
-  call plus about 20, where the inline expansion is about 26 total.
-- A comparison with three terms in a `while` condition costs about 120 cycles per
-  evaluation because each term is materialised as 0/1.
 - Addressing-mode costs per store: 26 (constant base plus ZP word), 28 (BSS
   word), 29 (byte index, with stack save), 10 (zero page cursor), 8 (zero page
   cursor plus constant below 256), 11 (fixed-address array, 8-bit index), 5
   (ideal absolute index).
 
 For reference only, not part of this plan: rewriting the *source* to use zero
-page cursors, fixed-address page arrays and branch-chained conditions reaches
-about 110,000 cycles for the same screen, with byte-identical output. That is
-2.0x, and it is the practical upper bound of what the proposals above are trying
-to achieve without any source change.
+page cursors and fixed-address page arrays reaches about 110,000 cycles for the
+same screen, with byte-identical output. That is 2.0x, and it is the practical
+upper bound of what the proposals above are trying to achieve without any source
+change.
 
 ---
 
@@ -967,38 +581,24 @@ compiling test programs with the local build.
 
 | id | verified state | where |
 |---|---|---|
-| P1 | IMPLEMENTED: numeric constant bases reload constant stores after pointer setup without `pha`/`pla` | `AssignmentAsmGen.kt:660-666,668-748`; `PrimitiveAssignmentsGen.kt:1654-1761,2013-2122`; `TestExecution6502.kt` |
-| P2 | IMPLEMENTED: removes repeated index and constant loads across safe absolute-indexed stores | `AsmOptimizer.kt:511-560`; `TestAsmOptimizer.kt` |
-| P3 | IMPLEMENTED: adjacent same-offset direct stores reuse one scratch pointer | `AsmGen.kt`; `AssignmentAsmGen.kt`; `TestExecution6502.kt` |
-| P4 | IMPLEMENTED: numeric-base byte-indexed reads and stores use absolute indexing; zero-page bases retain pointer lowering | `PrimitiveAssignmentsGen.kt:2055-2095`; `AssignmentAsmGen.kt:573-605`; `TestExecution6502.kt` |
-| P5 | two-argument cliff confirmed | `FunctionCallAsmGen.kt:29-38,212-244,242`; `ProgramAndVarsGen.kt:564-594,592`; `technical.rst:407-432` |
-| P6 | REJECTED: inline shift-add is 8-10 cycles faster but ~7 bytes larger per site; the `jsr` to the 13 table constants stays | `AsmGen.kt:56,60`; `BinaryOpAssignmentsGen.kt:457-536`; `ConstMultiply.kt:17-18,25` |
-| P7a | not implemented; only 14 free ZP bytes, three 2-byte slots | `VariableAllocator.kt:49-121,137-170`; `AstPreprocessor.kt:308-317`; `TestZeropageAllocation.kt:119,181-185` |
-| P7b | not implemented; blocked on inlining or on a callee-side cache | as P7a, plus `Inliner.kt:283-319` |
-| P8 | IMPLEMENTED: compound if conditions branch-chain in the classic 6502 backend; `TestExecution6502.kt` covers byte/word/long/BIT-test/goto paths and an assembly check covers floats | `IfElseAsmGen.kt:87-225` (`chainCondition`, `cloneComparison`); `IRCodeGen.kt:1501-1542` |
-| P9 | IMPLEMENTED: warns on slow 6502 direct memory stores; `-ignorefootguns` suppresses it | `AstChecker.kt:2672-2733`; `TestAstChecks.kt` |
-| P10 | not implemented | - |
-| P11 | inliner exists and is on by default, but 6502 is limited to one parameter | `Inliner.kt:166-186,271-346,283-319`; `Extensions.kt:60-62`; grammar `:362,:379` |
+| P5 | DEFERRED: two-argument cliff remains; extra register save/restores outweigh the gain | `FunctionCallAsmGen.kt:29-38,212-244,242`; `ProgramAndVarsGen.kt:564-594,592`; `technical.rst:407-432` |
+| P7a | DEFERRED: rare in examples (1/183 files, 0 hot loops); only 14 free ZP bytes on C64, three 2-byte slots | `VariableAllocator.kt:49-121,137-170`; `AstPreprocessor.kt:308-317`; `TestZeropageAllocation.kt:119,181-185` |
+| P11 | DEFERRED: inliner exists and is on by default, but 6502 is limited to one parameter; only 1 eligible sub in examples (`maze.celladdr`, 31 call sites) | `Inliner.kt:166-186,271-346,283-319`; `Extensions.kt:60-62`; grammar `:362,:379` |
 
 Two further facts that affect planning:
 
 - The assembly optimiser runs for all 6502 targets whenever optimisations are
   enabled (`AsmGen.kt:124-132`) and is only disabled globally by `-noopt`; there
   is no per-pass switch.
-- Its test suite is `codeGenCpu6502/test/TestAsmOptimizer.kt` (109 cases,
-  including every `canDropIndexReload` guard and P2 regressions).
+- Its test suite is `codeGenCpu6502/test/TestAsmOptimizer.kt`.
 
 Behavioural checks run while verifying (compiled with the local build, target
 c64, assembly inspected):
 
 | check | result |
 |---|---|
-| `@(BASE + (ubyte)) = v` | scratch rebuild with `pha`/`pla`, 29 cycles |
 | `uword base` in zero page, `base[i] = v` | `ldy i / lda #v / sta (base),y`, 10 cycles |
 | `uword base` outside zero page, `base[i] = v` | copy to scratch then `sta (scratch),y`, 22 cycles |
-| `base[w] = v` with a uword index | scratch rebuild, index low byte in Y, 26 cycles |
-| page arrays, `page0[i] = v` and `page1[i] = v` | `ldy i / lda #v` emitted twice; nothing hoisted |
-| `ubyte_var * 10` | `jsr prog8_math.mul_byte_10`, not the inline expansion |
 | `-newcodegen`, page array store | `storex.b` / `sta $0400,x` (the new backend has the instruction) |
 | `-newcodegen`, `@(const + var) = v` | `storei.b` through a fixed zero page pointer at `$04` |
 
@@ -1122,7 +722,7 @@ Proposal:
 3. Warn when such a variable misses ZP, naming the fix (`@zp`, or a region).
 
 This turns a luck-dependent outcome into a documented contract with a visible
-warning. See P7/P9 above for the compiler side.
+warning. See P7a above for the compiler side.
 
 ### 4. What this removes
 
@@ -1139,7 +739,7 @@ per access does not matter.
 ### 5. Migration
 
 - Existing `@(...)` code compiles exactly as today. Opt-in by declaration.
-- The P9 lint becomes a migration aid: "this access could be a region".
+- A lint check can become a migration aid: "this access could be a region".
 - Docs guidance: name buffers, then never mention their address again.
 - Lifting the length cap is source-compatible; word indices on regions are
   additive (an error today).
@@ -1172,8 +772,8 @@ target-specific source needed.
 
 ### 8. Alternatives considered
 
-- Codegen-only fix (`@(const + ubyte)` becomes absolute indexed). Cheapest,
-  still worth doing (P4), but the base stays anonymous so word offsets and
+- Codegen-only fix (`@(const + ubyte)` becomes absolute indexed): byte-indexed
+  accesses already do this, but the base stays anonymous so word offsets and
   scanning get no help, and users must still know which spelling is fast.
 - Addressing-mode suffix on `@`, e.g. `@[i]`. Renames the problem.
 - First-class cursor type. `uword` + `@(p)` already lowers to the optimal
