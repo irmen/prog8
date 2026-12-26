@@ -1768,6 +1768,40 @@ _after:
                     }
                 }
             } else if(parent is BinaryExpression && parent.operator==".") {
+                if(parent.left === deref) {
+                    // (p[i]^^).field, (p[i]^^).field[j], (p[i]^^).field^^  -->  extend the dereference chain
+                    val chain = deref.chain.toMutableList()
+                    var lastDeref = false
+                    var node: Node = deref
+                    while(true) {
+                        val dot = node.parent as? BinaryExpression
+                        if(dot==null || dot.operator!="." || dot.left!==node) break
+                        when(val right = dot.right) {
+                            is IdentifierReference -> right.nameInSource.forEach { chain.add(it to null) }
+                            is ArrayIndexedExpression -> {
+                                val id = right.plainarrayvar
+                                if(id==null || right.nestedArray!=null || right.pointerderef!=null)
+                                    return noModifications
+                                val names = id.nameInSource
+                                names.dropLast(1).forEach { chain.add(it to null) }
+                                chain.add(names.last() to right.indexer)
+                            }
+                            is PtrDereference -> {
+                                right.chain.forEach { chain.add(it to null) }
+                                lastDeref = right.derefLast
+                            }
+                            else -> return noModifications
+                        }
+                        node = dot
+                    }
+                    val combined = ArrayIndexedPtrDereference(chain, lastDeref, parent.position)
+                    val outer = node.parent
+                    if(outer is AssignTarget && outer.dotExpression===node) {
+                        val newTarget = outer.copy(arrayIndexedDereference = combined, dotExpression = null)
+                        return listOf(AstReplaceNode(outer, newTarget, outer.parent))
+                    }
+                    return listOf(AstReplaceNode(node, combined, outer))
+                }
                 val left = parent.left as? IdentifierReference
                 val right = parent.right as? ArrayIndexedPtrDereference
                 if(left!=null && right!=null) {
@@ -1857,6 +1891,9 @@ _after:
             base = base.left
         }
         fields.reverse()
+        // a parenthesized indexed dereference base like (p[i]^^).field is folded by after(ArrayIndexedPtrDereference)
+        if (base is ArrayIndexedPtrDereference)
+            return noModifications
 
         // Evaluate the base expression exactly once into a temporary variable, so that the
         // base is desugared in its own normal assignment context and the address computation

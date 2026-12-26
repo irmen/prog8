@@ -1953,6 +1953,51 @@ main {
         }
     }
 
+    test("parenthesized indexed dereference base works as expression and assignment target on VM") {
+        val src=$$"""
+%zeropage basicsafe
+main {
+    struct Node {
+        ^^uword q
+        uword[4] vals
+        uword x
+    }
+
+    sub start() {
+        uword[4] backing
+        uword[4] backing2
+        ^^Node arena = memory("arena", 64, 0)
+        arena.q = &backing
+        arena[1].q = &backing2
+        arena[1]^^.vals[1] = 999
+        arena[1]^^.q[2] = 333
+
+        uword a = (arena[1]^^).vals[1]
+        (arena[1]^^).x = 5
+        (arena[1]^^).x += 7
+        uword b = (arena[1]^^).x
+        uword c = (arena[1]^^).q[2]
+        ^^uword qp = (arena[1]^^).q^^
+        uword d = qp[2]
+
+        ; verify the writes landed, independent of struct layout details
+        if a != 999 { sys.exit(7) }
+        if b != 12 { sys.exit(8) }
+        if c != 333 { sys.exit(9) }
+        if d != 333 { sys.exit(10) }
+
+        ; success marker (exit status is not observable through VmRunner)
+        pokew($4400, $c0ba)
+        sys.exit(0)
+    }
+}"""
+        val result = compileText(VMTarget(), false, src, outputDir)!!
+        val virtfile = result.compilationOptions.outputDir.resolve(result.compilerAst.name + ".p8ir")
+        VmRunner().runAndTestProgram(virtfile.readText(), true) { vm ->
+            vm.memory.getUW(0x4400u).toInt() shouldBe 0xc0ba      // all in-program checks passed
+        }
+    }
+
     test("implicit indexed-base field write stores to correct address on VM") {
         val src=$$"""
 %zeropage basicsafe

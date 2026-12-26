@@ -34,6 +34,13 @@ Structs and Pointers
         np[2]^^.s[0] = 9999
         uword value = np[2]^^.s[0]
 
+    The explicit indexed dereference can also be wrapped in parentheses, for reading and writing
+    a field, and for reading an indexed field::
+
+        (np[2]^^).field = 9999
+        (np[2]^^).field += 1
+        uword value = (np[2]^^).s[0]
+
     To save a repeated pointer calculation when assigning multiple fields,
     break up the expression in multiple steps::
 
