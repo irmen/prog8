@@ -161,7 +161,7 @@ sub  str2word(str string) -> word {
         ii++
     }
     if negative
-        return 0 - result as word
+        return -(result as word)
     return result as word
 }
 
