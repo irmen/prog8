@@ -47,7 +47,7 @@ The most interesting borrowable items are ranked at the end.
 | Front end | Typed Pascal AST, many AST passes | Compiler AST -> Simple AST -> IR (`codeGenIntermediate`) |
 | Optimizers | AST passes (`optcall`, `optconstprop`, `optcse`, `optloop`, `optdeadstore`, `opttail`, ...), WPO feedback | AST passes (`ConstantFoldingOptimizer`, `Inliner`, `StatementOptimizer`, `UnusedCodeRemover`), `IRPeepholeOptimizer` (20 distinct code-chunk rewrites plus loop-counter optimization), `IRUnusedCodeRemover` |
 | Codegen | Node codegen -> HLCG -> low-level `cg68k` -> assembly list | IR -> `M68kCodeGenerator` -> M68k-specific `StackFrameLayout`, `M68kRegisterAllocator`, `AsmGen` |
-| Register allocation | Generic `rgobj.pas` graph coloring with m68k hooks in `rgcpu.pas`, all register classes | `M68kRegisterAllocator` greedy coloring, callee-saved pool only |
+| Register allocation | Generic `rgobj.pas` graph coloring with m68k hooks in `rgcpu.pas`, all register classes | `M68kRegisterAllocator` greedy coloring with `LOADR` copy coalescing, callee-saved pool only |
 | Assembly optimization | Four-phase `TAOptObj` peephole framework, m68k passes in `aoptcpu.pas` | `AsmOptimizer.kt`, 26 named m68k rewrite helpers; most run in a fixpoint loop |
 | Assembler | GNU `as` or `vasm` (`ag68kgas.pas`, `ag68kvasm.pas`) | `vasm` only (`vasmm68k_mot`) |
 | Optimization control | `-O1`..`-O4`, `-Os`, `-Oo<switch>`, WPO `-Ow`/`-OW` | `-optimize` on/off (`-noopt`) |
@@ -227,7 +227,11 @@ callee, and a size guard verifies stack argument agreement.
 
 - Intraprocedural chunk-granular liveness (`allocateSubroutine`, lines 206-480) and
   instruction-granular interference cliques within chunks.
-- Greedy coloring in descending interference degree (around lines 447-459).
+- Greedy coloring in descending interference degree (around lines 447-459), biased toward
+  an already-colored copy partner's register. Coalescing handles same-class,
+  width-compatible `LOADR` copies whose source dies at the copy; the dead-source copy
+  pair edge is omitted from interference. AsmOptimizer drops the resulting data self-moves
+  when flags are proven dead without crossing calls or returns.
 - Only the callee-saved pool: `d2-d6`, `a2-a4` (`a6` only on non-Amiga targets),
   `fp2-fp7` (`AsmGen.kt:28-30`, `RegisterAllocator.kt:56-60`). `d0/d1/a0/a1/fp0/fp1` are
   reserved scratch (`M68kRegisterConvention.CALLER_SAVED`, `AsmGen.kt:39`); `d7` is the
@@ -235,9 +239,10 @@ callee, and a size guard verifies stack argument agreement.
   pointer (`AsmGen.kt:41-45`).
 - Hints for `PREFER_ADDRESS`, return-value class pinning, fixed-register call-boundary
   metadata (`fixedBoundaryEffects`, lines 87-113), and immediate-call-argument forwarding.
-- Limits: no caller-saved registers in the pool, no move coalescing, no spill-cost model,
-  no recoloring, no live-range splitting, and no spill-to-operand rewriting (an uncolored
-  vreg stays in its frame slot or static regfile).
+- Limits: no caller-saved registers in the pool, no general Chaitin-Briggs coalescing
+  beyond dead-source `LOADR` pairs, no spill-cost model, no recoloring, no live-range
+  splitting, and no spill-to-operand rewriting (an uncolored vreg stays in its frame slot
+  or static regfile).
 - Spill slots are appended to the A5 frame by `appendSpillSlotsToFrame()` in
   `M68kCodeGenerator.kt:125-168`.
 
@@ -251,7 +256,11 @@ callee, and a size guard verifies stack argument agreement.
    ordinary Prog8 calls because the pool excludes them), plus accounting for the `d0` cache,
    scratch registers and call argument registers. FPC's per-class allocator is a working
    reference.
-2. **Move coalescing** for `LOAD`/`STOREM`/`LOADR` chains.
+2. **Move coalescing** for `LOAD`/`STOREM`/`LOADR` chains. **Done for `LOADR`**:
+   same-class width-compatible copies with a dead source are coalesced via biased coloring,
+   and the resulting flag-dead data self-moves are removed in `AsmOptimizer`. Amiga1200
+   example sizes: 444,676 -> 442,364 bytes (-2,312 across 39/40 files), with 1,112 fewer
+   asm instruction lines. `LOAD`/`STOREM` chain coalescing is not separately implemented.
 3. **Spill-cost / execution-weight heuristic** (loop x8, branch /2) for coloring and spill
    selection.
 4. **Spill operand folding** in `AsmGen`: FPC's `do_spill_replace` allowed-opcode list is
@@ -430,12 +439,16 @@ means a cross-pipeline change or substantial correctness work.
    - This should reduce `movem` save/restore in small functions and reduce spills.
      FPC's `rgobj.pas` plus `cgcpu.pas:252-280` is the reference implementation.
 
-3. **Add move coalescing and execution-weight-guided spill costs. Effort: medium-high
-   for either change; high combined.** Combining allocator changes makes interactions
-   harder to validate.
-   - Coalesce `LOAD`/`STOREM`/`LOADR` move chains.
+3. **Add move coalescing [DONE for `LOADR`] and execution-weight-guided spill costs.
+   Effort: medium-high for either change; high combined.** Combining allocator changes
+   makes interactions harder to validate.
+   - Move coalescing [DONE]: coalesce same-class, width-compatible dead-source `LOADR`
+     copies by omitting their copy interference edge and biasing coloring to the copy
+     partner's register; `AsmOptimizer` removes the resulting data self-moves only when
+     flags are proven dead without crossing calls or returns. Amiga1200 example sizes:
+     444,676 -> 442,364 bytes (-2,312 across 39/40 files; 1,112 fewer asm instructions).
    - Use FPC's execution-weight heuristic (loop body x8, `if` branch /2, `case` /label
-     count) to prefer keeping hot values in registers.
+     count) to prefer keeping hot values in registers. [Still open]
 
 4. **Add spill-to-operand folding in `AsmGen`. Effort: medium-high.** Each folded opcode
    needs legality checks for operand direction, size, and addressing mode, plus tests for
@@ -478,7 +491,7 @@ means a cross-pipeline change or substantial correctness work.
    | `optimizeMoveqWordForm` | `move.w #N,dK` to `moveq #N,dK` when safe. |
    | `optimizeConstOperateFold` | Fold `move #N` plus an operation into the immediate form. |
    | `optimizeRedundantMovePair` | Drop duplicate or mirrored consecutive moves. |
-   | `optimizeMoveSelfNoOps` | Drop `movea`/`exg` with identical operands. |
+   | `optimizeMoveSelfNoOps` | Drop `movea`/`exg` with identical operands, and data self-moves whose flags are dead (strict call/return barriers). |
    | `optimizeSwapBack` | Drop the second `move dA,dB` / `move dB,dA` pair. |
    | `optimizeStoreReloadToRegCopy` | Replace a store/reload from the same location with a register copy. |
    | `optimizeCmpZeroToTst` | `cmp #0`/`cmpi #0` to `tst`. |

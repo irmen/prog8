@@ -291,19 +291,23 @@ complexity/impact.
 
 ## Assembly codegen improvements
 
-### A.6 Frame-slot traffic and the base-pointer clobber [STILL TODO - high complexity]
+### A.6 Frame-slot traffic and the base-pointer clobber [PARTIAL - copy coalescing DONE]
 - The six sorting routines contain 112 frame-slot loads and 15 stores; the hot
   ones are reloaded per statement and per loop test.
 - Concrete cause: the element address is computed *into* a2, clobbering the
   base pointer a2 already holds, so the base is reloaded (`move.l 10(a5),d6`)
   before every access. Keeping the base in one An and the target in another
   removes the reload.
-- Also: the double `loadr.w` (`move.w d3,d2` / `move.w d3,d4` for the same
-  vreg value) needs copy coalescing in the allocator.
-- **Status: STILL TODO.** Not a peephole pass. Requires changes to the m68k
-  code generator's register allocation and address computation. Days-to-weeks,
-  risks regressions across all m68k programs. Cannot be closed by AsmOptimizer
-  passes alone.
+- The double `loadr.w` (`move.w d3,d2` / `move.w d3,d4` for the same vreg value)
+  is fixed by allocator copy coalescing [DONE]: same-class width-compatible
+  `LOADR` copies with a dead source share a register, and `AsmOptimizer` drops
+  the resulting data self-moves when flags are dead. Amiga1200 example sizes:
+  444,676 -> 442,364 bytes (-2,312 across 39/40 files; 1,112 fewer asm lines).
+- **Status: PARTIAL.** Copy coalescing is done; the base-pointer clobber and
+  remaining frame-slot reloads are STILL TODO. That part is not a peephole pass;
+  it requires changes to the m68k code generator's register allocation and
+  address computation. Days-to-weeks, risks regressions across all m68k
+  programs. Cannot be closed by AsmOptimizer passes alone.
 
 ### A.7 Constant indexed store as an immediate [DONE]
 - **Done.** `LOAD` immediate definitions feeding `STOREX`/`STOREI` are emitted

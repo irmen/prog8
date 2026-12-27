@@ -568,25 +568,16 @@ private fun optimizeMoveqWordForm(lines: MutableList<String>, filtered: List<Ind
             if (mnemonic in controlTransfers) { break }
             if (nextLine.trimStart().startsWith(';')) { continue }
 
-            // Does this instruction fully write dK? (kills liveness)
-            // Full writes: move.l, moveq, clr.l, and.l/or.l/eor.l/add.l/sub.l/etc with dK as dest
-            val fullWritePattern = Regex("""\b(move\.l|moveq|clr\.l|and\.l|or\.l|eor\.l|add\.l|sub\.l|mulu\.l|muls\.l|divu\.l|divs\.l)\s+.*,\s*${Regex.escape(dst)}\b""")
-            if (fullWritePattern.containsMatchIn(nextInstr.lowercase())) { break }
-            // Also move.w/move.b/moveq with dK as dest is NOT a full write (only low bits)
-            // But move.l/moveq/clr.l are full writes (handled above)
+            // Does this instruction fully overwrite dK without reading it?
+            // A self-move or read-modify-write still observes the old upper bits.
+            if (nextLine.fullyDefinesDataRegister(dst)) { break }
 
             // Check for longword read of dK
-            // A .l instruction that mentions dK (as source or in a read context)
+            // A .l instruction that mentions dK as a source/read context is unsafe.
             val nextInstrLower = nextInstr.lowercase()
             if (nextInstrLower.contains(".l") && nextInstrLower.contains(dst)) {
-                // But exclude if dK is only in the destination position of a full write (already handled above)
-                // Check if it's a read: dK appears not just as the destination of a full write
-                val parts2 = nextInstrLower.split(',', limit = 2)
-                val isDestOnly = parts2.size == 2 && parts2[1].trim() == dst && fullWritePattern.containsMatchIn(nextInstrLower)
-                if (!isDestOnly) {
-                    safe = false
-                    break
-                }
+                safe = false
+                break
             }
         }
 
@@ -686,9 +677,11 @@ private fun optimizeConstOperateFold(lines: List<String>, filtered: List<Indexed
             if (!Regex("""\b${Regex.escape(reg.lowercase())}\b""").containsMatchIn(low))
                 continue
             val ops = text.instructionOperands()?.let(::splitOperands) ?: break@scan
+            val srcMentionsReg = ops.size == 2 && ops[0].regTokensMention(reg.lowercase())
             val kill = when {
-                mn.startsWith("moveq") && ops.size == 2 && sameOperand(ops[1].trim(), reg) -> true
-                (mn == "move.l" || (!writtenLong && mn == "move.$secondSize")) && ops.size == 2 && sameOperand(ops[1].trim(), reg) -> true
+                mn.startsWith("moveq") && ops.size == 2 && !srcMentionsReg && sameOperand(ops[1].trim(), reg) -> true
+                (mn == "move.l" || (!writtenLong && mn == "move.$secondSize")) && ops.size == 2 &&
+                        !srcMentionsReg && sameOperand(ops[1].trim(), reg) -> true
                 mn == "clr.$secondSize" && ops.size == 1 && sameOperand(ops[0].trim(), reg) -> true
                 else -> false
             }
@@ -770,11 +763,12 @@ private fun optimizeRedundantMovePair(linesBy: List<List<TrimmedLine>>): List<Mo
     return mods
 }
 
-/** Single-line true no-ops: `movea.S aN,aN` (flag-free) and `exg r,r` (no flags). */
+/** True no-ops: `movea.S aN,aN` and `exg r,r` (flag-free), or a data `move.S dN,dN` whose flags are dead. */
 private fun optimizeMoveSelfNoOps(filt: List<IndexedValue<String>>): List<Modification> {
     val mods = mutableListOf<Modification>()
-    for ([index, line] in filt) {
-        val instr = line.instructionPart().trim().lowercase()
+    for ([pos, entry] in filt.withIndex()) {
+        val index = entry.index
+        val instr = entry.value.instructionPart().trim().lowercase()
         if (instr.startsWith("movea.")) {
             val ops = instr.instructionOperands()?.let(::splitOperands) ?: continue
             if (ops.size != 2) continue
@@ -787,6 +781,15 @@ private fun optimizeMoveSelfNoOps(filt: List<IndexedValue<String>>): List<Modifi
             if (ops.size != 2) continue
             if (sameOperand(ops[0].trim(), ops[1].trim()))
                 mods.add(Modification(index, true, null))
+        } else if (instr.startsWith("move.")) {
+            val ops = instr.instructionOperands()?.let(::splitOperands) ?: continue
+            if (ops.size != 2) continue
+            val src = ops[0].trim()
+            val dst = ops[1].trim()
+            if (!src.isDataReg() || !dst.isDataReg()) continue
+            if (!sameOperand(src, dst)) continue
+            if (!flagsDeadForSelfMoveAfter(filt, pos + 1)) continue
+            mods.add(Modification(index, true, null))
         }
     }
     return mods
@@ -873,7 +876,7 @@ private fun String.zeroExtendFlagDecision(): FlagDecision {
             val dst = pair[1].trim().lowercase()
             when {
                 dst == "sr" || dst == "ccr" -> FlagDecision.Overwritten
-                src == "sr" -> FlagDecision.Unsafe
+                src == "sr" || src == "ccr" -> FlagDecision.Unsafe
                 dst.matches(Regex("a[0-7]")) -> FlagDecision.Continue
                 else -> FlagDecision.Overwritten
             }
@@ -885,6 +888,7 @@ private fun String.zeroExtendFlagDecision(): FlagDecision {
             else if (base in nFlagOverwriters) FlagDecision.Overwritten
             else FlagDecision.Unsafe
         }
+        base in shiftFlagOps -> if (overwritesAllFlags()) FlagDecision.Overwritten else FlagDecision.Unsafe
         base in nFlagOverwriters -> FlagDecision.Overwritten
         base in nFlagOpaque -> FlagDecision.Continue
         else -> FlagDecision.Unsafe
@@ -905,12 +909,22 @@ private fun String.overwritesAllFlags(): Boolean {
     if (base == "move") {
         val ops = instr.operandsList() ?: return false
         if (ops.size != 2) return false
+        if (ops[0].trim().lowercase() in setOf("sr", "ccr")) return false
         return !ops[1].lowercase().isAddressReg()
     }
     if (base in setOf("add", "sub", "addq", "subq")) {
         val ops = instr.operandsList() ?: return false
         if (ops.size == 2 && ops[1].trim().lowercase().isAddressReg()) return false
         return true
+    }
+    if (base in shiftFlagOps) {
+        val ops = instr.operandsList() ?: return false
+        if (ops.size == 1) return true
+        if (ops.size != 2) return false
+        val count = ops[0].trim()
+        if (!count.startsWith("#")) return false
+        val value = parseImmediate(count) ?: return false
+        return value in 1..8
     }
     return base in allFlagOverwriters
 }
@@ -949,13 +963,20 @@ private fun String.isFlagPreservingOpaque(): Boolean {
     return false
 }
 
+private fun flagsDeadAfter(filt: List<IndexedValue<String>>, pos: Int): Boolean =
+    flagsDeadAfter(filt, pos, callsClobberFlags = true)
+
+/** Stricter variant for a removable flag-setting move: a call may read the
+ *  incoming flags and rts may return them, so neither makes them dead. */
+private fun flagsDeadForSelfMoveAfter(filt: List<IndexedValue<String>>, pos: Int): Boolean =
+    flagsDeadAfter(filt, pos, callsClobberFlags = false)
+
 /**
  * True when every fall-through path from filtered position [pos] overwrites N/Z/V/C
- * (or returns/calls, which clobber them) before any flag reader. Labels and unknown
- * transfers are conservative (not dead). Used when removing flag-setting moves whose
- * replacement (ADDA/PEA) leaves the CCR untouched.
+ * before any flag reader. Returns and calls are barriers unless the caller states
+ * calls clobber flags. Labels and unknown transfers are not dead.
  */
-private fun flagsDeadAfter(filt: List<IndexedValue<String>>, pos: Int): Boolean {
+private fun flagsDeadAfter(filt: List<IndexedValue<String>>, pos: Int, callsClobberFlags: Boolean): Boolean {
     var cur = pos
     var steps = 0
     while (cur < filt.size && steps < 32) {
@@ -964,8 +985,8 @@ private fun flagsDeadAfter(filt: List<IndexedValue<String>>, pos: Int): Boolean 
         val base = line.mnemonic()
         if (base in conditionBranches || base in dbccBranches) return false
         if (line.isFlagReadingScc()) return false
-        if (base in setOf("rts", "rtr", "rte")) return true
-        if (base in setOf("bsr", "jsr")) return true
+        if (base in setOf("rts", "rtr", "rte")) return false
+        if (base in setOf("bsr", "jsr")) return callsClobberFlags
         if (base == "bra" || base == "jmp" || base == "trap" || base == "trapv" || base == "chk" || base == "illegal") return false
         if (line.overwritesAllFlags()) return true
         if (line.isFlagPreservingOpaque()) { cur++; steps++; continue }

@@ -32,25 +32,28 @@ internal val controlTransfersNoConditionals: Set<String> = unconditionalTransfer
 /** Instruction mnemonics that unconditionally write the N flag (and Z/C), so the earlier state is gone. */
 internal val nFlagOverwriters = setOf(
     "move", "moveq", "clr", "tst", "cmp", "cmpa", "cmpi", "cmpm",
-    "add", "sub", "addi", "subi", "addq", "subq", "addx", "subx",
+    "add", "sub", "addi", "subi", "addq", "subq",
     "and", "andi", "or", "ori", "eor", "eori",
-    "asl", "asr", "lsl", "lsr", "rol", "ror", "roxl", "roxr",
-    "neg", "negx", "not", "ext", "swap", "tas",
+    "neg", "not", "ext", "swap", "tas",
     "mulu", "muls", "mulsl", "divu", "divs", "divsl", "chk"
 )
+
+/** Shift/rotate mnemonics whose register-count form preserves CCR when the count is 0;
+ *  immediate counts 1..8 and the one-operand memory form overwrite all flags. */
+internal val shiftFlagOps = setOf("asl", "asr", "lsl", "lsr", "rol", "ror")
 
 /** Instruction mnemonics that define all four condition flags (N, Z, V, C) from their own result
  *  on every CPU and do not read any of them, so an earlier flag write cannot be observed. `mulu`,
  *  `muls`, `divu`, `divs` and `chk` are excluded: N/Z are undefined for the multiplies on 68000.
  *  `add`/`sub`/`addq`/`subq` are excluded because their ADDA/SUBA forms (address-register
  *  destination) leave the CCR untouched; their data-register forms are handled explicitly in
- *  the callers that need operand-aware classification. */
+ *  the callers that need operand-aware classification. `addx`/`subx`/`negx` and `roxl`/`roxr`
+ *  are excluded because they read incoming X (and Z) for their result or cumulative zero flag. */
 internal val allFlagOverwriters = setOf(
     "move", "moveq", "clr", "tst", "cmp", "cmpa", "cmpi", "cmpm",
-    "addi", "subi", "addx", "subx",
+    "addi", "subi",
     "and", "andi", "or", "ori", "eor", "eori",
-    "asl", "asr", "lsl", "lsr", "rol", "ror", "roxl", "roxr",
-    "neg", "negx", "not", "ext", "swap", "tas"
+    "neg", "not", "ext", "swap", "tas"
 )
 
 /** Instruction mnemonics that leave the N flag untouched and do not read it: the fall-through

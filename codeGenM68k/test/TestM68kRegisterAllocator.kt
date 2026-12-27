@@ -1327,6 +1327,57 @@ class TestM68kRegisterAllocator : FunSpec({
         alloc[VirtualRegister.int(9)] shouldNotBe alloc[VirtualRegister.int(1)]
     }
 
+    test("loadr copy with a dead source coalesces onto one register") {
+        val options = CompilationOptions.builder(Qemu68kTarget())
+            .output(OutputType.RAW).zeropage(ZeropageType.FLOATSAFE)
+            .compilerVersion("test").memtopAddress(0xffffu).optimize(true).build()
+        val program = IRProgram("test", IRSymbolTable(), options, DummyStringEncoder)
+        val chunk = IRCodeChunk(null, null)
+        chunk.instructions.add(IRInstructions.load(IRDataType.WORD, 1, 5))
+        chunk.instructions.add(IRInstructions.move(IRDataType.WORD, 2, 1))
+        chunk.instructions.add(
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.WORD, 2, IRMemory.direct("p8b_test.p8v_out"))
+        )
+        val sub = IRSubroutine("test.start", emptyList(), emptyList(), Position.DUMMY)
+        sub.chunks.add(chunk)
+        val block = IRBlock("test", false, IRBlock.Options(), Position.DUMMY)
+        block.children.add(sub)
+        program.blocks.add(block)
+
+        val alloc = M68kRegisterAllocator(program).allocate().mapBySub[sub]!!
+        val r1 = alloc[VirtualRegister.int(1)]
+        val r2 = alloc[VirtualRegister.int(2)]
+        (r1 != null && r2 != null) shouldBe true
+        r1 shouldBe r2
+    }
+
+    test("loadr copy with a still-live source keeps separate registers") {
+        val options = CompilationOptions.builder(Qemu68kTarget())
+            .output(OutputType.RAW).zeropage(ZeropageType.FLOATSAFE)
+            .compilerVersion("test").memtopAddress(0xffffu).optimize(true).build()
+        val program = IRProgram("test", IRSymbolTable(), options, DummyStringEncoder)
+        val chunk = IRCodeChunk(null, null)
+        chunk.instructions.add(IRInstructions.load(IRDataType.WORD, 1, 5))
+        chunk.instructions.add(IRInstructions.move(IRDataType.WORD, 2, 1))
+        chunk.instructions.add(
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.WORD, 2, IRMemory.direct("p8b_test.p8v_out1"))
+        )
+        chunk.instructions.add(
+            IRInstructions.storeMemory(Opcode.STOREM, IRDataType.WORD, 1, IRMemory.direct("p8b_test.p8v_out2"))
+        )
+        val sub = IRSubroutine("test.start", emptyList(), emptyList(), Position.DUMMY)
+        sub.chunks.add(chunk)
+        val block = IRBlock("test", false, IRBlock.Options(), Position.DUMMY)
+        block.children.add(sub)
+        program.blocks.add(block)
+
+        val alloc = M68kRegisterAllocator(program).allocate().mapBySub[sub]!!
+        val r1 = alloc[VirtualRegister.int(1)]
+        val r2 = alloc[VirtualRegister.int(2)]
+        (r1 != null && r2 != null) shouldBe true
+        r1 shouldNotBe r2
+    }
+
     test("a6 joins the address pool on qemu68k but stays reserved on Amiga") {
         fun allocateFourPointers(target: ICompilationTarget): Map<VirtualRegister, String> {
             val options = CompilationOptions.builder(target)

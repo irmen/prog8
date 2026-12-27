@@ -2158,14 +2158,96 @@ class TestInstructionSelectionOptimizations : FunSpec({
     }
 
     test("keeps a flag-setting self-move") {
-        // `move.l d0,d0` sets flags like `tst.l d0`: removing it needs a
-        // liveness proof this pass does not attempt.
+        // `move.l d0,d0` sets flags like `tst.l d0`, and the branch reads them.
         val lines = mutableListOf(
             "    move.l  d0,d0",
             "    beq     somewhere"
         )
         optimizeAssembly(lines)
         lines.any { it.contains("move.l  d0,d0") } shouldBe true
+    }
+
+    test("drops a data self-move when its flags are dead") {
+        val lines = mutableListOf(
+            "    move.l  d0,d0",
+            "    move.l  d1,d2",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.contains("move.l  d0,d0") } shouldBe false
+    }
+
+    test("keeps a data self-move before rts because flags may be returned") {
+        val lines = mutableListOf(
+            "    move.l  d0,d0",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.contains("move.l  d0,d0") } shouldBe true
+    }
+
+    test("keeps a data self-move whose flags feed a multi-precision add") {
+        val lines = mutableListOf(
+            "    move.l  d0,d0",
+            "    addx.l  d2,d3",
+            "    beq     somewhere"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.contains("move.l  d0,d0") } shouldBe true
+    }
+
+    test("keeps a data self-move when the following move reads the status register") {
+        val lines = mutableListOf(
+            "    move.l  d0,d0",
+            "    move.w  sr,d1",
+            "    beq     somewhere"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.contains("move.l  d0,d0") } shouldBe true
+    }
+
+    test("keeps a data self-move before a variable-count shift") {
+        // A register shift by 0 leaves the CCR unchanged, so the branch can still
+        // observe the self-move's flags.
+        val lines = mutableListOf(
+            "    move.l  d0,d0",
+            "    lsr.w   d1,d2",
+            "    bcs     somewhere"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.contains("move.l  d0,d0") } shouldBe true
+    }
+
+    test("keeps a data self-move before a call that may preserve flags") {
+        val lines = mutableListOf(
+            "    move.l  d0,d0",
+            "    jsr     helper",
+            "    beq     somewhere"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.contains("move.l  d0,d0") } shouldBe true
+    }
+
+    test("keeps a data self-move when a callee may read incoming flags") {
+        val lines = mutableListOf(
+            "    move.l  d0,d0",
+            "    jsr     helper",
+            "    moveq   #0,d1",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.contains("move.l  d0,d0") } shouldBe true
+    }
+
+    test("drops a data self-move before an instruction that overwrites flags") {
+        val lines = mutableListOf(
+            "    move.l  d2,d2",
+            "    move.l  d1,d3",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.contains("move.l  d2,d2") } shouldBe false
+        lines.any { it.contains("move.l  d1,d3") } shouldBe true
     }
 
     test("keeps mirrors with pointer-advancing operands") {
@@ -2485,6 +2567,21 @@ class TestInstructionSelectionOptimizations : FunSpec({
         lines.any { it.trim() == "move.l  d2,-(sp)" } shouldBe true
     }
 
+    test("keeps the pair when a self-move follows instead of killing the temp") {
+        val lines = mutableListOf(
+            "    move.l  #sym,d2",
+            "    move.l  d2,-8(a5)",
+            "    move.l  d2,d2",
+            "    movea.l  d2,a0",
+            "    jsr     helper",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trim() == "move.l  #sym,d2" } shouldBe true
+        lines.any { it.trim() == "move.l  d2,-8(a5)" } shouldBe true
+        lines.none { it.trim() == "move.l  #sym,-8(a5)" } shouldBe true
+    }
+
     test("keeps addi-form targets that cannot address An") {
         // `add.l d0,a2` is legal but `addi.l #4,a2` is not: keep the pair
         // (the `move.l #4` itself may still become `moveq` via 2.3).
@@ -2553,6 +2650,30 @@ class TestInstructionSelectionOptimizations : FunSpec({
         )
         optimizeAssembly(lines)
         lines.count { it.trimStart() == "moveq  #42,d0" } shouldBe 1
+    }
+
+    test("A5 keeps move.w when a self-move reads the longword") {
+        val lines = mutableListOf(
+            "    move.w  #42,d0",
+            "    move.l  d0,d0",
+            "    move.l  d0,d1",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trimStart() == "move.w  #42,d0" } shouldBe true
+        lines.none { it.trimStart() == "moveq  #42,d0" } shouldBe true
+    }
+
+    test("A5 keeps move.w when a read-modify-write reads the longword") {
+        val lines = mutableListOf(
+            "    move.w  #42,d0",
+            "    add.l  d0,d0",
+            "    move.l  d0,d1",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trimStart() == "move.w  #42,d0" } shouldBe true
+        lines.none { it.trimStart() == "moveq  #42,d0" } shouldBe true
     }
 
     test("A5 handles tab-separated operands") {

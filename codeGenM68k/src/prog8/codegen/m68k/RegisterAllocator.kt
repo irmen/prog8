@@ -344,6 +344,42 @@ class M68kRegisterAllocator(val program: IRProgram) {
             }
         }
 
+        val forwarded = forwardedCallArgVregs(chunks)
+
+        // Move coalescing candidates: a LOADR between vregs of the same class and
+        // compatible widths can share a register when its source dies at the copy.
+        val usedTypes = mutableMapOf<VirtualRegister, MutableSet<IRDataType>>()
+        for (chunk in chunks)
+            for (ins in chunk.instructions)
+                for (ra in ins.registerAccesses)
+                    usedTypes.getOrPut(ra.register) { mutableSetOf() }.add(ra.type)
+        val copyPairs = mutableSetOf<Pair<VirtualRegister, VirtualRegister>>()
+        val copyPartners = mutableMapOf<VirtualRegister, MutableSet<VirtualRegister>>()
+        for (chunk in chunks) {
+            for (ins in chunk.instructions) {
+                if (ins.opcode != Opcode.LOADR || ins.type == IRDataType.FLOAT) continue
+                val dst = ins.dest?.register ?: continue
+                val src = ins.srcA?.register ?: continue
+                if (dst == src || dst !in vregs || src !in vregs) continue
+                if (dst in mustSpill || src in mustSpill || dst in forwarded || src in forwarded) continue
+                if (ins.dest?.type != ins.srcA?.type) continue
+                val cls = vregClass(dst)
+                if (cls == 2 || cls != vregClass(src)) continue
+                val dstTypes = usedTypes[dst] ?: continue
+                val srcTypes = usedTypes[src] ?: continue
+                if (dstTypes != srcTypes) continue
+                if (dstTypes.any { it == IRDataType.FLOAT }) continue
+                val narrow = dstTypes.any { it == IRDataType.BYTE || it == IRDataType.WORD }
+                if (narrow && dstTypes.size != 1) continue
+                if (dstTypes.any { it != IRDataType.BYTE && it != IRDataType.WORD &&
+                                it != IRDataType.LONG && it != IRDataType.POINTER }) continue
+                copyPairs.add(dst to src)
+                copyPairs.add(src to dst)
+                copyPartners.getOrPut(dst) { mutableSetOf() }.add(src)
+                copyPartners.getOrPut(src) { mutableSetOf() }.add(dst)
+            }
+        }
+
         val interference = mutableMapOf<VirtualRegister, MutableSet<VirtualRegister>>()
         for (v in vregs) interference[v] = mutableSetOf()
         // Instruction-level interference: chunk-granular liveness misses conflicts, a coarser clique forbids valid coalescing.
@@ -392,7 +428,17 @@ class M68kRegisterAllocator(val program: IRProgram) {
                 if (nAddr > maxLiveAddress) maxLiveAddress = nAddr
                 if (nFp > maxLiveFloat) maxLiveFloat = nFp
                 val list = interferers.toList()
+                // A dead-source LOADR can share its register with the destination.
+                val copySource = ins.srcA?.register
+                val copyDest = ins.dest?.register
+                val coalescableCopy = if (ins.opcode == Opcode.LOADR && copySource != null &&
+                    copyDest != null && copySource !in live && (copySource to copyDest) in copyPairs)
+                    copySource to copyDest else null
                 for (a in list.indices) for (b in a + 1 until list.size) {
+                    if (coalescableCopy != null &&
+                        ((list[a] == coalescableCopy.first && list[b] == coalescableCopy.second) ||
+                         (list[b] == coalescableCopy.first && list[a] == coalescableCopy.second)))
+                        continue
                     interference.getOrPut(list[a]) { mutableSetOf() }.add(list[b])
                     interference.getOrPut(list[b]) { mutableSetOf() }.add(list[a])
                 }
@@ -443,8 +489,7 @@ class M68kRegisterAllocator(val program: IRProgram) {
         }
         if (subCallEffects.isNotEmpty()) callSiteEffects[sub] = subCallEffects
 
-        val forwarded = forwardedCallArgVregs(chunks)
-        // Greedy coloring per class, highest degree first
+        // Greedy coloring per class, highest degree first, preferring a copy partner's color.
         val ordered = vregs.filter { it !in forwarded && it !in mustSpill }.sortedByDescending { interference[it]!!.size }
         val color = mutableMapOf<VirtualRegister, String>()
         var spills = mustSpill.size
@@ -453,7 +498,10 @@ class M68kRegisterAllocator(val program: IRProgram) {
             val pool = when (cls) { 0 -> dataRegs; 1 -> addrRegs; 2 -> fpRegs; else -> dataRegs }
             val usedByNeighbors = interference[v]!!.mapNotNull { color[it] }.toSet()
             val forbidden = forbiddenByVreg[v] ?: emptySet()
-            val pick = pool.firstOrNull { it !in usedByNeighbors && it !in forbidden }
+            val partnerColor = copyPartners[v]?.firstNotNullOfOrNull { partner ->
+                color[partner]?.takeIf { it in pool && it !in usedByNeighbors && it !in forbidden }
+            }
+            val pick = partnerColor ?: pool.firstOrNull { it !in usedByNeighbors && it !in forbidden }
             if (pick != null) color[v] = pick
             else spills++ // no register available for this class: spilled to a frame slot
         }
