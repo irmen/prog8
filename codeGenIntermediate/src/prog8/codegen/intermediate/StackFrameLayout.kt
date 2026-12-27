@@ -317,7 +317,7 @@ class StackFrameLayout(
             val work = ArrayDeque<Pair<String, Iterator<String>>>()
             work.addLast(root to edges.getValue(root).iterator())
             while (work.isNotEmpty()) {
-                val (node, children) = work.last()
+                val [node, children] = work.last()
                 if (children.hasNext()) {
                     val next = children.next()
                     when (next) {
@@ -412,7 +412,7 @@ class StackFrameLayout(
         val slotSizes = mutableMapOf<String, Int>()
         val paramElemTypes = mutableMapOf<String, DataType>()
         val paramIrTypes = mutableMapOf<String, IRDataType>()
-        for ((index, _) in sub.parameters.withIndex()) {
+        for ([index, _] in sub.parameters.withIndex()) {
             val name = scopedParamNames[index]
             val v = program.st.lookup(name) as? IRStStaticVariable ?: return static()
             val elemDt = isFrameableParameter(v, name, addressTaken, asmTexts) ?: return static()
@@ -438,7 +438,7 @@ class StackFrameLayout(
             for (siteRef in sites) {
                 val args = siteRef.site.arguments
                 if (args.size != sub.parameters.size) return static()
-                for ((argIndex, arg) in args.withIndex()) {
+                for ([argIndex, arg] in args.withIndex()) {
                     val loc = arg.location
                     if (loc !is CallLocation.ParameterMemory) return static()
                     if (loc.address != null) return static()
@@ -470,7 +470,7 @@ class StackFrameLayout(
         val nextAddrRegister = intArrayOf(0)
         val nextFloatRegister = intArrayOf(0)
         fun nextRegisterSlot(dt: DataType): CallingConventionSlot? {
-            val (base, counter) = when {
+            val [base, counter] = when {
                 dt.isFloat -> 25 to nextFloatRegister
                 dt.isPointer -> 18 to nextAddrRegister
                 else -> 10 to nextDataRegister
@@ -625,7 +625,7 @@ class StackFrameLayout(
             val vregs = vregsUsedIn(sub)
             if (vregs.keys.any { it >= RESERVED_VREG_RANGE_START })
                 return static()
-            val (newCursor, slots) = allocateVregSlots(sub, vregs, cursor)
+            val [newCursor, slots] = allocateVregSlots(sub, vregs, cursor)
             cursor = newCursor
             vregSlots.putAll(slots)
         }
@@ -880,14 +880,14 @@ class StackFrameLayout(
      */
     private fun emitZeroRegions(prologueInstrs: MutableList<IRInstruction>, regions: List<Pair<Int, Int>>) {
         val merged = mutableListOf<Pair<Int, Int>>()
-        for ((start, end) in regions.sortedBy { it.first }) {
+        for ([start, end] in regions.sortedBy { it.first }) {
             val last = merged.lastOrNull()
             if (last != null && last.second == start)
                 merged[merged.lastIndex] = last.first to end
             else
                 merged += start to end
         }
-        for ((lo, hi) in merged) {
+        for ([lo, hi] in merged) {
             var offset = lo
             // a5-relative word/longword access requires an even address; a run starting
             // odd clears its first byte separately, which restores evenness
@@ -1005,7 +1005,7 @@ class StackFrameLayout(
     private fun branchesBackwards(sub: IRSubroutine, instrList: List<IRInstruction>, chunkFirstIndex: Map<String, Int>): Boolean {
         val subChunks = mutableSetOf<IRCodeChunkBase>()
         sub.forEachChunk { subChunks.add(it) }
-        for ((index, instr) in instrList.withIndex()) {
+        for ([index, instr] in instrList.withIndex()) {
             // an indirect jump can target arbitrary code, including a backward edge;
             // be conservative and treat it like a backward branch
             if (instr.opcode == Opcode.JUMPI)

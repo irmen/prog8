@@ -230,6 +230,35 @@ class TestInstructionSelectionOptimizations : FunSpec({
         sub.none { it.startsWith("movea.l  a2,") } shouldBe true
     }
 
+    test("CALLFAR schedules hardware argument moves before overlapping immediate arguments") {
+        val lines = generateAsm(
+            tempRoot.resolve("test-m68k-callfar-scheduling"),
+            listOf(
+                IRInstructions.call(
+                    Opcode.CALLFAR,
+                    CallSite(
+                        CallTarget.AmigaLibrary(library = 2, lvo = -42, name = "dos.Read"),
+                        arguments = listOf(
+                            Calls.argument(
+                                ImmediateOperand.SymbolAddress("main.buffer"),
+                                CallLocation.HardwareRegister(CallingConventionSlot(12))
+                            ),
+                            hwArg(1, IRDataType.LONG, 13)
+                        )
+                    )
+                )
+            ),
+            target = Amiga500Target(),
+            regAllocation = mapOf(VirtualRegister.int(1) to "d2")
+        )
+        val sub = lines.subroutineLines()
+        val moveToD3 = sub.indexOf("move.l  d2,d3")
+        val loadImmediateD2 = sub.indexOf("move.l  #main.buffer,d2")
+        moveToD3 shouldBeGreaterThan -1
+        loadImmediateD2 shouldBeGreaterThan moveToD3
+        sub.any { it.startsWith("jsr") && it.contains("dos.Read") } shouldBe true
+    }
+
     test("byte and word extraction uses direct register-file loads") {
         val lines = generateAsm(
             tempRoot.resolve("test-m68k-extract"),

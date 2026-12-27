@@ -985,7 +985,7 @@ class TestM68kRegisterAllocator : FunSpec({
             .compilerVersion("test").memtopAddress(0xffffu).optimize(true).build()
         val program = IRProgram("test", IRSymbolTable(), options, DummyStringEncoder)
         val block = IRBlock("test", false, IRBlock.Options(), Position.DUMMY)
-        for ((name, base) in listOf("test.first" to 40, "test.second" to 90)) {
+        for ([name, base] in listOf("test.first" to 40, "test.second" to 90)) {
             val chunk = IRCodeChunk(null, null)
             chunk.instructions.add(IRInstructions.binary(Opcode.MULR, IRDataType.WORD, base + 2, base + 1))
             val sub = IRSubroutine(name, emptyList(), emptyList(), Position.DUMMY)

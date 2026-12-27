@@ -223,7 +223,7 @@ class M68kRegisterAllocator(val program: IRProgram) {
         val returnedRegisters = returnRegisters(sub)
         val n = chunks.size
         val succ = buildCfg(chunks)
-        val (gens, kills) = chunks.map { genKill(it) }.unzip()
+        val [gens, kills] = chunks.map { genKill(it) }.unzip()
         // iterative dataflow
         val liveIn = MutableList(n) { mutableSetOf<VirtualRegister>() }
         val liveOut = MutableList(n) { mutableSetOf<VirtualRegister>() }
