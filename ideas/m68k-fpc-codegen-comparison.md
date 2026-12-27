@@ -267,7 +267,7 @@ callee, and a size guard verifies stack argument agreement.
 | Technique | FPC | Prog8 status |
 |---|---|---|
 | Register-based arguments | Default `pocall_register`, `cpupara.pas:76-79, 445-637` | Implemented for framed normal `sub`: up to 2 integers in `d0/d1`, 2 typed pointers in `a0/a1`, 2 floats in `fp0/fp1`, rest on stack (`StackFrameLayout.kt`). `asmsub`/`extsub` keep annotation-driven registers. |
-| Constant multiply by shift/add/sub | `optimize_const_mul_to_shift_sub_add()` (`cgcpu.pas:2429-2489`): popcount-based sum or `(x << k) - sum`, op budget **5** on 68000 | `MultiplyByConstant.kt`: same signed power-of-two recipe search, but `maxTerms` **3** on M68000 and **2** on M68020 (`MultiplyByConstant.kt:25-29`). Could try 4-5 terms on 68000. |
+| Constant multiply by shift/add/sub | `optimize_const_mul_to_shift_sub_add()` (`cgcpu.pas:2429-2489`): popcount-based sum or `(x << k) - sum`, op budget **5** on 68000 | `MultiplyByConstant.kt`: same signed power-of-two recipe search, but `maxTerms` **3** on M68000 and **2** on M68020 (`MultiplyByConstant.kt:25-29`). Only WORD/BYTE and 68020 LONG use it; M68000 LONG constant multiplies bypass it and always call the software helper (`InstrArithmetic.kt:457-462`). Wiring it into the M68000 LONG path is the bigger win; 4-5 terms only adds a recipe for 1,000,000 in the examples (see section 7 item 6). |
 | Shift by 16 special cases | `SHL 16`: `swap` + `clr.w`; `SHR 16`: `clr.w` + `swap`; `SAR 16`: `swap` + `ext.l`; `ROL/ROR 16`: `swap` (`cgcpu.pas:1289-1305`) | Only `lsl.l #16` (`InstrBitwise.kt:278-280, 289-293`). Other shift-by-16 forms and rotates are not special-cased. |
 | Immediate shifts 9..15 | Split into two immediate shifts: 8 then `a-8`, same code size but avoids a scratch register (`cgcpu.pas:1311-1318`) | Uses `d1` to hold counts >8 (`InstrBitwise.kt:282-286, 316-320`). Splitting avoids the `d1` move and possible d0 bounce. |
 | `CMP #0,<ea>` -> `TST` | `aoptcpu.pas:576-590`, `n68kadd.pas:515-539` | Already done: `AsmOptimizer.optimizeCmpZeroToTst` (`AsmOptimizer.kt:858-886`), `IRPeepholeOptimizer.removeNeedlessCompares` (`398-421`). |
@@ -455,12 +455,83 @@ means a cross-pipeline change or substantial correctness work.
 
 6. **Add cheap m68k peepholes. Effort: low per individual rewrite; medium for the full
    bundle and its validation.**
-   - Shift counts 9..15 split into `8` + `(a-8)` instead of loading the count into `d1`.
-   - Shift-by-16 special cases for `shr`, `sar`, `rol`, `ror`, not just `lsl #16`.
-   - `fcmp #0.0, ...` -> `ftst`.
-   - `clr.l dK` -> `moveq #0,dK` on M68000; `lea 0(Ax),Ax` removal; double-`and`
-     immediate folding.
-   - Try `MultiplyByConstant` with up to 5 terms on M68000 (FPC uses `maxops = 5`).
+
+   The tables below replace the earlier broad bundle statement. Existing coverage was compared
+   against FPC's m68k assembly optimizer (`aoptcpu.pas`) and m68k codegen (`cgcpu.pas`,
+   `n68kadd.pas`). Occurrences were counted in the 37 `amiga500` and 40 `amiga1200` examples
+   compiled to assembly with the current tree (225,715 and 236,594 instruction lines; the
+   `amiga500`/`amiga1200` targets are M68000/M68020 below). Counts are dynamic sites in the
+   generated assembly. Shared runtime/startup routines are copied into every example, so raw
+   totals overstate distinct source sites (for example, `clr.l` is 4 sites per program in the
+   shared divide/sqrt helpers). The move-folding counts are approximate lower bounds from a
+   local dead-temp scan, not full CFG liveness.
+
+   #### Existing Prog8 m68k peephole passes
+
+   `AsmOptimizer.kt` runs these 26 named passes in a fixpoint loop:
+
+   | Pass | Rewrite |
+   |---|---|
+   | `optimizeRedundantLea` | Drop `lea base,a0` when `a0` already holds that base. |
+   | `optimizeMoveqLongForm` | `move.l #N,dK` to `moveq #N,dK` when N fits signed 8 bits. |
+   | `optimizeAddSubQuick` | `add`/`sub #N,dst` to `addq`/`subq` for N in -8..8 (not `adda`/`suba`). |
+   | `optimizeAddressArithmetic` | Fold `move`/`movea` plus `add`/`sub` into `lea`. |
+   | `optimizeMoveqWordForm` | `move.w #N,dK` to `moveq #N,dK` when safe. |
+   | `optimizeConstOperateFold` | Fold `move #N` plus an operation into the immediate form. |
+   | `optimizeRedundantMovePair` | Drop duplicate or mirrored consecutive moves. |
+   | `optimizeMoveSelfNoOps` | Drop `movea`/`exg` with identical operands. |
+   | `optimizeSwapBack` | Drop the second `move dA,dB` / `move dB,dA` pair. |
+   | `optimizeStoreReloadToRegCopy` | Replace a store/reload from the same location with a register copy. |
+   | `optimizeCmpZeroToTst` | `cmp #0`/`cmpi #0` to `tst`. |
+   | `optimizeJmpToNextLabel` | Remove `bra`/`jmp` to the next label. |
+   | `optimizeConditionalOverJump` | Invert a conditional branch over a `bra` to remove the `bra`. |
+   | `optimizeTailCall` | `bsr`/`jsr LABEL` plus `rts` to `bra`/`jmp LABEL`. |
+   | `optimizeRedundantTst` | Remove a `tst` after an instruction setting N/Z identically. |
+   | `optimizeLslOneToDouble` | `lsl #1,dN` to `add dN,dN`. |
+   | `optimizeRedundantStagedMove` | Drop the first of two pointer-stage `movea.l dK,aN` writes. |
+   | `optimizeStagedAddCollapse` | Collapse `move aX,dY` / `move dY,d0` / `add d0,aN` to `add aX,aN`. |
+   | `optimizeBranchToBranchChain` | Retarget `bra` through another `bra` to the terminal target. |
+   | `optimizeSourceStagingBeforeStore` | Fold `move reg,dK` / `move dK,mem` to `move reg,mem` when `dK` dies. |
+   | `optimizeDeadZeroExtendWriteback` | Drop a dead `move.w d0,dK` home writeback after a zero-extended load. |
+   | `optimizePeaForStackArgs` | Replace `move.l #sym,dK` / `move.l dK,-(sp)` with `pea sym`. |
+   | `optimizeStagedAddPair` | Fold `move.l src,dY` / `add.l dY,aN` to `add.l src,aN` when `dY` dies. |
+   | `optimizeLoadIntoCompare` | Fold a `move` into a following `cmp`/`cmpi` on the same register. |
+   | `optimizeIndexedPointerLea` | Collapse pointer-indexed element address staging into a scaled/indexed `lea`. |
+   | `optimizeRedundantExt` | Drop a duplicate `ext.w`/`ext.l` on the same register. |
+
+   `IRPeepholeOptimizer.kt` also has IR-level passes: nop removal, `concat`/`ext` folding,
+   adjacent memory-op folding, redundant indexed loads/stores, conversion collapsing, address
+   computation deduplication, load/extend fusion, useless-arithmetic removal, CSE, compare and
+   branch cleanup, push/pop cleanup, constant-return simplification, needless/redundant load
+   removal, `LOADR` chain collapsing, dead-store removal, trivial-op simplification,
+   pointer-inc/dec fusion, loop-counter optimization, and loop-body peepholes. Codegen also
+   already special-cases `lsl.l #16` (`swap` plus `clr.w`), `cmpi #0`, `moveq` immediates,
+   and emits predecrement/postincrement `movem` directly.
+
+   #### Missing FPC m68k peepholes and measured occurrences
+
+   | Candidate | FPC reference | Prog8 status | Occurrences (a500 / a1200) | Importance | Effort |
+   |---|---|---|---|---|---|
+   | General `move X,tmp; move tmp,Y` copy folding | `TryToOptimizeMove` (`aoptcpu.pas:269-388`) | Partial: only `optimizeSourceStagingBeforeStore` covers reg to memory store; no reference/constant/register-to-register forms | About 414 / 445 locally dead candidate pairs across all 37/40 files; FPC's stricter rule catches about 135 / 147, extending to frame/symbol destinations another 279 / 298 | **Medium**: removes one move per site (4-8 cycles); needs dead-temp liveness; many occurrences are shared runtime code copied per example | Medium |
+   | Long constant multiply via shift/add recipe, up to 5 terms on M68000 | `optimize_const_mul_to_shift_sub_add(maxops=5)` (`cgcpu.pas:2429-2489`) | Missing on M68000 LONG: `emitMulOp` sends every LONG multiply to the helper and never calls `tryEmitStrengthReducedMultiply`; WORD/BYTE already use it (maxTerms 3 on M68000, 2 on M68020) | 13 immediate helper calls in 6 examples (all a500; 0 a1200): 11 sites fit a <=3-term recipe (384, 996, 1000, 1010, 5632), 2 sites need 5 terms (1,000,000 in `adpcmbench`). 0 WORD/BYTE sites gain from 5 terms | **Medium**: the 68000 has no 32x32 multiply, so each site pays ~50-65 bytes for caller `movem.l d2-d7` save/restore plus the `bsr` wrapper (the software fallback does three 16x16 multiplies, roughly 300 cycles total; the Kickstart 2.0+ utility.library path still pays the caller save/restore and ROM call, roughly 150-250 cycles). Replacing this with 2-5 shift/add instructions is the largest per-site size/cycle win here, but mostly a code-size win on a500: heavy work like `adpcmbench` targets 68020 anyway (where it already emits `muls.l #imm,dN`), and the other sites are not hot 68000 loops. | Low-Medium |
+   | `add`/`sub`/`adda`/`suba #imm,An` to `addq`/`subq` or `lea imm(An),An` | `PeepHoleOptPass1Cpu` (`aoptcpu.pas:495-521`) | Partial: `optimizeAddSubQuick` handles `add`/`sub` #1..8 for any dst, but not `adda`/`suba`, rejects `#4*3` expressions, and has no `lea` rule for 9..32767 | 207 / 228 total; about 195 optimizable: 9 `adda.w #8,a0` to `addq`, 149 signed-16 `add.l`/`adda.l` to `lea`, 37 `add.l #4*3,a0` after expression resolution; 12 large immediates cannot use `lea` | **Medium-Low**: 2-4 bytes and faster per site, easy to implement; most sites are shared startup/library code (`custom.set_handler`, `sys_startup`, `custom.timer_*`) | Low |
+   | `clr.l dN` to `moveq #0,dN` on M68000 | `aoptcpu.pas:542-554` | Missing | 149 / 0 applicable (41 `clr.l` exist on a1200 but rule is 68000-only): 111 in `p8_udivmod32_sw`, 37 in `math._sqrt_ub`, 1 in `modplay`; about 4 per a500 program | **Low**: same 2-byte size, about 2 cycles faster (CLR.L 6 vs MOVEQ 4) once per divide/sqrt helper call; trivial | Trivial |
+   | Immediate shifts 9..15 split into 8 plus (n-8) | `cgcpu.pas:1311-1318` | Missing; codegen loads count into `d1` and shifts by register | 12 / 12 sites in 11 files: 10x `lsl.w #12` (`moveq #12,d1`), 2x `asr.l #15` in `fractal-tree` (`move.w #15,d1`) | **Low**: same code size, avoids `d1` load/scratch pressure; speed roughly equal | Low |
+   | Shift-by-16 special cases for `shr`/`sar`/`rol`/`ror` | `cgcpu.pas:1289-1305` | Partial: only `lsl.l #16` (`swap; clr.w`) done | 4 / 6 sites, all `asr.l #16` via `d1` (2 / 4 files); 0 `shr`/`rol`/`ror` | **Low**: `swap; ext.l` avoids `d1`, same size and faster; few sites | Trivial |
+   | `fcmp #0.0,<ea>` to `ftst` | `aoptcpu.pas:591-603` | Missing | 0 / 0 (no FPU instructions in any amiga example) | **None** for current examples; trivial completeness for float code | Trivial |
+   | `movea #0,An` to `suba.l An,An` | `aoptcpu.pas:531-540` | Missing as asm peephole; some codegen paths already emit `suba` for zero | 0 / 0 | **None**; trivial | Trivial |
+   | `lea (An),An` removal | `aoptcpu.pas:390-407` | Missing generic self-`lea` (Prog8 only has repeated-base `lea` tracking for `a0`); self form is never emitted | 0 / 0 | **None**; trivial | Trivial |
+   | Double `AND` immediate folding | `TryToFoldDoubleAND` (`aoptcpu.pas:225-245`) | Missing at asm level (IR `removeUselessArithmetic` folds adjacent immediates) | 0 / 0 consecutive same-register pairs | **None** in examples; trivial | Trivial |
+   | `lea -N(sp),sp; movem` / `movem (sp),regs; lea` stack adjustment folding | `OptPass1LEA`/`OptPass1MOVEM` (`aoptcpu.pas:390-457`) | Covered: Prog8 emits predecrement/postincrement `movem` directly | 0 / 0 pairs | **None** | - |
+   | Redundant `tst` before branch/`Scc` | `TryToRemoveTST` (`aoptcpu.pas:247-267`) | Covered by `optimizeRedundantTst` for N/Z-equivalent ops; FPC's `add`/`sub` case is not needed | 0 / 0 missing candidates (3 `sub.w;tst.w;bgt` are not FPC-eligible because `bgt` reads V) | **None**; no change | - |
+   | `Scc` plus `neg.b`/`and #1` flag-to-register | `g_flags2reg()` (`cgcpu.pas:1742-1776`) | Not a peephole on current output: different boolean model; 59 / 62 `Scc` instructions (`seq`, `smi`, `scs`, `sne`), none followed by `neg.b`/`and #1` | 0 / 0 matching | **None** for peephole work; separate codegen style choice | - |
+   | FPU real-constant simplification (`MaybeRealConstOperSimplify`) | `aoptcpu.pas:125-173` | Missing | 0 / 0 FPU instructions | **None** for current examples | Trivial |
+
+   Priority if implementing: general move folding is the broadest win across both targets
+   (medium impact, needs liveness), followed by `add`/`sub` to `lea`/quick (easy, many
+   sites), then the M68000 long constant-multiply recipe (medium code-size win, 13 a500
+   sites, mostly 2-3 term recipes; heavy 68000 workloads are not its target). The remaining
+   items are low impact, trivial, or have zero occurrences in the current examples.
 
 7. **Consider centralizing CPU/FPU capabilities. Effort: medium** if limited to the m68k
    backend; broader migration across targets would be larger. Use a data set (like FPC's

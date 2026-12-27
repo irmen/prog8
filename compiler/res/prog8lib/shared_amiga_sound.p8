@@ -12,9 +12,12 @@
 ; to that first word, so the sample plays once and then falls silent on the
 ; zero word (the same trick ptplayer uses). A finished channel asks for an
 ; audio interrupt on every pass of that zero word, which is how is_playing()
-; and stream_ready() notice the end. The driver only polls that flag and
-; never installs an interrupt handler, so it works with interrupts disabled
-; and does not claim a vector.
+; and stream_ready() notice the end. Starting DMA also raises an initial audio
+; interrupt request before the first buffer ends; the driver ignores that one,
+; and code polling the flag directly should call clear_audio_flags() after
+; starting DMA. The driver only polls that flag and never installs an
+; interrupt handler, so it works with interrupts disabled and does not claim
+; a vector.
 
 %import custom
 
@@ -55,6 +58,7 @@ sound {
     private uword stream_len_words
     private ubyte stream_channel = $ff     ; channel streaming, $ff when idle
     private ubyte stream_playing           ; which of the two buffers Paula plays now
+    private ubyte stream_first             ; ignore the initial DMA-start request
 
     ; ========== Driver lifetime ==========
 
@@ -70,16 +74,22 @@ sound {
             hw_set_volume(c, VOL_MUTE)
         }
         custom.DMACON = custom.DMAF_AUDIO    ; no audio DMA before a channel is started
-        custom.INTREQ = custom.INTF_AUD0 | custom.INTF_AUD1 | custom.INTF_AUD2 | custom.INTF_AUD3
+        clear_audio_flags()
         custom.ADKCON = $00ff                                       ; no channel modulation, no period attach
         custom.ADKCON = custom.ADKF_SETCLR | ADKF_LEDFILTER_OFF     ; lowpass filter off
         stream_channel = $ff
         stream_playing = 0
+        stream_first = 0
     }
 
     sub start() {
         ; play()/loop()/stream_start() enable DMA on their channels
         ; automatically. This routine is kept for API compatibility.
+    }
+
+    sub clear_audio_flags() {
+        ; Clear pending AUD0-AUD3 requests only (not other INTREQ bits); use after starting direct Paula DMA to discard its initial request, or to acknowledge a buffer end.
+        custom.INTREQ = custom.INTF_AUD0 | custom.INTF_AUD1 | custom.INTF_AUD2 | custom.INTF_AUD3
     }
 
     sub closedown() {
@@ -142,8 +152,10 @@ sound {
         detach(channel)
         hw_stop(channel)
         chan_mode[channel] = MODE_FREE
-        if channel==stream_channel
+        if channel==stream_channel {
             stream_channel = $ff
+            stream_first = 0
+        }
     }
 
     sub stop_all() {
@@ -236,6 +248,7 @@ sound {
         stream_playing = 0
         hw_start(channel, buf_a, len_words, period, clamp_volume(volume), false)
         hw_set_sample(channel, buf_b, len_words)     ; next buffer, played when buf_a ends
+        stream_first = 1
         chan_mode[channel] = MODE_STREAM
     }
 
@@ -247,6 +260,10 @@ sound {
         if (custom.INTREQR & bit)==0
             return -1
         custom.INTREQ = bit
+        if stream_first!=0 {
+            stream_first = 0
+            return -1
+        }
         byte idle = stream_playing as byte
         if stream_playing==0
             stream_playing = 1
