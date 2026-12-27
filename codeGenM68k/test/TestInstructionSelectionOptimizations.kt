@@ -326,7 +326,7 @@ class TestInstructionSelectionOptimizations : FunSpec({
 
         lines.count { it.startsWith("lsr") } shouldBe 0
         val sub = lines.subroutineLines()
-        sub.count { it.startsWith("move.b  ") && !it.operandIsHardwareRegister() && it.endsWith(",d0") } shouldBe 2
+        sub.count { it.startsWith("move.b  ") && !it.operandIsHardwareRegister() } shouldBe 2
     }
 
     test("forwards an immediate load into a following hardware-register call argument") {
@@ -2199,6 +2199,146 @@ class TestInstructionSelectionOptimizations : FunSpec({
         lines.count { it.startsWith("    move.l") } shouldBe 2
     }
 
+    // === staging move folding ===
+
+    test("folds a staging move from memory to frame slot") {
+        val lines = mutableListOf(
+            "    move.w  16(a5),d2",
+            "    move.w  d2,-18(a5)",
+            "    moveq  #0,d2",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trim() == "move.w  16(a5),-18(a5)" } shouldBe true
+        lines.none { it.trim() == "move.w  d2,-18(a5)" } shouldBe true
+        lines.any { it.trim() == "moveq  #0,d2" } shouldBe true
+    }
+
+    test("folds a staging move from memory to register and register to register") {
+        val lines = mutableListOf(
+            "    move.b  -8(a5),d3",
+            "    move.b  d3,d1",
+            "    moveq  #0,d3",
+            "    move.l  d0,d4",
+            "    move.l  d4,d5",
+            "    moveq  #0,d4",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trim() == "move.b  -8(a5),d1" } shouldBe true
+        lines.any { it.trim() == "move.l  d0,d5" } shouldBe true
+        lines.none { it.trim() == "move.b  d3,d1" || it.trim() == "move.l  d4,d5" } shouldBe true
+    }
+
+    test("folds a staging move from immediate to destination") {
+        val lines = mutableListOf(
+            "    move.l  #42,d1",
+            "    move.l  d1,-4(a5)",
+            "    moveq  #0,d1",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trim() == "move.l  #42,-4(a5)" } shouldBe true
+        lines.any { it.trim() == "moveq  #0,d1" } shouldBe true
+    }
+
+    test("folds memory-to-memory moves through disjoint autoincrement registers") {
+        val lines = mutableListOf(
+            "    move.b  (a0)+,d2",
+            "    move.b  d2,(a1)+",
+            "    moveq  #0,d2",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trim() == "move.b  (a0)+,(a1)+" } shouldBe true
+        lines.none { it.trim() == "move.b  d2,(a1)+" } shouldBe true
+    }
+
+    test("keeps staging move when the temporary may be a return value") {
+        val lines = mutableListOf(
+            "    move.l  source,d0",
+            "    move.l  d0,d1",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.count { it.startsWith("    move.l") } shouldBe 2
+    }
+
+    test("folds a three-move staging chain without dropping the final store") {
+        val lines = mutableListOf(
+            "    move.l  source,d0",
+            "    move.l  d0,d1",
+            "    move.l  d1,-4(a5)",
+            "    moveq  #0,d0",
+            "    moveq  #0,d1",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trim() == "move.l  source,-4(a5)" } shouldBe true
+        lines.count { it.trimStart().startsWith("move.l") } shouldBe 1
+    }
+
+    test("keeps staging move when the temporary is still live") {
+        val lines = mutableListOf(
+            "    move.w  16(a5),d2",
+            "    move.w  d2,-2(a5)",
+            "    move.w  d2,d0",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.count { it.contains("d2") } shouldBe 3
+    }
+
+    test("keeps staging move when the temporary addresses the destination") {
+        val lines = mutableListOf(
+            "    move.l  d0,d1",
+            "    move.l  d1,(a1,d1.l)",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.count { it.startsWith("    move.l") } shouldBe 2
+    }
+
+    test("keeps staging move when the second move is a branch target") {
+        val lines = mutableListOf(
+            "    move.w  d0,d1",
+            "somewhere:  move.w  d1,d2",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.count { it.contains("move.w") } shouldBe 2
+    }
+
+    test("keeps staging move through an overlapping autoincrement address register") {
+        val lines = mutableListOf(
+            "    move.l  (a0)+,d0",
+            "    move.l  d0,(a0)+",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.count { it.startsWith("    move.l") } shouldBe 2
+    }
+
+    test("keeps staging move through raw hardware addresses") {
+        val lines = mutableListOf(
+            "    move.w  \$dff180,d0",
+            "    move.w  d0,\$dff182",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.count { it.startsWith("    move.w") } shouldBe 2
+    }
+
+    test("keeps staging move to an address register") {
+        val lines = mutableListOf(
+            "    move.l  d0,d1",
+            "    move.l  d1,a2",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.count { it.startsWith("    move.l") } shouldBe 2
+    }
+
     // === A2 store-reload peephole ===
 
     test("A2 replaces a store-reload pair with a register copy") {
@@ -2785,7 +2925,9 @@ class TestInstructionSelectionOptimizations : FunSpec({
             "    rts"
         )
         optimizeAssembly(lines)
-        lines.any { it.trim() == "move.l  d1,d2" } shouldBe true
+        lines.any { it.trim() == "move.l  a0,d2" } shouldBe true
+        lines.any { it.trim() == "add.l  d2,a3" } shouldBe true
+        lines.none { it.trim() == "move.l  d1,d2" } shouldBe true
     }
 
     test("keeps zero-extend writeback when home is only partially redefined") {

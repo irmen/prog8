@@ -490,7 +490,7 @@ means a cross-pipeline change or substantial correctness work.
    | `optimizeRedundantStagedMove` | Drop the first of two pointer-stage `movea.l dK,aN` writes. |
    | `optimizeStagedAddCollapse` | Collapse `move aX,dY` / `move dY,d0` / `add d0,aN` to `add aX,aN`. |
    | `optimizeBranchToBranchChain` | Retarget `bra` through another `bra` to the terminal target. |
-   | `optimizeSourceStagingBeforeStore` | Fold `move reg,dK` / `move dK,mem` to `move reg,mem` when `dK` dies. |
+   | `optimizeStagingMoveFold` | General `move S,dK` / `move dK,D` to `move S,D` for register/memory/frame/symbol operands when `dK` is dead; preserves labels and checks addressing side-effect aliasing. |
    | `optimizeDeadZeroExtendWriteback` | Drop a dead `move.w d0,dK` home writeback after a zero-extended load. |
    | `optimizePeaForStackArgs` | Replace `move.l #sym,dK` / `move.l dK,-(sp)` with `pea sym`. |
    | `optimizeStagedAddPair` | Fold `move.l src,dY` / `add.l dY,aN` to `add.l src,aN` when `dY` dies. |
@@ -511,7 +511,7 @@ means a cross-pipeline change or substantial correctness work.
 
    | Candidate | FPC reference | Prog8 status | Occurrences (a500 / a1200) | Importance | Effort |
    |---|---|---|---|---|---|
-   | General `move X,tmp; move tmp,Y` copy folding | `TryToOptimizeMove` (`aoptcpu.pas:269-388`) | Partial: only `optimizeSourceStagingBeforeStore` covers reg to memory store; no reference/constant/register-to-register forms | About 414 / 445 locally dead candidate pairs across all 37/40 files; FPC's stricter rule catches about 135 / 147, extending to frame/symbol destinations another 279 / 298 | **Medium**: removes one move per site (4-8 cycles); needs dead-temp liveness; many occurrences are shared runtime code copied per example | Medium |
+   | General `move X,tmp; move tmp,Y` copy folding | `TryToOptimizeMove` (`aoptcpu.pas:269-388`) | **Done**: `optimizeStagingMoveFold` handles register, memory, immediate, frame-slot, symbol and side-effecting addressing operands; return-sensitive deadness uses `rtsKills=false` and recognizes `movem.l` epilogue restores; side-effect address-register aliasing and invalid destinations are rejected | About 414 / 445 dead candidate pairs found before; compiled example sizes after: amiga500 454,700 -> 453,736 (-964 bytes, 32/37 files changed), amiga1200 445,736 -> 444,676 (-1,060 bytes, 38/40 files changed); asm instruction lines -505 / -551 | **Done**; removes one move per folded site (many shared-runtime and memory-copy windows) | Medium |
    | Long constant multiply via shift/add recipe, up to 5 terms on M68000 | `optimize_const_mul_to_shift_sub_add(maxops=5)` (`cgcpu.pas:2429-2489`) | Missing on M68000 LONG: `emitMulOp` sends every LONG multiply to the helper and never calls `tryEmitStrengthReducedMultiply`; WORD/BYTE already use it (maxTerms 3 on M68000, 2 on M68020) | 13 immediate helper calls in 6 examples (all a500; 0 a1200): 11 sites fit a <=3-term recipe (384, 996, 1000, 1010, 5632), 2 sites need 5 terms (1,000,000 in `adpcmbench`). 0 WORD/BYTE sites gain from 5 terms | **Medium**: the 68000 has no 32x32 multiply, so each site pays ~50-65 bytes for caller `movem.l d2-d7` save/restore plus the `bsr` wrapper (the software fallback does three 16x16 multiplies, roughly 300 cycles total; the Kickstart 2.0+ utility.library path still pays the caller save/restore and ROM call, roughly 150-250 cycles). Replacing this with 2-5 shift/add instructions is the largest per-site size/cycle win here, but mostly a code-size win on a500: heavy work like `adpcmbench` targets 68020 anyway (where it already emits `muls.l #imm,dN`), and the other sites are not hot 68000 loops. | Low-Medium |
    | `add`/`sub`/`adda`/`suba #imm,An` to `addq`/`subq` or `lea imm(An),An` | `PeepHoleOptPass1Cpu` (`aoptcpu.pas:495-521`) | **Done**: `optimizeAddSubQuick` handles `add`/`sub`/`adda`/`suba` #1..8 (long size for `An`), numeric expressions resolve in `parseImmediate` (`#4*3`), and `optimizeAddSubAddressLea` converts remaining signed-16 immediates after `optimizeAddressArithmetic` so move+add folding still wins | 207 / 228 lines before, 12 / 12 remaining (all `>signed16`, e.g. `add.l #14676352,a2`); compiled example binary sizes unchanged on both targets because vasm already encodes the same forms, but the generated asm is canonical | **Done**; size-neutral on current examples (vasm already folded `ADDA #imm,An` to `LEA`/`ADDQ`) | Low |
    | `clr.l dN` to `moveq #0,dN` on M68000 | `aoptcpu.pas:542-554` | **Not needed**: codegen never emits `clr.l dN` (data regs use `moveq`, address regs use `suba`, memory uses `clr`); embedded/library asm full clears were changed to `moveq #0,dN` | 0 / 0 remaining | **None**; no peephole needed | - |
@@ -526,12 +526,11 @@ means a cross-pipeline change or substantial correctness work.
    | `Scc` plus `neg.b`/`and #1` flag-to-register | `g_flags2reg()` (`cgcpu.pas:1742-1776`) | **Not applicable** to current output: different boolean model; 59 / 62 `Scc` instructions (`seq`, `smi`, `scs`, `sne`), none followed by `neg.b`/`and #1` | 0 / 0 matching | **None** for peephole work; separate codegen style choice | - |
    | FPU real-constant simplification (`MaybeRealConstOperSimplify`) | `aoptcpu.pas:125-173` | **Not applicable as an asm peephole**: codegen uses `fmovecr` or a constant pool rather than real-immediate FPU operands, except `fadd.s`/`fsub.s #1.0` which already uses the immediate form | 0 / 0 | **None** for current examples | - |
 
-   Priority if implementing: general move folding is the broadest win across both targets
-   (medium impact, needs liveness), then the M68000 long constant-multiply recipe (medium
-   code-size win, 13 a500 sites, mostly 2-3 term recipes; heavy 68000 workloads are not
-   its target). `add`/`sub` immediate-on-`An` and shifts 9..15 are done; the only real
-   remaining low-impact peephole is shift-by-16 for `asr.l` (4 / 6 sites). The other rows
-   are either covered by codegen/IR/vasm, not emitted, or not applicable to generated
+   Priority summary: general move folding, `add`/`sub` immediate on `An`, and shifts 9..15
+   are done. The remaining meaningful item is the M68000 long constant-multiply recipe
+   (medium code-size win, 13 a500 sites, mostly 2-3 term recipes; heavy 68000 workloads are
+   not its target), followed by the small shift-by-16 `asr.l` case (4 / 6 sites). The other
+   rows are either covered by codegen/IR/vasm, not emitted, or not applicable to generated
    output.
 
 7. **Consider centralizing CPU/FPU capabilities. Effort: medium** if limited to the m68k

@@ -61,7 +61,7 @@ internal fun optimizeAssembly(lines: MutableList<String>, cpu: CpuType = CpuType
         runToFixpoint { optimizeDeadZeroExtendWriteback(it) }
         runToFixpoint { optimizePeaForStackArgs(lines, it) }
         runToFixpoint { optimizeBranchToBranchChain(lines, it) }
-        runToFixpoint { optimizeSourceStagingBeforeStore(lines, it) }
+        runToFixpoint { optimizeStagingMoveFold(lines, it) }
         runToFixpoint { optimizeIndexedPointerLea(lines, it, cpu) }
         // single-line immediate-form rewrites: provably safe, no context needed.
         // plus single-line true no-ops (movea/exg with identical operands)
@@ -1564,9 +1564,6 @@ private fun optimizeStagedAddCollapse(lines: List<String>, filt: List<IndexedVal
  * overwritten without reading its old value before any read, or every path exits first.
  * Conservative: unknown writes, operand-less instructions, or a bounded scan that runs out mean alive.
  */
-private fun provenDeadAfter(filt: List<IndexedValue<String>>, pos: Int, reg: String, labelMap: Map<String, Int>): Boolean =
-    provenDeadAfter(filt, pos, reg, labelMap, 0, mutableSetOf())
-
 private fun buildLabelMap(filt: List<IndexedValue<String>>): Map<String, Int> {
     val map = linkedMapOf<String, Int>()
     for (i in filt.indices) {
@@ -1585,15 +1582,27 @@ private fun buildLabelMap(filt: List<IndexedValue<String>>): Map<String, Int> {
 
 /**
  * Branch-aware variant: a conditional branch is dead for [reg] only when [reg] is dead on
- * both of its successors. Unconditional transfers end the path (rts/rtr/rte count as dead;
- * bsr/jsr/jmp/trap stay conservative). Labels are stripped so a branch target's instruction
- * can be scanned. Bounded by steps and depth to avoid infinite loops.
+ * both of its successors. Unconditional transfers end the path (bsr/jsr/jmp/trap stay
+ * conservative). With [rtsKills] true, return instructions count as dead (legacy callers);
+ * otherwise data/FP registers may still be return values at `rts`/`rtr`/`rte`, while address
+ * registers are never return registers in the m68k convention. Labels are stripped so a
+ * branch target's instruction can be scanned. Bounded by steps and depth.
  */
 private fun provenDeadAfter(
     filt: List<IndexedValue<String>>,
     pos: Int,
     reg: String,
     labelMap: Map<String, Int>,
+    rtsKills: Boolean = true
+): Boolean =
+    provenDeadAfter(filt, pos, reg, labelMap, rtsKills, 0, mutableSetOf())
+
+private fun provenDeadAfter(
+    filt: List<IndexedValue<String>>,
+    pos: Int,
+    reg: String,
+    labelMap: Map<String, Int>,
+    rtsKills: Boolean,
     depth: Int,
     visited: MutableSet<Int>
 ): Boolean {
@@ -1612,9 +1621,9 @@ private fun provenDeadAfter(
             val targetIdx = if (targetName != null) labelMap[targetName] else null
             if (targetIdx == null) return false
             // fall-through successor
-            if (!provenDeadAfter(filt, cur + 1, reg, labelMap, depth + 1, visited)) return false
+            if (!provenDeadAfter(filt, cur + 1, reg, labelMap, rtsKills, depth + 1, visited)) return false
             // branch target successor
-            if (!provenDeadAfter(filt, targetIdx, reg, labelMap, depth + 1, visited)) return false
+            if (!provenDeadAfter(filt, targetIdx, reg, labelMap, rtsKills, depth + 1, visited)) return false
             return true
         }
         if (base == "bra") {
@@ -1626,7 +1635,8 @@ private fun provenDeadAfter(
             steps++
             continue
         }
-        if (base in setOf("rts", "rtr", "rte")) return true
+        if (base in setOf("rts", "rtr", "rte"))
+            return rtsKills || !(reg.isDataReg() || reg.startsWith("fp"))
         if (line.isControlTransfer()) return false
         if (line.fullyDefinesDataRegister(reg)) return true
         if (line.regTokensMention(reg)) return false
@@ -1642,8 +1652,27 @@ private fun String.fullyDefinesDataRegister(reg: String): Boolean {
         "move.l" -> ops.size == 2 && ops[1].lowercase() == reg && !ops[0].regTokensMention(reg)
         "moveq" -> ops.size == 2 && ops[1].lowercase() == reg
         "clr.l" -> ops.size == 1 && ops[0].lowercase() == reg
+        "movem.l" -> ops.size == 2 && movemRegisterListContains(ops[1], reg)
         else -> false
     }
+}
+
+/** True when a movem register list such as `d2-d5/a2-a4` contains [reg]. */
+private fun movemRegisterListContains(list: String, reg: String): Boolean {
+    for (part in list.split('/')) {
+        val token = part.trim().lowercase()
+        if (token == reg) return true
+        val dash = token.indexOf('-')
+        if (dash > 0) {
+            val first = token.substring(0, dash).trim()
+            val last = token.substring(dash + 1).trim()
+            if (first.length == 2 && last.length == 2 && first[0] == last[0] && (first[0] == 'd' || first[0] == 'a') &&
+                first[1] in '0'..'7' && last[1] in '0'..'7' && reg.length == 2 && reg[0] == first[0] &&
+                reg[1] in first[1]..last[1])
+                return true
+        }
+    }
+    return false
 }
 
 private fun String.writesDataRegisterWithoutReading(reg: String): Boolean {
@@ -1743,53 +1772,94 @@ private fun optimizeBranchToBranchChain(lines: List<String>, filt: List<IndexedV
 }
 
 /**
- * Collapses a staged source before a store:
+ * Collapses a move staged through a temporary data register:
  *
  *     move.<size> S,dK
  *     move.<size> dK,D   ->   move.<size> S,D
  *
- * when the intermediate register dK is dead after the store. Covers both the
- * symbol destination (`move.l d0,p8b_txt.p8v_fmt_value_l`) and the frame slot
- * destination (`move.w d4,-4(a5)`).
+ * when the intermediate register dK is dead after the second move and the
+ * combined move is valid. Covers register, memory, frame-slot and symbol
+ * sources/destinations, including indirect operands and raw addresses (the
+ * single read/write sequence is preserved). Addressing side effects
+ * (`(An)+`, `-(An)`) are allowed only when the side-effected address register
+ * is not used by the other operand.
  */
-private fun optimizeSourceStagingBeforeStore(lines: List<String>, filt: List<IndexedValue<String>>): List<Modification> {
+private fun optimizeStagingMoveFold(lines: List<String>, filt: List<IndexedValue<String>>): List<Modification> {
     val mods = mutableListOf<Modification>()
     val labelMap = buildLabelMap(filt)
+    var skipUntil = 0
 
     for (pos in 0 until filt.size - 1) {
+        if (pos < skipUntil) continue
         val l1 = filt[pos].value
         val l2 = filt[pos + 1].value
         if (hasLabel(l2)) continue
-        if (!l1.isMove() || !l2.isMove()) continue
-        val size1 = l1.moveSize()
-        val size2 = l2.moveSize()
-        if (size1 != size2) continue
-        val size = size1
-        if (size !in setOf('b', 'w', 'l')) continue
+        val m1 = moveMnemonicAndSize(l1) ?: continue
+        val m2 = moveMnemonicAndSize(l2) ?: continue
+        if (m1 != m2) continue
+        val [_, size] = m1
         val o1 = l1.operandsList() ?: continue
         val o2 = l2.operandsList() ?: continue
         if (o1.size != 2 || o2.size != 2) continue
-        val src = o1[0]
-        val staged = o1[1].lowercase()
+        val src = o1[0].trim()
+        val staged = o1[1].trim()
         if (!staged.isDataReg()) continue
-        // A.3 stages a value already in a (data/address) register into a temp before storing
-        if (!(src.lowercase().isDataReg() || src.lowercase().isAddressReg())) continue
-        if (o2[0].lowercase() != staged) continue
-        val dst = o2[1]
-        // A.3 only targets stores to memory/symbols/stack slots, not register-to-register moves
-        if (dst.lowercase().isDataReg() || dst.lowercase().isAddressReg()) continue
-        if (dst.lowercase().contains(staged)) continue
-        if (src.lowercase().contains(staged)) continue
-        // the staged register must be dead after the store
-        if (!provenDeadAfter(filt, pos + 2, staged, labelMap)) continue
+        val stagedLower = staged.lowercase()
+        if (!sameOperand(o2[0].trim(), staged)) continue
+        val dst = o2[1].trim()
+        if (!src.isSafeMoveOperand() || !dst.isSafeMoveDestination()) continue
+        if (src.regTokensMention(stagedLower) || dst.regTokensMention(stagedLower)) continue
+        // Side-effecting addressing modes must not share an address register with the other operand.
+        if (sideEffectAddressRegs(src).any { dst.regTokensMention(it) }) continue
+        if (sideEffectAddressRegs(dst).any { src.regTokensMention(it) }) continue
+        if (!provenDeadAfter(filt, pos + 2, stagedLower, labelMap, rtsKills = false)) continue
 
         val indent = lines[filt[pos].index].takeWhile { it == ' ' }.ifEmpty { "        " }
         val label = keepLabel(l1)
         val labelPrefix = if (label.isNotEmpty()) "$label  " else ""
         mods.add(Modification(filt[pos].index, false, "$indent$labelPrefix" + "move.$size  $src,$dst"))
         mods.add(Modification(filt[pos + 1].index, true, null))
+        skipUntil = pos + 2
     }
     return mods
+}
+
+/** (mnemonic, size) for a plain `move.b/w/l`, or null. */
+private fun moveMnemonicAndSize(line: String): Pair<String, Char>? {
+    val token = line.instructionPart().substringBefore(' ').substringBefore('\t').lowercase()
+    return when (token) {
+        "move.b", "move.w", "move.l" -> "move" to token.last()
+        else -> null
+    }
+}
+
+/** Source operand allowed in a folded move: register, immediate, or memory operand. */
+private fun String.isSafeMoveOperand(): Boolean {
+    val s = trim()
+    if (s.isEmpty()) return false
+    if (s.startsWith("#")) return true
+    if (s.isDataReg() || s.isAddressReg()) return true
+    if (s.isRegister() || s.lowercase() in setOf("ccr", "sr")) return false
+    return true
+}
+
+/** Destination operand allowed in a folded move: data register or memory operand (never immediate/An/special). */
+private fun String.isSafeMoveDestination(): Boolean {
+    val s = trim()
+    if (s.isEmpty() || s.startsWith("#")) return false
+    if (s.isDataReg()) return true
+    if (s.isRegister() || s.lowercase() in setOf("ccr", "sr")) return false
+    return true
+}
+
+/** Address registers modified by postincrement/predecrement addressing in an operand. */
+private fun sideEffectAddressRegs(operand: String): Set<String> {
+    val regs = mutableSetOf<String>()
+    for (match in Regex("""\(\s*(a[0-7]|sp)\s*\)\+""", RegexOption.IGNORE_CASE).findAll(operand))
+        regs.add(match.groupValues[1].lowercase())
+    for (match in Regex("""-\s*\(\s*(a[0-7]|sp)\s*\)""", RegexOption.IGNORE_CASE).findAll(operand))
+        regs.add(match.groupValues[1].lowercase())
+    return regs
 }
 
 /**
