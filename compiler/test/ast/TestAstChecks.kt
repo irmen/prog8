@@ -7,11 +7,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
-import prog8.code.target.Amiga500Target
-import prog8.code.target.C64Target
-import prog8.code.target.Cx16Target
-import prog8.code.target.Qemu68kTarget
-import prog8.code.target.VMTarget
+import prog8.code.target.*
 import prog8tests.helpers.ErrorReporterForTests
 import prog8tests.helpers.compileText
 
@@ -1255,5 +1251,52 @@ main {
         compileText(C64Target(), false, text, outputDir, errors = errors, writeAssembly = false) shouldNotBe null
         errors.errors.size shouldBe 0
         errors.warnings.none { "dangerous location for %align" in it } shouldBe true
+    }
+
+    test("zp tags on m68k target are only redundant infos") {
+        val text = """
+            main {
+                sub start() {
+                    ubyte @zp a = 1
+                    ubyte @requirezp b = 2
+                    ubyte @nozp c = 3
+                    a++; b++; c++
+                }
+            }"""
+        val errors = ErrorReporterForTests(keepMessagesAfterReporting = true)
+        val result = compileText(Amiga500Target(), false, text, outputDir, writeAssembly = false, errors = errors)
+        result shouldNotBe null
+        errors.errors.size shouldBe 0
+        errors.infos.count { "redundant on the m68k target" in it } shouldBe 3
+    }
+
+    test("requirezp on m68k target only warns, compilation succeeds") {
+        val text = """
+            main {
+                sub start() {
+                    ubyte @requirezp b = 2
+                    b++
+                }
+            }"""
+        val errors = ErrorReporterForTests(keepMessagesAfterReporting = true)
+        val result = compileText(Amiga500Target(), false, text, outputDir, writeAssembly = false, errors = errors)
+        result shouldNotBe null
+        errors.errors.size shouldBe 0
+        errors.warnings.single() shouldContain "requirezp is redundant on the amiga500 target, it has no zeropage"
+    }
+
+    test("requirezp with disabled zeropage on a 6502 target is still an error") {
+        val text = """
+            %zeropage dontuse
+            main {
+                sub start() {
+                    ubyte @requirezp b = 2
+                    b++
+                }
+            }"""
+        val errors = ErrorReporterForTests()
+        val result = compileText(Cx16Target(), false, text, outputDir, writeAssembly = false, errors = errors)
+        result shouldBe null
+        errors.errors.single() shouldContain "zeropage usage has been disabled by options"
     }
 })
