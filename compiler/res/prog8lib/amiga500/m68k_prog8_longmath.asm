@@ -46,8 +46,8 @@ p8_udivmod32_sw:
     beq.s   .divz          ; divide by zero: quotient 0, remainder = dividend
     moveq   #31,d3         ; 32 bit positions to process
     move.l  d0,d4          ; d4 = dividend (shifted through to feed the bits)
-    clr.l   d0             ; d0 = quotient (built up)
-    clr.l   d5             ; d5 = remainder (built up)
+    moveq   #0,d0          ; d0 = quotient (built up)
+    moveq   #0,d5          ; d5 = remainder (built up)
 .loop:
     lsl.l   #1,d4          ; shift the next dividend bit out into the X flag
     roxl.l  #1,d5          ; remainder = (remainder<<1) | that dividend bit
@@ -64,7 +64,7 @@ p8_udivmod32_sw:
     rts
 .divz:
     move.l  d0,d1          ; remainder = dividend
-    clr.l   d0             ; quotient = 0
+    moveq   #0,d0          ; quotient = 0
     bra.s   .out
 
 ; Signed 32/32 -> 32: d0 = dividend, d1 = divisor  ->  d0 = quotient, d1 = remainder.

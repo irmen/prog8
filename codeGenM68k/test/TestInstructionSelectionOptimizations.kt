@@ -2036,14 +2036,42 @@ class TestInstructionSelectionOptimizations : FunSpec({
         lines.count { it == "lsr.w  #1,d0" } shouldBe 0
     }
 
-    test("large constant shifts use moveq when the count fits") {
+    test("immediate shifts 9 to 15 split into two immediate shifts") {
         val lines = generateAsm(
-            tempRoot.resolve("test-m68k-large-shift-moveq"),
-            listOf(IRInstructions.binaryImmediate(Opcode.LSLI, IRDataType.LONG, 1, 12))
+            tempRoot.resolve("test-m68k-split-shift"),
+            listOf(
+                IRInstructions.binaryImmediate(Opcode.LSLI, IRDataType.LONG, 1, 12),
+                IRInstructions.binaryImmediate(Opcode.ASRI, IRDataType.WORD, 2, 15)
+            )
         )
 
-        lines.count { it == "moveq  #12,d1" } shouldBe 1
-        lines.count { it == "move.w  #12,d1" } shouldBe 0
+        lines.count { it == "lsl.l  #8,d0" } shouldBe 1
+        lines.count { it == "lsl.l  #4,d0" } shouldBe 1
+        lines.count { it == "asr.w  #8,d0" } shouldBe 1
+        lines.count { it == "asr.w  #7,d0" } shouldBe 1
+        lines.none { it.contains("d1") } shouldBe true
+    }
+
+    test("immediate shifts 9 to 15 split on an allocated data register") {
+        val lines = generateAsm(
+            tempRoot.resolve("test-m68k-split-shift-allocated"),
+            listOf(IRInstructions.binaryImmediate(Opcode.LSRI, IRDataType.LONG, 1, 12)),
+            regAllocation = mapOf(VirtualRegister.int(1) to "d2")
+        )
+
+        lines.count { it == "lsr.l  #8,d2" } shouldBe 1
+        lines.count { it == "lsr.l  #4,d2" } shouldBe 1
+        lines.none { it.contains("d1") } shouldBe true
+    }
+
+    test("large constant shifts above 15 use moveq when the count fits") {
+        val lines = generateAsm(
+            tempRoot.resolve("test-m68k-large-shift-moveq"),
+            listOf(IRInstructions.binaryImmediate(Opcode.LSLI, IRDataType.LONG, 1, 20))
+        )
+
+        lines.count { it == "moveq  #20,d1" } shouldBe 1
+        lines.count { it == "move.w  #20,d1" } shouldBe 0
         lines.count { it == "lsl.l  d1,d0" } shouldBe 1
     }
 

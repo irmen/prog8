@@ -35,7 +35,7 @@ floats._tostr:
     moveq #0,d5
 
 .div_loop:
-    clr.l d1
+    moveq #0,d1
     divu.l #10,d1:d0
     move.l d1,-(sp)
     addq.l #1,d5

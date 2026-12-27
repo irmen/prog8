@@ -269,13 +269,13 @@ callee, and a size guard verifies stack argument agreement.
 | Register-based arguments | Default `pocall_register`, `cpupara.pas:76-79, 445-637` | Implemented for framed normal `sub`: up to 2 integers in `d0/d1`, 2 typed pointers in `a0/a1`, 2 floats in `fp0/fp1`, rest on stack (`StackFrameLayout.kt`). `asmsub`/`extsub` keep annotation-driven registers. |
 | Constant multiply by shift/add/sub | `optimize_const_mul_to_shift_sub_add()` (`cgcpu.pas:2429-2489`): popcount-based sum or `(x << k) - sum`, op budget **5** on 68000 | `MultiplyByConstant.kt`: same signed power-of-two recipe search, but `maxTerms` **3** on M68000 and **2** on M68020 (`MultiplyByConstant.kt:25-29`). Only WORD/BYTE and 68020 LONG use it; M68000 LONG constant multiplies bypass it and always call the software helper (`InstrArithmetic.kt:457-462`). Wiring it into the M68000 LONG path is the bigger win; 4-5 terms only adds a recipe for 1,000,000 in the examples (see section 7 item 6). |
 | Shift by 16 special cases | `SHL 16`: `swap` + `clr.w`; `SHR 16`: `clr.w` + `swap`; `SAR 16`: `swap` + `ext.l`; `ROL/ROR 16`: `swap` (`cgcpu.pas:1289-1305`) | Only `lsl.l #16` (`InstrBitwise.kt:278-280, 289-293`). Other shift-by-16 forms and rotates are not special-cased. |
-| Immediate shifts 9..15 | Split into two immediate shifts: 8 then `a-8`, same code size but avoids a scratch register (`cgcpu.pas:1311-1318`) | Uses `d1` to hold counts >8 (`InstrBitwise.kt:282-286, 316-320`). Splitting avoids the `d1` move and possible d0 bounce. |
+| Immediate shifts 9..15 | Split into two immediate shifts: 8 then `a-8`, same code size but avoids a scratch register (`cgcpu.pas:1311-1318`) | Done in `InstrBitwise.shiftRegister` for both direct-register and d0 paths; no `d1` count load. Compiled example sizes are unchanged (the old `moveq`/`move.w` + register-shift pair has the same size as two immediate shifts). |
 | `CMP #0,<ea>` -> `TST` | `aoptcpu.pas:576-590`, `n68kadd.pas:515-539` | Already done: `AsmOptimizer.optimizeCmpZeroToTst` (`AsmOptimizer.kt:858-886`), `IRPeepholeOptimizer.removeNeedlessCompares` (`398-421`). |
-| `FCMP #0.0,<ea>` -> `FTST` | `aoptcpu.pas:591-603` | Not done as a peephole; `ftst.s` is used in `SGN` (`InstrControl.kt:528`) but `FCMP` against zero is not reduced. |
-| `CLR.L Dx` -> `MOVEQ #0,Dx` on 68000 | `aoptcpu.pas:542-554` | Not present in `AsmOptimizer`; `LOAD 0` already emits `moveq #0` in `InstrLoadStore`, but `clr.l dN` sequences from other paths are not rewritten. |
-| `MOVEA #0,Ax` -> `SUBA.L Ax,Ax` | `aoptcpu.pas:531-540` | `emitImmediateToHardwareRegister` already emits `suba.l reg,reg` for 0 to address registers in some paths (`InstrControl.kt`), but no assembly peephole. |
-| `LEA 0(Ax),Ax` removal | `aoptcpu.pas:390-407` | Not present (`optimizeMoveSelfNoOps` only handles `movea/exg`). |
-| Double `AND` fold | `TryToFoldDoubleAND` (`aoptcpu.pas:225-245`) | Not present at asm level; IR `removeUselessArithmetic` can fold adjacent `AND` immediates, but not arbitrary `and #c1,dN; and #c2,dN` sequences. |
+| `FCMP #0.0,<ea>` -> `FTST` | `aoptcpu.pas:591-603` | Not applicable as an asm peephole on generated code: `fcomp` lowers to `fmovecr #$0f` (0.0) plus `fcmp reg,reg`, never `fcmp #0.0`; a separate codegen-level zero-compare -> `ftst` optimization could be considered. |
+| `CLR.L Dx` -> `MOVEQ #0,Dx` on 68000 | `aoptcpu.pas:542-554` | Handled at the source: codegen never emits `clr.l dN` (`LOAD 0` uses `moveq` for data registers, `suba` for address registers, `clr` only for memory), and the embedded/library asm full-register clears now use `moveq #0,dN`. No asm peephole needed. |
+| `MOVEA #0,Ax` -> `SUBA.L Ax,Ax` | `aoptcpu.pas:531-540` | Not needed as a peephole: `LOAD 0` emits `suba` for address-register destinations, and vasm itself rewrites `movea #0,An` to `suba.l An,An`; 0 occurrences in the examples. |
+| `LEA 0(Ax),Ax` removal | `aoptcpu.pas:390-407` | Not needed: codegen does not emit self-`lea`, and vasm removes it; 0 occurrences. |
+| Double `AND` fold | `TryToFoldDoubleAND` (`aoptcpu.pas:225-245`) | Not needed at asm level for generated code: IR `removeUselessArithmetic` folds adjacent same-target/type `AND` immediates; 0 consecutive same-register pairs in the examples. |
 | `JSR; RTS` -> `JMP` | `aoptcpu.pas:555-574` (requires `-O4`) | Already done: `AsmOptimizer.optimizeTailCall` (`AsmOptimizer.kt:1135-1168`), plus IR-level tail jump rewriting in `StackFrameLayout.rewriteOutgoingJumps`. |
 | `LEA -4N(SP),SP; MOVEM` -> predecrement `MOVEM` | `aoptcpu.pas:390-429` | Not applicable in the same form: Prog8 emits `movem.l regs,-(sp)` directly (`AsmGen.kt:450-459`). |
 | `Scc` + `NEG.B`/`AND #1` | `g_flags2reg()` (`cgcpu.pas:1742-1776`): `Scc` writes 0xFF, then `NEG.B` for byte or `AND #1` for larger sizes | Prog8 materializes most boolean expressions through explicit branches (`InstrBranch.kt`); only `SGN` uses `smi`. A flag-to-boolean sequence could be compact. |
@@ -462,9 +462,8 @@ means a cross-pipeline change or substantial correctness work.
    compiled to assembly with the current tree (225,715 and 236,594 instruction lines; the
    `amiga500`/`amiga1200` targets are M68000/M68020 below). Counts are dynamic sites in the
    generated assembly. Shared runtime/startup routines are copied into every example, so raw
-   totals overstate distinct source sites (for example, `clr.l` is 4 sites per program in the
-   shared divide/sqrt helpers). The move-folding counts are approximate lower bounds from a
-   local dead-temp scan, not full CFG liveness.
+   totals overstate distinct source sites. The move-folding counts are approximate lower
+   bounds from a local dead-temp scan, not full CFG liveness.
 
    #### Existing Prog8 m68k peephole passes
 
@@ -508,30 +507,32 @@ means a cross-pipeline change or substantial correctness work.
    already special-cases `lsl.l #16` (`swap` plus `clr.w`), `cmpi #0`, `moveq` immediates,
    and emits predecrement/postincrement `movem` directly.
 
-   #### Missing FPC m68k peepholes and measured occurrences
+   #### FPC m68k peepholes: status and measured occurrences
 
    | Candidate | FPC reference | Prog8 status | Occurrences (a500 / a1200) | Importance | Effort |
    |---|---|---|---|---|---|
    | General `move X,tmp; move tmp,Y` copy folding | `TryToOptimizeMove` (`aoptcpu.pas:269-388`) | Partial: only `optimizeSourceStagingBeforeStore` covers reg to memory store; no reference/constant/register-to-register forms | About 414 / 445 locally dead candidate pairs across all 37/40 files; FPC's stricter rule catches about 135 / 147, extending to frame/symbol destinations another 279 / 298 | **Medium**: removes one move per site (4-8 cycles); needs dead-temp liveness; many occurrences are shared runtime code copied per example | Medium |
    | Long constant multiply via shift/add recipe, up to 5 terms on M68000 | `optimize_const_mul_to_shift_sub_add(maxops=5)` (`cgcpu.pas:2429-2489`) | Missing on M68000 LONG: `emitMulOp` sends every LONG multiply to the helper and never calls `tryEmitStrengthReducedMultiply`; WORD/BYTE already use it (maxTerms 3 on M68000, 2 on M68020) | 13 immediate helper calls in 6 examples (all a500; 0 a1200): 11 sites fit a <=3-term recipe (384, 996, 1000, 1010, 5632), 2 sites need 5 terms (1,000,000 in `adpcmbench`). 0 WORD/BYTE sites gain from 5 terms | **Medium**: the 68000 has no 32x32 multiply, so each site pays ~50-65 bytes for caller `movem.l d2-d7` save/restore plus the `bsr` wrapper (the software fallback does three 16x16 multiplies, roughly 300 cycles total; the Kickstart 2.0+ utility.library path still pays the caller save/restore and ROM call, roughly 150-250 cycles). Replacing this with 2-5 shift/add instructions is the largest per-site size/cycle win here, but mostly a code-size win on a500: heavy work like `adpcmbench` targets 68020 anyway (where it already emits `muls.l #imm,dN`), and the other sites are not hot 68000 loops. | Low-Medium |
    | `add`/`sub`/`adda`/`suba #imm,An` to `addq`/`subq` or `lea imm(An),An` | `PeepHoleOptPass1Cpu` (`aoptcpu.pas:495-521`) | **Done**: `optimizeAddSubQuick` handles `add`/`sub`/`adda`/`suba` #1..8 (long size for `An`), numeric expressions resolve in `parseImmediate` (`#4*3`), and `optimizeAddSubAddressLea` converts remaining signed-16 immediates after `optimizeAddressArithmetic` so move+add folding still wins | 207 / 228 lines before, 12 / 12 remaining (all `>signed16`, e.g. `add.l #14676352,a2`); compiled example binary sizes unchanged on both targets because vasm already encodes the same forms, but the generated asm is canonical | **Done**; size-neutral on current examples (vasm already folded `ADDA #imm,An` to `LEA`/`ADDQ`) | Low |
-   | `clr.l dN` to `moveq #0,dN` on M68000 | `aoptcpu.pas:542-554` | Missing | 149 / 0 applicable (41 `clr.l` exist on a1200 but rule is 68000-only): 111 in `p8_udivmod32_sw`, 37 in `math._sqrt_ub`, 1 in `modplay`; about 4 per a500 program | **Low**: same 2-byte size, about 2 cycles faster (CLR.L 6 vs MOVEQ 4) once per divide/sqrt helper call; trivial | Trivial |
-   | Immediate shifts 9..15 split into 8 plus (n-8) | `cgcpu.pas:1311-1318` | Missing; codegen loads count into `d1` and shifts by register | 12 / 12 sites in 11 files: 10x `lsl.w #12` (`moveq #12,d1`), 2x `asr.l #15` in `fractal-tree` (`move.w #15,d1`) | **Low**: same code size, avoids `d1` load/scratch pressure; speed roughly equal | Low |
+   | `clr.l dN` to `moveq #0,dN` on M68000 | `aoptcpu.pas:542-554` | **Not needed**: codegen never emits `clr.l dN` (data regs use `moveq`, address regs use `suba`, memory uses `clr`); embedded/library asm full clears were changed to `moveq #0,dN` | 0 / 0 remaining | **None**; no peephole needed | - |
+   | Immediate shifts 9..15 split into 8 plus (n-8) | `cgcpu.pas:1311-1318` | **Done**: `InstrBitwise.shiftRegister` splits counts 9..15 in both direct-register and d0 paths instead of loading the count into `d1` | 12 / 12 sites before (10x `lsl.w #12`, 2x `asr.l #15` in `fractal-tree`); 0 remaining, amiga example binary sizes unchanged (same instruction byte count) | **Done**; low impact, avoids `d1` load/scratch pressure; speed roughly equal | Low |
    | Shift-by-16 special cases for `shr`/`sar`/`rol`/`ror` | `cgcpu.pas:1289-1305` | Partial: only `lsl.l #16` (`swap; clr.w`) done | 4 / 6 sites, all `asr.l #16` via `d1` (2 / 4 files); 0 `shr`/`rol`/`ror` | **Low**: `swap; ext.l` avoids `d1`, same size and faster; few sites | Trivial |
-   | `fcmp #0.0,<ea>` to `ftst` | `aoptcpu.pas:591-603` | Missing | 0 / 0 (no FPU instructions in any amiga example) | **None** for current examples; trivial completeness for float code | Trivial |
-   | `movea #0,An` to `suba.l An,An` | `aoptcpu.pas:531-540` | Missing as asm peephole; some codegen paths already emit `suba` for zero | 0 / 0 | **None**; trivial | Trivial |
-   | `lea (An),An` removal | `aoptcpu.pas:390-407` | Missing generic self-`lea` (Prog8 only has repeated-base `lea` tracking for `a0`); self form is never emitted | 0 / 0 | **None**; trivial | Trivial |
-   | Double `AND` immediate folding | `TryToFoldDoubleAND` (`aoptcpu.pas:225-245`) | Missing at asm level (IR `removeUselessArithmetic` folds adjacent immediates) | 0 / 0 consecutive same-register pairs | **None** in examples; trivial | Trivial |
-   | `lea -N(sp),sp; movem` / `movem (sp),regs; lea` stack adjustment folding | `OptPass1LEA`/`OptPass1MOVEM` (`aoptcpu.pas:390-457`) | Covered: Prog8 emits predecrement/postincrement `movem` directly | 0 / 0 pairs | **None** | - |
+   | `fcmp #0.0,<ea>` to `ftst` | `aoptcpu.pas:591-603` | **Not applicable to generated code**: `fcomp` emits `fmovecr #$0f` + `fcmp reg,reg`, never `fcmp #0.0`; a codegen-level zero-compare optimization could use `ftst`, but that is separate from this peephole | 0 / 0 (no FPU instructions in the amiga examples; a float probe still shows `fmovecr` + `fcmp`) | **None** for current examples | - |
+   | `movea #0,An` to `suba.l An,An` | `aoptcpu.pas:531-540` | **Not needed**: `LOAD 0` already emits `suba` for address-register destinations; vasm also rewrites `movea #0,An` to `suba` | 0 / 0 | **None**; no peephole needed | - |
+   | `lea (An),An` removal | `aoptcpu.pas:390-407` | **Not needed**: codegen never emits self-`lea`; vasm removes it as a no-op anyway | 0 / 0 | **None**; no peephole needed | - |
+   | Double `AND` immediate folding | `TryToFoldDoubleAND` (`aoptcpu.pas:225-245`) | **Not needed at asm level for generated code**: IR `removeUselessArithmetic` folds adjacent same-target/type `AND` immediates | 0 / 0 consecutive same-register pairs | **None** in examples; no asm peephole needed | - |
+   | `lea -N(sp),sp; movem` / `movem (sp),regs; lea` stack adjustment folding | `OptPass1LEA`/`OptPass1MOVEM` (`aoptcpu.pas:390-457`) | **Not needed**: Prog8 emits predecrement/postincrement `movem` directly | 0 / 0 pairs | **None** | - |
    | Redundant `tst` before branch/`Scc` | `TryToRemoveTST` (`aoptcpu.pas:247-267`) | Covered by `optimizeRedundantTst` for N/Z-equivalent ops; FPC's `add`/`sub` case is not needed | 0 / 0 missing candidates (3 `sub.w;tst.w;bgt` are not FPC-eligible because `bgt` reads V) | **None**; no change | - |
-   | `Scc` plus `neg.b`/`and #1` flag-to-register | `g_flags2reg()` (`cgcpu.pas:1742-1776`) | Not a peephole on current output: different boolean model; 59 / 62 `Scc` instructions (`seq`, `smi`, `scs`, `sne`), none followed by `neg.b`/`and #1` | 0 / 0 matching | **None** for peephole work; separate codegen style choice | - |
-   | FPU real-constant simplification (`MaybeRealConstOperSimplify`) | `aoptcpu.pas:125-173` | Missing | 0 / 0 FPU instructions | **None** for current examples | Trivial |
+   | `Scc` plus `neg.b`/`and #1` flag-to-register | `g_flags2reg()` (`cgcpu.pas:1742-1776`) | **Not applicable** to current output: different boolean model; 59 / 62 `Scc` instructions (`seq`, `smi`, `scs`, `sne`), none followed by `neg.b`/`and #1` | 0 / 0 matching | **None** for peephole work; separate codegen style choice | - |
+   | FPU real-constant simplification (`MaybeRealConstOperSimplify`) | `aoptcpu.pas:125-173` | **Not applicable as an asm peephole**: codegen uses `fmovecr` or a constant pool rather than real-immediate FPU operands, except `fadd.s`/`fsub.s #1.0` which already uses the immediate form | 0 / 0 | **None** for current examples | - |
 
    Priority if implementing: general move folding is the broadest win across both targets
    (medium impact, needs liveness), then the M68000 long constant-multiply recipe (medium
    code-size win, 13 a500 sites, mostly 2-3 term recipes; heavy 68000 workloads are not
-   its target). The `add`/`sub` immediate-on-`An` item is done; the remaining items are low
-   impact, trivial, or have zero occurrences in the current examples.
+   its target). `add`/`sub` immediate-on-`An` and shifts 9..15 are done; the only real
+   remaining low-impact peephole is shift-by-16 for `asr.l` (4 / 6 sites). The other rows
+   are either covered by codegen/IR/vasm, not emitted, or not applicable to generated
+   output.
 
 7. **Consider centralizing CPU/FPU capabilities. Effort: medium** if limited to the m68k
    backend; broader migration across targets would be larger. Use a data set (like FPC's
