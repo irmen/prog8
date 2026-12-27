@@ -1067,6 +1067,48 @@ main {
         compileText(VMTarget(), false, src, outputDir, writeAssembly = true) shouldNotBe null
     }
 
+    test("numeric literal cast to typed pointer doesn't crash the compiler") {
+        val text = $$"""
+            %zeropage basicsafe
+            main {
+                const uword ADDR = $a000
+
+                sub addr() -> pointer {
+                    return $a000 as pointer
+                }
+
+                sub foo() -> ^^ubyte {
+                    return $a000 as ^^ubyte
+                }
+
+                sub start() {
+                    ^^ubyte p = $a000 as ^^ubyte
+                    p = ADDR as ^^ubyte
+                    @(p) = 42
+                    uword w = ADDR
+                    ^^uword qw = w as ^^uword
+                    ^^ubyte q = addr() as ^^ubyte
+                    p = foo()
+                }
+            }"""
+        compileText(C64Target(), false, text, outputDir, writeAssembly = true) shouldNotBe null
+        compileText(C64Target(), true, text, outputDir, writeAssembly = true) shouldNotBe null
+        compileText(VMTarget(), false, text, outputDir, writeAssembly = true) shouldNotBe null
+        compileText(VMTarget(), true, text, outputDir, writeAssembly = true) shouldNotBe null
+    }
+
+    test("unrepresentable numeric literal cast to typed pointer is a proper error") {
+        val text = $$"""
+            main {
+                sub start() {
+                    ^^ubyte p = 70000.0 as ^^ubyte
+                }
+            }"""
+        val errors = ErrorReporterForTests()
+        compileText(C64Target(), false, text, outputDir, writeAssembly = false, errors = errors) shouldBe null
+        errors.errors.single() shouldContain "can only cast uword or long to pointer"
+    }
+
     test("typecast of array element as left operand of shift into long target doesn't crash codegen") {
         val text = """
             main {
