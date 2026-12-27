@@ -387,6 +387,67 @@ complexity/impact.
   moveq form", "constant stack call argument keeps its load when the register
   is used elsewhere").
 
+### A.13 Optimizer liveness/flag soundness audit after copy coalescing [DONE]
+- **Done (2026-12).** A sweep of every liveness, kill and flag check in
+  `AsmOptimizer` for the "dst == reg means overwritten" and flag-reader
+  assumptions that copy coalescing made dangerous (self-moves became common).
+  Eight holes found and fixed:
+  - `optimizeRedundantLea`: `(a0)+`/`-(a0)` postincrement/predecrement side
+    effects were invisible after parenthesised-operand stripping, so a second
+    `lea base,a0` after an unrolled block copy could be wrongly dropped.
+  - `provenDeadAfter` / `registerUnreadBeforeRedefinition`: return instructions
+    treated all data/FP registers as dead, although `m68kReturnRegisters` maps
+    multi-value returns onto d0/d1/... and fp0/fp1/... Both scans now use a
+    `RegCoverage` model: at `rts` a register counts as unread only once every
+    byte the dropped write changed has been overwritten by a later write
+    (required coverage is passed per call site: the dropped move's size for the
+    staging folds, WORD for the zero-extend writeback, FULL elsewhere).
+  - `registerUnreadBeforeRedefinition`: crossing a `bsr`/`jsr` is now only
+    allowed once the changed bytes are covered, because the callee may read the
+    register - ordinary callees preserve it, but asmsub/extsub contracts can
+    declare any hardware register as an argument slot (`@D2`, `@A2`, ...).
+  - `optimizeStagedAddCollapse`: any instruction with dst == reg counted as a
+    full redefinition; read-modify-writes (`not.l`, `swap`), partial writes and
+    1-operand ops now count as reads (redefinition requires a full, non-reading
+    long write).
+  - `optimizePeaForStackArgs`: Scc and `move sr,dN` lines between the removed
+    move and the push now abort the fold (they read the removed move's flags).
+  - `zeroExtendFlagDecision`: Scc flag readers misclassified as flag-opaque.
+  - `optimizeConstOperateFold`: `clr.w`/`clr.b` no longer count as a kill for a
+    full-long written value (only `clr.l` covers every byte).
+  - `optimizeMoveqWordForm`: neither a control transfer nor a label acts as a
+    safe scan boundary any more - on a taken path, and on the fall-through into
+    a labelled instruction, a longword read of the register before a full
+    rewrite would observe the `move.w #N` vs `moveq #N` upper-word difference.
+    The upper-word read check also covers size-less 32-bit ops (`exg`, `swap`,
+    `btst`) and `.s`-suffixed FPU ops (which read all 32 bits), not just
+    `.l`-suffixed instructions. Exception: a `bsr`/`jsr` in the scan is safe
+    for d0/d1, the caller-saved integer argument registers - the callee reads
+    the argument at its declared width (the setup move's width) and nothing
+    else can read the pre-call upper word. (Tail calls lose this: the earlier
+    `bsr L / rts` -> `bra L` conversion is indistinguishable from a local
+    branch, so `bra` stays unsafe.) This hole was live in the
+    corpus: blitcop/gfxdemo rewrote `move.w #65535,d2` to `moveq #-1,d2`
+    across a `bsr`.
+- Measured cost on the full amiga example corpus: a500 +428 bytes, a1200
+  +416 bytes (-4/-5 asm lines; the stricter rts/call rules block the moveq-word
+  rewrites at block boundaries while the coverage rule unlocks folds the old
+  mention-based scan rejected).
+- Known conservative leftovers: the moveq-word scan rejects rewrites whose
+  block ends at a label or control transfer even when every successor fully
+  rewrites the register first (a branch-aware walk could recover those);
+  `movem.l (sp)+,dN` pops are not recognised as full non-reading writes by the
+  coverage helpers; `flagsDeadAfter` still assumes calls clobber the CCR for
+  the legacy peepholes (staged-add collapse/pair, pea folding) - deliberate:
+  flags are undefined across calls in the m68k ABI, compiler-emitted callees
+  never read incoming flags, and requiring calls to be flag barriers would
+  disable the pea fold entirely (every push is followed by its call). Only the
+  self-move scan uses the stricter `flagsDeadForSelfMoveAfter` variant. Both
+  leftovers are missed-optimization only.
+- Tests: the "optimizer regression audit" block at the end of
+  `TestInstructionSelectionOptimizations`, plus the coverage tests next to the
+  zero-extend and pea sections.
+
 ## Decisions (won't do)
 
 - 4.7 Avoid fixed A5 frame slots for simple locals - rejected. The peephole

@@ -2886,12 +2886,71 @@ class TestInstructionSelectionOptimizations : FunSpec({
             "    move.b  -1(a5),d0",
             "    move.w  d0,d2",
             "    add.w  d0,d0",
-            "    move.b  -1(a5),d2",
+            "    move.w  -1(a5),d2",
             "    rts"
         )
         optimizeAssembly(lines)
         lines.none { it.trim() == "move.w  d0,d2" } shouldBe true
         lines.any { it.trim() == "moveq  #0,d0" } shouldBe true
+    }
+
+    test("keeps a zero-extend writeback whose register is only partially rewritten before rts") {
+        // the dropped writeback changed the low word; a later byte write leaves its upper
+        // byte observable in a returned register
+        val lines = mutableListOf(
+            "    moveq  #0,d0",
+            "    move.b  -1(a5),d0",
+            "    move.w  d0,d2",
+            "    add.w  d0,d0",
+            "    move.b  -1(a5),d2",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trim() == "move.w  d0,d2" } shouldBe true
+    }
+
+    test("keeps a staged move whose full-long value survives a partial rewrite before rts") {
+        // the dropped move wrote all four bytes of d0; clr.w only covers the low word, so
+        // the upper word stays observable in a returned register
+        val lines = mutableListOf(
+            "    move.l  a0,d0",
+            "    move.l  d0,d1",
+            "    clr.w   d0",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trim() == "move.l  a0,d0" } shouldBe true
+    }
+
+    test("keeps a staged move that is read as a call argument before any rewrite") {
+        // d1 is the second integer argument register: the callee reads the dropped write's value
+        val lines = mutableListOf(
+            "    move.l  a0,d1",
+            "    move.l  d1,d2",
+            "    jsr     takes.word",
+            "    lea     4(sp),sp",
+            "    moveq   #0,d1",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trim() == "move.l  a0,d1" } shouldBe true
+    }
+
+    test("does not use pea when the staged register is still the value at a call") {
+        // asmsub/extsub contracts can read any hardware register as an argument (@D2, ...),
+        // so the call-crossing scan must not cross while the dropped write's value is live
+        val lines = mutableListOf(
+            "    move.l  #p8v_vals,d2",
+            "    move.l  #16,d3",
+            "    move.l  d2,-(sp)",
+            "    jsr     takes.d2",
+            "    lea     4(sp),sp",
+            "    moveq   #0,d2",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trim() == "move.l  #p8v_vals,d2" } shouldBe true
+        lines.none { it.trim() == "pea p8v_vals" } shouldBe true
     }
 
     test("keeps a zero-extend writeback whose register is read first") {
@@ -2939,9 +2998,9 @@ class TestInstructionSelectionOptimizations : FunSpec({
             "    move.l  #p8v_vals,d2",
             "    moveq  #16,d3",
             "    move.l  d2,-(sp)",
+            "    move.l  -8(a5),d2",
             "    bsr  f",
             "    lea  4(sp),sp",
-            "    move.b  -1(a5),d2",
             "    rts"
         )
         optimizeAssembly(lines)
@@ -2955,8 +3014,8 @@ class TestInstructionSelectionOptimizations : FunSpec({
             "    move.l  #p8v_vals,d2",
             "    moveq  #16,d3",
             "mypush:  move.l  d2,-(sp)    ; values",
+            "    move.l  -8(a5),d2",
             "    bsr  f",
-            "    move.b  -1(a5),d2",
             "    rts"
         )
         optimizeAssembly(lines)
@@ -3228,7 +3287,7 @@ class TestInstructionSelectionOptimizations : FunSpec({
             )
         )
         val sub = lines.subroutineLines()
-        sub.any { it == "moveq  #99,d2" } shouldBe true
+        sub.any { it == "move.w  #99,d2" } shouldBe true
         sub.none { it == "move.w  #99,(a0,d2.w)" } shouldBe true
         sub.any { it == "move.w  d1,(a0,d2.w)" } shouldBe true
     }
@@ -3498,5 +3557,271 @@ class TestInstructionSelectionOptimizations : FunSpec({
         )
         val sub = lines.subroutineLines()
         sub.any { it == "move.b  d2,(a6)" } shouldBe true
+    }
+
+    // === optimizer regression audit: self-move / liveness / flag soundness ===
+
+    test("M5 keeps a lea when a postincrement copy advanced a0 in between") {
+        // (a0)+ advances a0 even though the register sits inside parentheses, so the
+        // tracked base is stale and the second lea of the same base must stay
+        val lines = mutableListOf(
+            "    lea  arr,a0",
+            "    movea.l  #dst,a1",
+            "    move.l  (a0)+,(a1)+",
+            "    move.l  (a0)+,(a1)+",
+            "    lea  arr,a0",
+            "    clr.w  (a0,d0.w)"
+        )
+        optimizeAssembly(lines)
+        lines.count { it.trimStart().startsWith("lea  arr,a0") } shouldBe 2
+    }
+
+    test("does not fold a staged add whose staged register is an untouched return value") {
+        // d0 is never rewritten after the staged value: on the fall-through path it carries
+        // the subroutine's return value, so dropping the load would corrupt it
+        val lines = mutableListOf(
+            "    move.l  d2,d0",
+            "    add.l  d0,a1",
+            "    bne  skip",
+            "    rts",
+            "skip:",
+            "    moveq  #0,d0",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trim() == "move.l  d2,d0" } shouldBe true
+        lines.any { it.trim() == "add.l  d0,a1" } shouldBe true
+    }
+
+    test("still folds a staged add when the staged register is rewritten before rts") {
+        val lines = mutableListOf(
+            "    move.l  d2,d0",
+            "    add.l  d0,a1",
+            "    moveq  #0,d0",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trim() == "add.l  d2,a1" } shouldBe true
+        lines.none { it.trim() == "move.l  d2,d0" } shouldBe true
+    }
+
+    test("does not use pea when the staged register is never rewritten before rts") {
+        // the staged constant may be what the caller reads back as the return value
+        val lines = mutableListOf(
+            "    move.l  #p8v_vals,d2",
+            "    moveq  #16,d3",
+            "    move.l  d2,-(sp)",
+            "    bsr  f",
+            "    lea  4(sp),sp",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trim() == "move.l  #p8v_vals,d2" } shouldBe true
+        lines.none { it.trim() == "pea p8v_vals" } shouldBe true
+    }
+
+    test("does not collapse a staged add when a read-modify-write reuses a staged register") {
+        // not.l reads the staged value; the collapse would leave d1/d0 un-staged
+        val lines = mutableListOf(
+            "    move.l  a0,d1",
+            "    move.l  d1,d0",
+            "    add.l  d0,a2",
+            "    not.l  d1",
+            "    not.l  d0",
+            "    move.l  d1,d5",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trim() == "move.l  a0,d1" } shouldBe true
+        lines.any { it.trim() == "not.l  d1" } shouldBe true
+        lines.any { it.trim() == "not.l  d0" } shouldBe true
+    }
+
+    test("does not collapse a staged add when a partial write keeps the upper word live") {
+        // move.w only rewrites the low word; the staged long's upper word stays observable
+        val lines = mutableListOf(
+            "    move.l  a0,d1",
+            "    move.l  d1,d0",
+            "    add.l  d0,a2",
+            "    move.w  #$1234,d1",
+            "    move.w  #$4321,d0",
+            "    move.l  d1,d5",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trim() == "move.l  a0,d1" } shouldBe true
+    }
+
+    test("does not use pea when an Scc reads the staged move's flags") {
+        // the dropped move sets N/Z for the sne; pea sets no flags
+        val lines = mutableListOf(
+            "    move.l  #p8v_vals,d2",
+            "    sne  d5",
+            "    move.l  #7,d6",
+            "    move.l  d2,-(sp)",
+            "    bsr  f",
+            "    lea  4(sp),sp",
+            "    moveq  #0,d2",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trim() == "move.l  #p8v_vals,d2" } shouldBe true
+        lines.none { it.trim() == "pea p8v_vals" } shouldBe true
+    }
+
+    test("does not use pea when a status-register read observes the staged move's flags") {
+        val lines = mutableListOf(
+            "    move.l  #p8v_vals,d2",
+            "    move.w  sr,d5",
+            "    move.l  #7,d6",
+            "    move.l  d2,-(sp)",
+            "    bsr  f",
+            "    lea  4(sp),sp",
+            "    moveq  #0,d2",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trim() == "move.l  #p8v_vals,d2" } shouldBe true
+        lines.none { it.trim() == "pea p8v_vals" } shouldBe true
+    }
+
+    test("does not fold move plus address arithmetic into lea when an Scc reads the flags") {
+        val lines = mutableListOf(
+            "    move.l  #p8v_base,a1",
+            "    add.l  #2,a1",
+            "    sne  d5",
+            "    move.l  d0,d6",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trim() == "move.l  #p8v_base,a1" } shouldBe true
+        lines.none { it.trimStart().startsWith("lea") } shouldBe true
+    }
+
+    test("does not fold a moveq-staged immediate when a clr.w kill leaves the upper word live") {
+        // the dropped moveq wrote all four bytes; clr.w only kills the word, so a later
+        // longword read would observe different upper bytes after the fold
+        val lines = mutableListOf(
+            "    moveq  #5,d5",
+            "    add.w  d5,d6",
+            "    clr.w  d5",
+            "    move.l  d5,d7",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trim() == "moveq  #5,d5" } shouldBe true
+        lines.none { it.contains("addi.w") } shouldBe true
+    }
+
+    test("folds a word-staged immediate when clr.w kills exactly the written word") {
+        val lines = mutableListOf(
+            "    move.w  #5,d5",
+            "    add.w  d5,d6",
+            "    clr.w  d5",
+            "    move.l  d5,d7",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trim() == "addi.w  #5,d6" } shouldBe true
+        lines.none { it.trim() == "move.w  #5,d5" } shouldBe true
+    }
+
+    test("does not rewrite move.w to moveq when a taken path reads the register as long") {
+        // on the branch's taken path d3 may be read as a longword before any full
+        // rewrite; move.w leaves the upper word unchanged while moveq sign-extends
+        val lines = mutableListOf(
+            "    move.w  #5,d3",
+            "    bne  elsewhere",
+            "    moveq  #0,d4",
+            "    rts",
+            "elsewhere:",
+            "    move.l  d3,d4",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.contains("move.w  #5,d3") } shouldBe true
+        lines.none { it.contains("moveq  #5,d3") } shouldBe true
+    }
+
+    test("does not rewrite move.w to moveq when a label fall-through reads the register as long") {
+        // the fall-through path carries the moved value into the labelled instruction,
+        // where a longword read observes the upper-word difference
+        val lines = mutableListOf(
+            "    move.w  #5,d3",
+            "somewhere:",
+            "    move.l  d3,d4",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.contains("move.w  #5,d3") } shouldBe true
+        lines.none { it.contains("moveq  #5,d3") } shouldBe true
+    }
+
+    test("does not rewrite move.w to moveq when an exchange exposes the upper word") {
+        // exg reads the full longword without a .l suffix; the swapped-out d4 would
+        // observe the upper-word difference
+        val lines = mutableListOf(
+            "    move.w  #5,d3",
+            "    exg  d3,d4",
+            "    moveq  #0,d3",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.contains("move.w  #5,d3") } shouldBe true
+        lines.none { it.contains("moveq  #5,d3") } shouldBe true
+    }
+
+    test("rewrites move.w to moveq when the register is a word argument setup before a call") {
+        // d1 is a caller-saved integer argument register: the callee reads the argument
+        // at its declared width (the setup move's width), and after the call nothing can
+        // read the pre-call upper word
+        val lines = mutableListOf(
+            "    move.w  #65535,d1",
+            "    bsr  f",
+            "    moveq  #0,d1",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.contains("moveq  #-1,d1") } shouldBe true
+        lines.none { it.contains("move.w  #65535,d1") } shouldBe true
+    }
+
+    test("does not rewrite move.w to moveq for a callee-saved register before a call") {
+        // d2 survives the call (callee-saved), so the caller may read its upper word after
+        // the call, and an @D2 asmsub contract could read it as a long
+        val lines = mutableListOf(
+            "    move.w  #65535,d2",
+            "    bsr  f",
+            "    move.l  d2,d3",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.contains("move.w  #65535,d2") } shouldBe true
+        lines.none { it.contains("moveq  #-1,d2") } shouldBe true
+    }
+
+    test("does not rewrite move.w to moveq when an FPU move reads the register as single") {
+        // fmove.s reads all 32 bits of the source register without a .l suffix
+        val lines = mutableListOf(
+            "    move.w  #5,d3",
+            "    fmove.s  d3,fp0",
+            "    moveq  #0,d3",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.contains("move.w  #5,d3") } shouldBe true
+        lines.none { it.contains("moveq  #5,d3") } shouldBe true
+    }
+
+    test("rewrites move.w to moveq past a word-sized access of the register") {
+        val lines = mutableListOf(
+            "    move.w  #5,d3",
+            "    add.w  #2,d3",
+            "    moveq  #0,d3",
+            "    rts"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.contains("moveq  #5,d3") } shouldBe true
+        lines.none { it.contains("move.w  #5,d3") } shouldBe true
     }
 })

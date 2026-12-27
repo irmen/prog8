@@ -144,8 +144,11 @@ private fun optimizeRedundantLea(filtered: List<IndexedValue<String>>): List<Mod
                 a0Base = base
             continue
         }
-        // Any non-parenthesised mention of a0 means it is written
-        if (instr.replace(parenthesised, "").contains(SCRATCH_A0, ignoreCase = true))
+        // Any non-parenthesised mention of a0 means it is written; the postincrement/
+        // predecrement addressing modes advance a0 even though the register sits inside
+        // parentheses, so they invalidate the tracked base too.
+        if (instr.replace(parenthesised, "").contains(SCRATCH_A0, ignoreCase = true) ||
+            SCRATCH_A0 in sideEffectAddressRegs(instr))
             a0Base = null
     }
     return mods
@@ -523,7 +526,7 @@ private fun optimizeAddressArithmetic(lines: List<String>, filtered: List<Indexe
 /**
  * A5 .w form: rewrite `move.w #N,dK` to `moveq #N,dK` when N fits in -128..127
  * (or $FF80..$FFFF unsigned), provided no subsequent longword read of dK occurs
- * before a full write or block boundary in the same basic block.
+ * before a full write, a label, or a control transfer in the same basic block.
  */
 private fun optimizeMoveqWordForm(lines: MutableList<String>, filtered: List<IndexedValue<String>>): List<Modification> {
     // all control transfers incl. conditional branches end the scan block here
@@ -562,20 +565,38 @@ private fun optimizeMoveqWordForm(lines: MutableList<String>, filtered: List<Ind
             val nextLine = filtered[j].value
             val nextInstr = nextLine.substringBefore(';').trim()
 
-            // Block boundary?
-            if (hasLabel(nextLine)) { break }
+            // A control transfer is unsafe: on its taken path a later longword read of dK
+            // before a full rewrite would observe the difference between `move.w #N`
+            // (upper word unchanged) and `moveq #N` (sign-extended). A label is unsafe too:
+            // the fall-through path carries the rewritten register value into the labelled
+            // instruction, and a jump may land there as well.
+            // Exception: for d0/d1, the integer argument registers, a call is safe. The
+            // callee reads the argument at its declared width, which equals the width of
+            // the setup move (a `move.w #N,d1` last-writing d1 before the call can only be
+            // a word/byte argument; a long/pointer argument would have been set up with
+            // move.l), and after the call d0/d1 are caller-saved so nothing else can read
+            // the pre-call upper word.
+            if (hasLabel(nextLine)) { safe = false; break }
             val mnemonic = nextInstr.substringBefore(' ').substringBefore('\t').lowercase()
-            if (mnemonic in controlTransfers) { break }
+            if (mnemonic in controlTransfers) {
+                safe = mnemonic in setOf("bsr", "jsr") && (dst == "d0" || dst == "d1")
+                break
+            }
             if (nextLine.trimStart().startsWith(';')) { continue }
 
             // Does this instruction fully overwrite dK without reading it?
             // A self-move or read-modify-write still observes the old upper bits.
             if (nextLine.fullyDefinesDataRegister(dst)) { break }
 
-            // Check for longword read of dK
-            // A .l instruction that mentions dK as a source/read context is unsafe.
+            // Check for reads of dK above the changed word: a .l instruction mentions it,
+            // size-less 32-bit ops like exg/swap/btst do too, and .s FPU ops read all
+            // 32 bits (fmove.s d3,fp0). Only .b/.w accesses read the low part, which
+            // move.w #N and moveq #N leave identical.
             val nextInstrLower = nextInstr.lowercase()
-            if (nextInstrLower.contains(".l") && nextInstrLower.contains(dst)) {
+            val nextMnemonic = nextInstr.substringBefore(' ').substringBefore('\t').lowercase()
+            val nextSize = nextMnemonic.substringAfter('.', "")
+            if (nextInstrLower.contains(dst) &&
+                (nextInstrLower.contains(".l") || nextSize !in setOf("b", "w"))) {
                 safe = false
                 break
             }
@@ -682,7 +703,11 @@ private fun optimizeConstOperateFold(lines: List<String>, filtered: List<Indexed
                 mn.startsWith("moveq") && ops.size == 2 && !srcMentionsReg && sameOperand(ops[1].trim(), reg) -> true
                 (mn == "move.l" || (!writtenLong && mn == "move.$secondSize")) && ops.size == 2 &&
                         !srcMentionsReg && sameOperand(ops[1].trim(), reg) -> true
-                mn == "clr.$secondSize" && ops.size == 1 && sameOperand(ops[0].trim(), reg) -> true
+                // a clr only kills what the dropped move wrote: for a full-long write
+                // (moveq/move.l) only clr.l covers every byte, so a clr.w/clr.b leaves the
+                // upper bytes differing between the folded and unfolded versions.
+                mn == "clr.$secondSize" && ops.size == 1 && sameOperand(ops[0].trim(), reg) &&
+                        (!writtenLong || secondSize == "l") -> true
                 else -> false
             }
             if (kill) {
@@ -856,6 +881,26 @@ private fun optimizeStoreReloadToRegCopy(linesBy: List<List<TrimmedLine>>): List
 private enum class FlagDecision { Overwritten, Continue, Unsafe }
 
 /**
+ * How much of a data register the dropped write changed. The return-value and call-argument
+ * scans may only treat the register as unread at an `rts` (the caller may read it back as a
+ * return value of any width) or cross a call (it may be read as a call argument) once every
+ * changed byte has been overwritten by a later write. M68k partial writes always cover the
+ * low part of the register.
+ */
+private enum class RegCoverage {
+    NONE, BYTE, WORD, FULL;
+
+    fun covers(required: RegCoverage): Boolean = ordinal >= required.ordinal
+
+    companion object {
+        /** Coverage of a `move.b/w/l`-style write of the given size. */
+        fun ofSize(size: Char): RegCoverage = when (size) {
+            'b' -> BYTE
+            'w' -> WORD
+            else -> FULL
+        }
+    }
+}/**
  * How the A6 rewrite interacts with one instruction on the fall-through path: Continue keeps
  * scanning, Overwritten means N has been replaced so the rewrite becomes safe, Unsafe makes the
  * rewrite unsafe (an N-sensitive reader, or any control transfer whose taken path may still
@@ -890,6 +935,7 @@ private fun String.zeroExtendFlagDecision(): FlagDecision {
         }
         base in shiftFlagOps -> if (overwritesAllFlags()) FlagDecision.Overwritten else FlagDecision.Unsafe
         base in nFlagOverwriters -> FlagDecision.Overwritten
+        isFlagReadingScc() || movesFromStatusRegister(this) -> FlagDecision.Unsafe
         base in nFlagOpaque -> FlagDecision.Continue
         else -> FlagDecision.Unsafe
     }
@@ -961,6 +1007,14 @@ private fun String.isFlagPreservingOpaque(): Boolean {
     }
     if (base == "pea") return true
     return false
+}
+
+/** `move.w/l sr,dN` / `move.w ccr,dN`: reads the incoming status register. */
+private fun movesFromStatusRegister(line: String): Boolean {
+    if (line.mnemonic() != "move") return false
+    val ops = line.operandsList() ?: return false
+    if (ops.size != 2) return false
+    return ops[0].trim().lowercase() in setOf("sr", "ccr")
 }
 
 private fun flagsDeadAfter(filt: List<IndexedValue<String>>, pos: Int): Boolean =
@@ -1540,10 +1594,11 @@ private fun optimizeStagedAddCollapse(lines: List<String>, filt: List<IndexedVal
         val dstAddr = o3[1].lowercase()
 
         // the staged data registers must be dead after the add: scan until both are redefined;
-        // any intervening read invalidates the rewrite. A redefinition is any instruction whose
-        // destination operand is the register itself (move/moveq/lea/...); anything else touching
-        // the register (register-to-register sources, read-modify-writes, indexed addressing)
-        // counts as a read.
+        // any intervening read invalidates the rewrite. A redefinition is a full-long write
+        // that does not read the register (move.l/moveq/clr.l); anything else touching the
+        // register counts as a read - read-modify-writes (add/not/swap/ext, any size), partial
+        // writes (move.w/clr.w leave the upper word observable) and indexed addressing all
+        // read the staged value.
         var needY = true
         var needZ = true
         var cursor = i + 3
@@ -1552,18 +1607,17 @@ private fun optimizeStagedAddCollapse(lines: List<String>, filt: List<IndexedVal
         while ((needY || needZ) && cursor < filt.size && steps < 24) {
             val line = filt[cursor].value
             if (hasLabel(line) || line.isControlTransfer()) { safe = false; break }
-            val lops = line.operandsList()
-            if (lops != null && lops.isNotEmpty()) {
-                val dstTok = lops.last().lowercase()
-                val srcTok = lops.dropLast(1).joinToString(",").lowercase()
-                fun redefined(reg: String): Boolean = dstTok == reg && !srcTok.contains(reg)
-                fun readOf(reg: String): Boolean = line.regTokensMention(reg) && !redefined(reg)
-                if ((needY && readOf(dst1)) || (needZ && readOf(dst2))) {
+            if (line.operandsList() != null && line.operandsList()!!.isNotEmpty()) {
+                val writesY = needY && line.writesDataRegisterWithoutReading(dst1)
+                val writesZ = needZ && line.writesDataRegisterWithoutReading(dst2)
+                if ((needY && !writesY && line.regTokensMention(dst1)) ||
+                    (needZ && !writesZ && line.regTokensMention(dst2))) {
                     safe = false
                     break
                 }
-                if (needY && redefined(dst1)) needY = false
-                if (needZ && redefined(dst2)) needZ = false
+                if (writesY) needY = false
+                if (writesZ) needZ = false
+                if (!needY && !needZ) break
             }
             cursor++
             steps++
@@ -1604,32 +1658,37 @@ private fun buildLabelMap(filt: List<IndexedValue<String>>): Map<String, Int> {
 /**
  * Branch-aware variant: a conditional branch is dead for [reg] only when [reg] is dead on
  * both of its successors. Unconditional transfers end the path (bsr/jsr/jmp/trap stay
- * conservative). With [rtsKills] true, return instructions count as dead (legacy callers);
- * otherwise data/FP registers may still be return values at `rts`/`rtr`/`rte`, while address
- * registers are never return registers in the m68k convention. Labels are stripped so a
- * branch target's instruction can be scanned. Bounded by steps and depth.
+ * conservative). At `rts`/`rtr`/`rte` the caller only observes the return value, whose
+ * defining writes all come after the dropped write; so a data/FP register counts as dead
+ * there once the bytes the dropped write changed ([required]) have all been overwritten by
+ * a later partial or full write ([covered]) - a register whose changed bytes are still
+ * uncovered may itself be the return value (m68kReturnRegisters maps return values onto
+ * d0, d1, ... and fp0, fp1, ...). Address registers are never return registers. Labels are
+ * stripped so a branch target's instruction can be scanned. Bounded by steps and depth.
  */
 private fun provenDeadAfter(
     filt: List<IndexedValue<String>>,
     pos: Int,
     reg: String,
     labelMap: Map<String, Int>,
-    rtsKills: Boolean = true
+    required: RegCoverage
 ): Boolean =
-    provenDeadAfter(filt, pos, reg, labelMap, rtsKills, 0, mutableSetOf())
+    provenDeadAfter(filt, pos, reg, labelMap, RegCoverage.NONE, required, 0, mutableSetOf())
 
 private fun provenDeadAfter(
     filt: List<IndexedValue<String>>,
     pos: Int,
     reg: String,
     labelMap: Map<String, Int>,
-    rtsKills: Boolean,
+    covered: RegCoverage,
+    required: RegCoverage,
     depth: Int,
     visited: MutableSet<Int>
 ): Boolean {
     if (depth > 6) return false
     var cur = pos
     var steps = 0
+    var coveredAnywhere = covered
     while (cur < filt.size && steps < 24) {
         if (!visited.add(cur + depth * 100000)) return false
         val line = filt[cur].value
@@ -1642,9 +1701,9 @@ private fun provenDeadAfter(
             val targetIdx = if (targetName != null) labelMap[targetName] else null
             if (targetIdx == null) return false
             // fall-through successor
-            if (!provenDeadAfter(filt, cur + 1, reg, labelMap, rtsKills, depth + 1, visited)) return false
+            if (!provenDeadAfter(filt, cur + 1, reg, labelMap, coveredAnywhere, required, depth + 1, visited)) return false
             // branch target successor
-            if (!provenDeadAfter(filt, targetIdx, reg, labelMap, rtsKills, depth + 1, visited)) return false
+            if (!provenDeadAfter(filt, targetIdx, reg, labelMap, coveredAnywhere, required, depth + 1, visited)) return false
             return true
         }
         if (base == "bra") {
@@ -1657,9 +1716,15 @@ private fun provenDeadAfter(
             continue
         }
         if (base in setOf("rts", "rtr", "rte"))
-            return rtsKills || !(reg.isDataReg() || reg.startsWith("fp"))
+            return coveredAnywhere.covers(required) || !(reg.isDataReg() || reg.startsWith("fp"))
         if (line.isControlTransfer()) return false
         if (line.fullyDefinesDataRegister(reg)) return true
+        if (line.partiallyWritesDataRegisterWithoutReading(reg)) {
+            coveredAnywhere = maxOf(coveredAnywhere, RegCoverage.ofSize(line.instructionName().last()))
+            cur++
+            steps++
+            continue
+        }
         if (line.regTokensMention(reg)) return false
         cur++
         steps++
@@ -1721,23 +1786,53 @@ private fun String.partiallyWritesDataRegisterWithoutReading(reg: String): Boole
 
 /**
  * True when [reg] is redefined before any read on the fall-through path from filtered position
- * [pos]. Unlike [provenDeadAfter] this may cross labels and calls: a callee cannot read the
- * caller's register as an argument, and the caller's own read is what this scan looks for.
- * Partial byte/word writes without reading the old value are neither kills nor reads:
- * they are skipped, since only a later full read of the whole long would observe them.
+ * [pos]. Unlike [provenDeadAfter] this may cross labels, but a `bsr`/`jsr` ends the scan as
+ * unread: ordinary callees preserve the register, yet asmsub/extsub contracts can declare any
+ * hardware register as an argument slot (@D2, @A2, ...), so the callee may still read the
+ * value the dropped write left there. At `rts`/`rtr`/`rte` the caller only observes the
+ * return value, whose defining writes all come after the dropped write, so the register
+ * counts as unread once the bytes the dropped write changed ([required]) have been
+ * overwritten - a register whose changed bytes are still uncovered may itself be the return
+ * value (m68kReturnRegisters maps them onto d0/d1/... and fp0/fp1/...), and address registers
+ * are never return registers.
+ * Partial byte/word writes without reading the old value are not reads themselves: they
+ * upgrade the covered-byte state, since only a later read would observe them.
  */
-private fun registerUnreadBeforeRedefinition(filt: List<IndexedValue<String>>, pos: Int, reg: String): Boolean {
+private fun registerUnreadBeforeRedefinition(
+    filt: List<IndexedValue<String>>,
+    pos: Int,
+    reg: String,
+    required: RegCoverage
+): Boolean {
     var cur = pos
     var steps = 0
+    var covered = RegCoverage.NONE
     while (cur < filt.size && steps < 32) {
         val line = filt[cur].value
         val base = line.mnemonic()
-        if (base == "rts" || base == "rtr" || base == "rte") return true
-        if (line.isControlTransfer() && base != "bsr" && base != "jsr") return false
+        if (base == "rts" || base == "rtr" || base == "rte")
+            return covered.covers(required) || !(reg.isDataReg() || reg.startsWith("fp"))
+        if (base == "bsr" || base == "jsr") {
+            // the callee may read the register: ordinary callees preserve it, but
+            // asmsub/extsub contracts can declare any hardware register as an argument
+            // slot (@D2, @A2, ...), so crossing a call is only safe once every byte the
+            // dropped write changed has been overwritten.
+            if (!covered.covers(required))
+                return false
+            cur++
+            steps++
+            continue
+        }
+        if (line.isControlTransfer()) return false
         val lops = line.operandsList()
         if (!lops.isNullOrEmpty()) {
             if (line.writesDataRegisterWithoutReading(reg)) return true
-            if (line.partiallyWritesDataRegisterWithoutReading(reg)) { cur++; steps++; continue }
+            if (line.partiallyWritesDataRegisterWithoutReading(reg)) {
+                covered = maxOf(covered, RegCoverage.ofSize(line.instructionName().last()))
+                cur++
+                steps++
+                continue
+            }
             if (line.regTokensMention(reg)) return false
         }
         cur++
@@ -1833,7 +1928,7 @@ private fun optimizeStagingMoveFold(lines: List<String>, filt: List<IndexedValue
         // Side-effecting addressing modes must not share an address register with the other operand.
         if (sideEffectAddressRegs(src).any { dst.regTokensMention(it) }) continue
         if (sideEffectAddressRegs(dst).any { src.regTokensMention(it) }) continue
-        if (!provenDeadAfter(filt, pos + 2, stagedLower, labelMap, rtsKills = false)) continue
+        if (!provenDeadAfter(filt, pos + 2, stagedLower, labelMap, RegCoverage.ofSize(size))) continue
 
         val indent = lines[filt[pos].index].takeWhile { it == ' ' }.ifEmpty { "        " }
         val label = keepLabel(l1)
@@ -1913,7 +2008,7 @@ private fun optimizeDeadZeroExtendWriteback(filt: List<IndexedValue<String>>): L
         val home = o3[1].lowercase()
         if (!home.isDataReg() || home == "d0") continue
         if (!filt[pos + 3].value.overwritesAllFlags()) continue
-        if (!registerUnreadBeforeRedefinition(filt, pos + 3, home)) continue
+        if (!registerUnreadBeforeRedefinition(filt, pos + 3, home, RegCoverage.WORD)) continue
         mods.add(Modification(filt[pos + 2].index, true, null))
     }
     return mods
@@ -1956,10 +2051,13 @@ private fun optimizePeaForStackArgs(lines: List<String>, filt: List<IndexedValue
             }
             if (hasLabel(line) || line.isControlTransfer()) break
             if (line.regTokensMention(staged)) break
+            // a line that reads the flags (Scc, move from sr/ccr) would observe the removed
+            // move's flag state, which `pea` does not re-establish: the fold is unsafe.
+            if (line.isFlagReadingScc() || movesFromStatusRegister(line)) break
             if (line.overwritesAllFlags()) flagsOverwritten = true
         }
         if (push < 0 || !flagsOverwritten) continue
-        if (!registerUnreadBeforeRedefinition(filt, push + 1, staged)) continue
+        if (!registerUnreadBeforeRedefinition(filt, push + 1, staged, RegCoverage.FULL)) continue
         // the push itself (move.l) sets N/Z while pea leaves CCR untouched.
         if (!flagsDeadAfter(filt, push + 1)) continue
 
@@ -2015,7 +2113,7 @@ private fun optimizeStagedAddPair(lines: List<String>, filt: List<IndexedValue<S
         if (o2[1].lowercase() == staged) continue
 
         // the staged register must be dead after the add
-        if (!provenDeadAfter(filt, pos + 2, staged, labelMap)) continue
+        if (!provenDeadAfter(filt, pos + 2, staged, labelMap, RegCoverage.FULL)) continue
         // the removed move set N/Z; the ADDA replacement sets no flags.
         if (l1.instructionName() == "move.l" && !flagsDeadAfter(filt, pos + 2)) continue
 
@@ -2076,7 +2174,7 @@ private fun optimizeLoadIntoCompare(lines: List<String>, filt: List<IndexedValue
         } ?: continue
 
         // the loaded register must be dead after the compare
-        if (!provenDeadAfter(filt, pos + 2, loaded, labelMap)) continue
+        if (!provenDeadAfter(filt, pos + 2, loaded, labelMap, RegCoverage.ofSize(size))) continue
 
         val indent = lines[filt[pos].index].takeWhile { it == ' ' }.ifEmpty { "        " }
         val label = keepLabel(l1)
@@ -2162,7 +2260,7 @@ private fun optimizeIndexedPointerLea(lines: List<String>, filt: List<IndexedVal
             val o5 = l5.operandsList()
             if (o5 != null && o5.size == 2 && o5[0].lowercase().isAddressReg() && o5[1].lowercase() == addrT && o5[0].lowercase() != addrT && flagMaskAfter(pos + 5)) {
                 // removing the scale changes idxReg from scaled to unscaled for later readers.
-                if (scaled && !provenDeadAfter(filt, pos + 5, idxReg, labelMap)) { pos++; continue }
+                if (scaled && !provenDeadAfter(filt, pos + 5, idxReg, labelMap, RegCoverage.FULL)) { pos++; continue }
                 mods.add(Modification(filt[pos + 3].index, true, null))   // movea
                 mods.add(Modification(filt[pos + 4].index, false, indent + leaLine(o5[0].lowercase())))
                 if (scaled) mods.add(Modification(filt[pos + 2].index, true, null))   // scale
@@ -2182,8 +2280,8 @@ private fun optimizeIndexedPointerLea(lines: List<String>, filt: List<IndexedVal
                 val staged = o5[1].lowercase()
                 if (staged.isDataReg() && staged != idxReg && o6[0].lowercase() == staged &&
                     !base.contains(staged) && !base.contains(idxReg) && !base.contains(addrT) &&
-                    provenDeadAfter(filt, pos + 6, staged, labelMap) && flagMaskAfter(pos + 6) &&
-                    (!scaled || provenDeadAfter(filt, pos + 6, idxReg, labelMap))) {
+                    provenDeadAfter(filt, pos + 6, staged, labelMap, RegCoverage.FULL) && flagMaskAfter(pos + 6) &&
+                    (!scaled || provenDeadAfter(filt, pos + 6, idxReg, labelMap, RegCoverage.FULL))) {
                     if (base.isAddressReg()) {
                         // base was staged through a data register: lea straight off the address register
                         mods.add(Modification(filt[pos + 3].index, true, null))   // movea
