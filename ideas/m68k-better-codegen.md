@@ -233,6 +233,22 @@ complexity/impact.
   stays reserved on Amiga"), `TestInstructionSelectionOptimizations` ("a6 is
   allocatable on qemu68k (A.11)"), `TestM68kSaveRules`.
 
+### A.12 Constant stack call arguments pushed as immediates [DONE]
+- **Done.** A stack argument whose source register is defined by a `LOAD`
+  immediate in the same chunk (and not used elsewhere in the subroutine) is
+  pushed directly: `move.w/l/b #imm,-(sp)` or `pea symbol`, and the staging
+  `LOAD` is suppressed. Only profitable cases are folded: byte immediates other
+  than zero, and word/long/pointer immediates outside the signed 8-bit range
+  where the load would use `moveq` (which is already smaller). Symbol addresses
+  of pointer/long arguments use `pea`, which is at least as small as the
+  staged form.
+- This uses the same dead-load suppression path as A.10 and is disabled when
+  the subroutine contains inline assembly that can read virtual registers.
+- Tests: `TestInstructionSelectionOptimizations` ("constant stack call arguments
+  are pushed as immediates", "small constant stack call arguments keep the
+  moveq form", "constant stack call argument keeps its load when the register
+  is used elsewhere").
+
 ## Decisions (won't do)
 
 - 4.7 Avoid fixed A5 frame slots for simple locals - rejected. The peephole

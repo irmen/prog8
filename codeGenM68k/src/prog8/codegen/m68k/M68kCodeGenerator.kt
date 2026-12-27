@@ -53,7 +53,7 @@ class M68kCodeGenerator(val retainSSA: Boolean): ICodeGeneratorBackend {
         // common-subexpression pass so repeated arithmetic on those promoted values is shared.
         if (options.optimize) {
             CompilationTimings.measure("post-promotion CSE") {
-                IRPeepholeOptimizer(irProgram, retainSSA).applyCommonSubexpressionElimination(errors)
+                IRPeepholeOptimizer(irProgram, retainSSA).applyCommonSubexpressionElimination()
             }
         }
 

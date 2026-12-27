@@ -14,7 +14,7 @@ class IRPeepholeOptimizer(private val irprog: IRProgram, private val retainSSA: 
         if(!optimizationsEnabled)
             return optimizeOnlyJoinChunks(retainSSA)
 
-        peepholeOptimize(retainSSA, errors)
+        peepholeOptimize(retainSSA)
         val remover = IRUnusedCodeRemover(irprog, errors)
         var totalRemovals = 0
         do {
@@ -38,8 +38,7 @@ class IRPeepholeOptimizer(private val irprog: IRProgram, private val retainSSA: 
         irprog.linkChunks() // re-link
     }
 
-    private fun peepholeOptimize(retainSSA: Boolean, errors: IErrorReporter) {
-        var cseRewrites = 0
+    private fun peepholeOptimize(retainSSA: Boolean) {
         irprog.foreachSub { sub ->
             joinChunks(sub, retainSSA)
             removeEmptyChunks(sub)
@@ -50,11 +49,8 @@ class IRPeepholeOptimizer(private val irprog: IRProgram, private val retainSSA: 
                 // we don't optimize Inline Asm chunks here.
                 val chunk2 = if(index<sub.chunks.size-1) sub.chunks[index+1] else null
                 if(chunk1 is IRCodeChunk && !chunk1.isJumpTable) {
-                    fun runCommonSubexpressionElimination(): Boolean {
-                        val numRewrites = eliminateCommonSubexpressions(chunk1)
-                        cseRewrites += numRewrites
-                        return numRewrites > 0
-                    }
+                    fun runCommonSubexpressionElimination(): Boolean =
+                        eliminateCommonSubexpressions(chunk1) > 0
                     do {
                         val indexedInstructions = chunk1.instructions.withIndex()
                             .map { IndexedValue(it.index, it.value) }
@@ -86,9 +82,6 @@ class IRPeepholeOptimizer(private val irprog: IRProgram, private val retainSSA: 
             removeEmptyChunks(sub)
             optimizeLoopBodies(sub, retainSSA)
         }
-
-        if (cseRewrites > 0)
-            errors.info("common subexpression elimination: $cseRewrites redundant expression(s) replaced", Position.DUMMY)
         irprog.linkChunks()  // re-link
     }
 
@@ -1562,14 +1555,12 @@ jump p8_label_gen_2
      * Runs the local common-subexpression pass, plus dead-write/nop cleanup, over every code chunk.
      * Used by backends that promote memory-resident locals into registers after IR generation (m68k).
      */
-    fun applyCommonSubexpressionElimination(errors: IErrorReporter? = null) {
-        var cseRewrites = 0
+    fun applyCommonSubexpressionElimination() {
         irprog.foreachSub { sub ->
             sub.chunks.forEach { chunk ->
                 if (chunk is IRCodeChunk && !chunk.isJumpTable) {
                     do {
                         val numRewrites = eliminateCommonSubexpressions(chunk)
-                        cseRewrites += numRewrites
                         var changed = numRewrites > 0
                         if (chunk.instructions.isNotEmpty()) {
                             val indexed = chunk.instructions.withIndex().map { IndexedValue(it.index, it.value) }
@@ -1585,8 +1576,6 @@ jump p8_label_gen_2
                 }
             }
         }
-        if (cseRewrites > 0)
-            errors?.info("common subexpression elimination: $cseRewrites redundant expression(s) replaced", Position.DUMMY)
     }
 
     internal fun eliminateCommonSubexpressions(chunk: IRCodeChunk): Int {
@@ -1741,7 +1730,7 @@ jump p8_label_gen_2
 
             val expr = exprKeyFor(ins)
             if (expr != null) {
-                val (destType, key) = expr
+                val [destType, key] = expr
                 val destReg = ins.requireDest().register
                 val existingVn = exprToVn[key]
                 val holder = existingVn?.let { vn ->

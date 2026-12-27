@@ -121,7 +121,8 @@ internal data class ImmediateCallOptimization(
     val loads: Map<VirtualRegister, IRInstruction>,
     val deadRegisters: Set<VirtualRegister>,
     val directMemoryPushes: Map<Int, MemoryReference> = emptyMap(),
-    val deadPushLoads: List<IRInstruction> = emptyList()
+    val deadPushLoads: List<IRInstruction> = emptyList(),
+    val immediateStackPushes: Map<Int, ImmediateOperand> = emptyMap()
 )
 
 /**
@@ -1454,7 +1455,8 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
                 else optimization.copy(
                     deadRegisters = emptySet(),
                     directMemoryPushes = emptyMap(),
-                    deadPushLoads = emptyList()
+                    deadPushLoads = emptyList(),
+                    immediateStackPushes = emptyMap()
                 )
             callOptimizations[index] = effectiveOptimization
             // Mark the defining LOAD immediates for dead registers as dead; they may be non-contiguous with the CALL.
@@ -1629,6 +1631,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         }
 
         val directPushes = mutableMapOf<Int, MemoryReference>()
+        val immediateStackPushes = mutableMapOf<Int, ImmediateOperand>()
         val deadPushLoads = mutableListOf<IRInstruction>()
         if (allowDirectPush && chunkIndex > 0 && callSite.target !is CallTarget.SystemCall) {
             for ([argIndex, arg] in callSite.arguments.withIndex()) {
@@ -1638,6 +1641,25 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
                 val destReg = source.register.register
                 val regArgs = callSite.arguments.count { (it.source as? RegisterCallSource)?.register?.register == destReg }
                 if (regArgs != 1) continue
+                // a constant stack argument is pushed as an immediate, and its staging LOAD is dropped
+                for (idx in chunkIndex - 1 downTo 0) {
+                    val insn = chunk.instructions[idx]
+                    if (insn.controlFlow != ControlFlowEffect.FALLTHROUGH) break
+                    if (destReg in insn.definitions) {
+                        val imm = insn.forwardableStackImmediateFor(source.register.register, source.type)
+                        if (imm != null) {
+                            val usedElsewhere = subInstructions.any { other ->
+                                other !== insn && other !== chunk.instructions[chunkIndex] && destReg in other.uses
+                            }
+                            if (!usedElsewhere) {
+                                immediateStackPushes[argIndex] = imm
+                                deadPushLoads.add(insn)
+                            }
+                        }
+                        break
+                    }
+                }
+                if (argIndex in immediateStackPushes) continue
                 val earlierNonHwArePushes = callSite.arguments.take(argIndex).all {
                     it.location is CallLocation.HardwareRegister || it.location is CallLocation.FrameSlot
                 }
@@ -1683,11 +1705,29 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
             }
         }
 
-        if (loads.isEmpty() && directPushes.isEmpty()) return null
+        if (loads.isEmpty() && directPushes.isEmpty() && immediateStackPushes.isEmpty()) return null
         val deadRegisters = loads.keys.filterTo(mutableSetOf()) {
             !isRegisterReadElsewhere(instructions, callIndex, it)
         }
-        return ImmediateCallOptimization(loads, deadRegisters, directPushes, deadPushLoads)
+        return ImmediateCallOptimization(loads, deadRegisters, directPushes, deadPushLoads, immediateStackPushes)
+    }
+
+    private fun IRInstruction.forwardableStackImmediateFor(register: VirtualRegister, type: IRDataType): ImmediateOperand? {
+        if (opcode != Opcode.LOAD || exclusiveDestination() != register)
+            return null
+        return when (val imm = immediate) {
+            is ImmediateOperand.Integer -> if (imm.type == type && immediatePushIsSmaller(type, imm.value)) imm else null
+            is ImmediateOperand.SymbolAddress ->
+                if (imm.type == type && (type == IRDataType.POINTER || type == IRDataType.LONG)) imm else null
+            else -> null
+        }
+    }
+
+    private fun immediatePushIsSmaller(type: IRDataType, value: Int): Boolean = when (type) {
+        IRDataType.BYTE -> (value and 0xff) != 0
+        IRDataType.WORD -> value.toShort().toInt() !in -128..127
+        IRDataType.LONG, IRDataType.POINTER -> value !in -128..127
+        else -> false
     }
 
     private fun directPushMemoryAllowed(memory: MemoryReference): Boolean {

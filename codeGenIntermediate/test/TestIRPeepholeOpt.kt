@@ -1,14 +1,9 @@
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
-import io.kotest.matchers.string.shouldContain
-import prog8.code.core.CompilationOptions
-import prog8.code.core.OutputType
-import prog8.code.core.Position
-import prog8.code.core.ZeropageType
-import prog8.code.target.VMTarget
-import prog8.code.target.Qemu68kTarget
+import prog8.code.core.*
 import prog8.code.target.C64Target
-import prog8.code.core.ICompilationTarget
+import prog8.code.target.Qemu68kTarget
+import prog8.code.target.VMTarget
 import prog8.codegen.intermediate.IRPeepholeOptimizer
 import prog8.intermediate.*
 import prog8tests.helpers.ErrorReporterForTests
@@ -1215,7 +1210,7 @@ class TestIRPeepholeOpt: FunSpec({
         instr.count { it.opcode == Opcode.SUB } shouldBe 1
         val copy = instr.single { it.opcode == Opcode.LOADR && it.requireDest().register == VirtualRegister.int(6) }
         copy.requireSrcA().register shouldBe VirtualRegister.int(2)
-        errors.infos.single() shouldContain "common subexpression elimination: 1 redundant expression(s) replaced"
+        errors.infos.size shouldBe 0
     }
 
     test("index arithmetic is not shared when its source register is redefined in between") {
@@ -1284,11 +1279,9 @@ class TestIRPeepholeOpt: FunSpec({
             IRInstructions.returnVoid()
         ))
         val opt = IRPeepholeOptimizer(irProg, false)
-        val errors = ErrorReporterForTests(keepMessagesAfterReporting = true)
-        opt.applyCommonSubexpressionElimination(errors)
+        opt.applyCommonSubexpressionElimination()
         val instr = irProg.chunks().single().instructions
         instr.count { it.opcode == Opcode.SUB } shouldBe 1
         instr.any { it.opcode == Opcode.LOADR && it.requireDest().register == VirtualRegister.int(3) && it.requireSrcA().register == VirtualRegister.int(2) } shouldBe true
-        errors.infos.single() shouldContain "common subexpression elimination: 1 redundant expression(s) replaced"
     }
 })

@@ -217,7 +217,7 @@ internal fun AsmGen.translateControl(insn: IRInstruction, forwardedImmediateCall
             val dstReg = insn.requireIntDest().intNumber
             val srcReg = insn.requireIntSourceA().intNumber
             val type = insn.type ?: IRDataType.WORD
-            directDataMove(dstReg, srcReg)?.let { (d, s) ->
+            directDataMove(dstReg, srcReg)?.let { [d, s] ->
                 emitLine("move.b  $s, $d")
                 invalidateD0CacheForSlot(dstReg)
                 return
@@ -229,7 +229,7 @@ internal fun AsmGen.translateControl(insn: IRInstruction, forwardedImmediateCall
         Opcode.LSIGW -> {
             val dstReg = insn.requireIntDest().intNumber
             val srcReg = insn.requireIntSourceA().intNumber
-            directDataMove(dstReg, srcReg)?.let { (d, s) ->
+            directDataMove(dstReg, srcReg)?.let { [d, s] ->
                 emitLine("move.w  $s, $d")
                 invalidateD0CacheForSlot(dstReg)
                 return
@@ -380,7 +380,7 @@ internal fun AsmGen.translateControl(insn: IRInstruction, forwardedImmediateCall
                 }
                 IRDataType.LONG -> {
                     // no extension needed
-                    directDataMove(dstReg, srcReg)?.let { (d, s) ->
+                    directDataMove(dstReg, srcReg)?.let { [d, s] ->
                         emitLine("move.l  $s, $d")
                         invalidateD0CacheForSlot(dstReg)
                         return
@@ -423,7 +423,7 @@ internal fun AsmGen.translateControl(insn: IRInstruction, forwardedImmediateCall
                 }
                 IRDataType.LONG -> {
                     // no extension needed
-                    directDataMove(dstReg, srcReg)?.let { (d, s) ->
+                    directDataMove(dstReg, srcReg)?.let { [d, s] ->
                         emitLine("move.l  $s, $d")
                         invalidateD0CacheForSlot(dstReg)
                         return
@@ -923,7 +923,7 @@ private fun AsmGen.translateCall(fnLabel: String, callSite: CallSite, forwardedI
 
     val scheduledArguments = mutableSetOf<Int>()
     val registerMoves = mutableListOf<HardwareRegisterMove>()
-    for ((index, arg) in callSite.arguments.withIndex()) {
+    for ([index, arg] in callSite.arguments.withIndex()) {
         if (arg.source !is RegisterCallSource) continue
         if (arg.registerSource.register in forwardedRegs || arg.registerSource.isFloat) continue
         val target = slotTargetReg(arg) ?: continue
@@ -943,7 +943,7 @@ private fun AsmGen.translateCall(fnLabel: String, callSite: CallSite, forwardedI
     }
 
     val preEmittedArguments = mutableSetOf<Int>()
-    for ((index, arg) in callSite.arguments.withIndex()) {
+    for ([index, arg] in callSite.arguments.withIndex()) {
         if (arg.location is CallLocation.HardwareRegister) continue
         if (arg.source !is RegisterCallSource) continue
         if (arg.registerSource.register in forwardedRegs) continue
@@ -958,7 +958,7 @@ private fun AsmGen.translateCall(fnLabel: String, callSite: CallSite, forwardedI
     // so this preserves every working order; skip any argumentTuple whose target is read by a
     // later argumentTuple.
     val hoisted = mutableSetOf<Int>()
-    for ((index, arg) in callSite.arguments.withIndex()) {
+    for ([index, arg] in callSite.arguments.withIndex()) {
         if (index in scheduledArguments || index in preEmittedArguments) continue
         // Only staged register reads need hoisting; immediates read nothing.
         // Stack-slot pushes keep their order (layout!), other locations too.
@@ -977,12 +977,12 @@ private fun AsmGen.translateCall(fnLabel: String, callSite: CallSite, forwardedI
     for (index in hoisted)
         translateArgument(callSite.arguments[index], fnLabel, forwardedImmediateCall, paramNameFor(index), index)
     scheduleHardwareRegisterMoves(registerMoves, unavailableScratchRegisters)
-    for ((index, arg) in callSite.arguments.withIndex()) {
+    for ([index, arg] in callSite.arguments.withIndex()) {
         if (index in hoisted || index in scheduledArguments || index in preEmittedArguments) continue
         if (arg.source is RegisterCallSource && arg.registerSource.register in forwardedRegs) continue
         translateArgument(arg, fnLabel, forwardedImmediateCall, paramNameFor(index), index)
     }
-    for ((index, arg) in callSite.arguments.withIndex()) {
+    for ([index, arg] in callSite.arguments.withIndex()) {
         if (arg.source !is RegisterCallSource || arg.registerSource.register !in forwardedRegs) continue
         translateArgument(arg, fnLabel, forwardedImmediateCall, paramNameFor(index), index)
     }
@@ -1157,6 +1157,21 @@ private fun AsmGen.translateArgument(
                     else -> paramName.orEmpty()
                 }
                 emitLine("move${dtSuffix(argReg.type)}  $target,-(sp)", comment)
+                return
+            }
+            val immediatePush = if (argIndex >= 0) forwardedImmediateCall?.immediateStackPushes?.get(argIndex) else null
+            if (immediatePush is ImmediateOperand.Integer || immediatePush is ImmediateOperand.SymbolAddress) {
+                val comment = when (argReg.type) {
+                    IRDataType.BYTE -> (if (paramName != null) "$paramName " else "") + "(note: pushed as a word)"
+                    else -> paramName.orEmpty()
+                }
+                if (immediatePush is ImmediateOperand.Integer) {
+                    emitLine("move${dtSuffix(argReg.type)}  #${immediatePush.value},-(sp)", comment)
+                } else if (immediatePush is ImmediateOperand.SymbolAddress) {
+                    val resolved = resolveSymbolRef(immediatePush.symbol)
+                    val addr = if (immediatePush.offset != 0) "$resolved+${immediatePush.offset}" else resolved
+                    emitLine("pea  $addr", comment)
+                }
                 return
             }
             if (argReg.isFloat) {

@@ -41,6 +41,8 @@ internal fun AsmGen.translateLoadStore(
                     invalidateD0CacheForSlot(dst)
                 }
                 is ImmediateOperand.SymbolAddress -> {
+                    if (suppressRegfileStore)
+                        return
                     val resolved = resolveSymbolRef(value.symbol)
                     val symOff = if (value.offset != 0) "$resolved+${value.offset}" else resolved
                     emitMoveToIntRegister("#$symOff", dst, type)

@@ -2965,6 +2965,87 @@ class TestInstructionSelectionOptimizations : FunSpec({
         sub.none { it == "move.b  d2,-(sp)" || it == "move.b  d3,-(sp)" || it == "move.b  d4,-(sp)" } shouldBe true
     }
 
+    test("constant stack call arguments are pushed as immediates") {
+        val site = callSite(
+            "test.consume",
+            listOf(
+                Calls.argument(3, IRDataType.WORD, CallLocation.FrameSlot(8)),
+                Calls.argument(4, IRDataType.BYTE, CallLocation.FrameSlot(10)),
+                Calls.argument(5, IRDataType.LONG, CallLocation.FrameSlot(12)),
+                Calls.argument(6, IRDataType.POINTER, CallLocation.FrameSlot(16))
+            )
+        )
+        val lines = generateAsm(
+            tempRoot.resolve("test-m68k-call-push-constants"),
+            listOf(
+                IRInstructions.load(IRDataType.WORD, 3, 320),
+                IRInstructions.load(IRDataType.BYTE, 4, 4),
+                IRInstructions.load(IRDataType.LONG, 5, 70000),
+                IRInstructions.loadAddress(IRDataType.POINTER, 6, "p8b_test.p8v_arr"),
+                IRInstructions.call(site)
+            ),
+            regAllocation = mapOf(
+                VirtualRegister.int(3) to "d2",
+                VirtualRegister.int(4) to "d3",
+                VirtualRegister.int(5) to "d4",
+                VirtualRegister.int(6) to "d5"
+            )
+        )
+        val sub = lines.subroutineLines().map { it.substringBefore(';').trim() }
+        sub.any { it == "move.w  #320,-(sp)" } shouldBe true
+        sub.any { it == "move.b  #4,-(sp)" } shouldBe true
+        sub.any { it == "move.l  #70000,-(sp)" } shouldBe true
+        sub.any { it == "pea  p8b_test.p8v_arr" } shouldBe true
+        sub.none { it.endsWith(",d2") || it.endsWith(",d3") || it.endsWith(",d4") || it.endsWith(",d5") } shouldBe true
+        sub.none { it.contains("d2,-(sp)") || it.contains("d3,-(sp)") || it.contains("d4,-(sp)") || it.contains("d5,-(sp)") } shouldBe true
+    }
+
+    test("small constant stack call arguments keep the moveq form") {
+        val site = callSite(
+            "test.consume",
+            listOf(
+                Calls.argument(3, IRDataType.WORD, CallLocation.FrameSlot(8)),
+                Calls.argument(4, IRDataType.LONG, CallLocation.FrameSlot(12))
+            )
+        )
+        val lines = generateAsm(
+            tempRoot.resolve("test-m68k-call-push-small-constants"),
+            listOf(
+                IRInstructions.load(IRDataType.WORD, 3, 5),
+                IRInstructions.load(IRDataType.LONG, 4, 7),
+                IRInstructions.call(site)
+            ),
+            regAllocation = mapOf(
+                VirtualRegister.int(3) to "d2",
+                VirtualRegister.int(4) to "d3"
+            )
+        )
+        val sub = lines.subroutineLines().map { it.substringBefore(';').trim() }
+        sub.any { it == "move.w  d2,-(sp)" } shouldBe true
+        sub.any { it == "move.l  d3,-(sp)" } shouldBe true
+        sub.none { it == "move.w  #5,-(sp)" || it == "move.l  #7,-(sp)" } shouldBe true
+    }
+
+    test("constant stack call argument keeps its load when the register is used elsewhere") {
+        val site = callSite(
+            "test.consume",
+            listOf(Calls.argument(3, IRDataType.WORD, CallLocation.FrameSlot(8)))
+        )
+        val lines = generateAsm(
+            tempRoot.resolve("test-m68k-call-push-constant-used"),
+            listOf(
+                IRInstructions.load(IRDataType.WORD, 3, 320),
+                IRInstructions.storeMemory(Opcode.STOREM, IRDataType.WORD, 3, IRMemory.direct("p8b_test.p8v_g")),
+                IRInstructions.call(site)
+            ),
+            regAllocation = mapOf(VirtualRegister.int(3) to "d2")
+        )
+        val sub = lines.subroutineLines().map { it.substringBefore(';').trim() }
+        sub.any { it == "move.w  #320,d2" } shouldBe true
+        sub.any { it == "move.w  d2,-(sp)" } shouldBe true
+        sub.none { it == "move.w  #320,-(sp)" } shouldBe true
+    }
+
     test("stack call argument is not pushed directly when memory changes after the load (A.10)") {
         val site = callSite(
             "test.consume",
