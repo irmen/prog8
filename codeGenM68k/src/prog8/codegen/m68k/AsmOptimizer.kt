@@ -81,6 +81,8 @@ internal fun optimizeAssembly(lines: MutableList<String>, cpu: CpuType = CpuType
         runToFixpoint { optimizeRedundantLea(it) }
         // fold move+address-arithmetic into lea; creates lea lines the pass above may trim next round.
         runToFixpoint { optimizeAddressArithmetic(lines, it) }
+        // standalone add/sub immediate on An; runs after the move+add fold above so it cannot hide that pattern
+        runToFixpoint { optimizeAddSubAddressLea(lines, it) }
 
         // DBRA peephole for repeat loops is now obsolete: counted loops are emitted as IRLoopChunk and directly translated to dbra.
         // The old REGFILE-DEPENDENT pattern (move #N,p8_regfile+slot / label: body / subq #1,slot / bne label) no longer occurs.
@@ -149,20 +151,103 @@ private fun optimizeRedundantLea(filtered: List<IndexedValue<String>>): List<Mod
     return mods
 }
 
-/** Parse an m68k `#` immediate (decimal or `$`/`0x` hex) to a signed Long, or null if not numeric. */
+/** Parse an m68k `#` numeric immediate (decimal/`$`/`0x`, with simple + - * / % and parentheses) or null. */
 private fun parseImmediate(imm: String): Long? {
     val text = imm.trim()
     if (!text.startsWith("#"))
         return null
     val body = text.substring(1).trim()
-    return try {
-        when {
-            body.startsWith("$") -> body.substring(1).toLong(16)
-            body.startsWith("0x", ignoreCase = true) -> body.substring(2).toLong(16)
-            else -> body.toLong()
+    if (body.isEmpty())
+        return null
+    val parser = ImmediateExpressionParser(body)
+    val value = parser.parseExpression() ?: return null
+    return if (parser.atEnd()) value else null
+}
+
+private class ImmediateExpressionParser(private val text: String) {
+    private var index = 0
+
+    fun atEnd(): Boolean {
+        skipSpaces()
+        return index >= text.length
+    }
+
+    fun parseExpression(): Long? {
+        var value = parseTerm() ?: return null
+        while (true) {
+            skipSpaces()
+            if (index >= text.length) return value
+            val op = text[index]
+            if (op != '+' && op != '-') return value
+            index++
+            val rhs = parseTerm() ?: return null
+            value = if (op == '+') value + rhs else value - rhs
         }
-    } catch (_: NumberFormatException) {
-        null
+    }
+
+    private fun parseTerm(): Long? {
+        var value = parseFactor() ?: return null
+        while (true) {
+            skipSpaces()
+            if (index >= text.length) return value
+            val op = text[index]
+            if (op != '*' && op != '/' && op != '%') return value
+            index++
+            val rhs = parseFactor() ?: return null
+            if ((op == '/' || op == '%') && rhs == 0L) return null
+            value = when (op) {
+                '*' -> value * rhs
+                '/' -> value / rhs
+                else -> value % rhs
+            }
+        }
+    }
+
+    private fun parseFactor(): Long? {
+        skipSpaces()
+        if (index >= text.length) return null
+        val c = text[index]
+        if (c == '+') {
+            index++
+            return parseFactor()
+        }
+        if (c == '-') {
+            index++
+            return parseFactor()?.let { -it }
+        }
+        if (c == '(') {
+            index++
+            val value = parseExpression() ?: return null
+            skipSpaces()
+            if (index >= text.length || text[index] != ')') return null
+            index++
+            return value
+        }
+        if (c == '$') {
+            val start = ++index
+            advanceWhile { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+            if (index == start) return null
+            return text.substring(start, index).toLongOrNull(16)
+        }
+        if (c == '0' && index + 1 < text.length && (text[index + 1] == 'x' || text[index + 1] == 'X')) {
+            val start = index + 2
+            index = start
+            advanceWhile { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+            if (index == start) return null
+            return text.substring(start, index).toLongOrNull(16)
+        }
+        val start = index
+        advanceWhile { it in '0'..'9' }
+        if (index == start) return null
+        return text.substring(start, index).toLongOrNull()
+    }
+
+    private inline fun advanceWhile(predicate: (Char) -> Boolean) {
+        while (index < text.length && predicate(text[index])) index++
+    }
+
+    private fun skipSpaces() {
+        while (index < text.length && text[index].isWhitespace()) index++
     }
 }
 
@@ -202,11 +287,10 @@ private fun optimizeMoveqLongForm(lines: List<String>, filtered: List<IndexedVal
 }
 
 /**
- * Rewrite `add.S #N,dst` / `sub.S #N,dst` to `addq`/`subq` for N in 1..8, flipping
- * the operation for N in -8..-1 (`add #-3` -> `subq #3`). Identical flags, shorter
- * encoding. Skips ccr/sr destinations (quick forms cannot target them) and
- * non-numeric immediates. Validity of everything else is preserved: the rewrite keeps
- * the size, and addq/subq accept every destination the plain forms accept.
+ * Rewrite `add.S #N,dst` / `sub.S #N,dst` / `adda`/`suba` to `addq`/`subq` for N in
+ * 1..8, flipping the operation for N in -8..-1 (`add #-3` -> `subq #3`). Identical
+ * flags, shorter encoding. Skips ccr/sr destinations (quick forms cannot target them)
+ * and non-numeric immediates. Address-register destinations use the long size.
  */
 private fun optimizeAddSubQuick(lines: List<String>, filtered: List<IndexedValue<String>>): List<Modification> {
 
@@ -215,9 +299,10 @@ private fun optimizeAddSubQuick(lines: List<String>, filtered: List<IndexedValue
     for (entry in filtered) {
         val instr = entry.value.instructionPart()
         val token = instr.substringBefore(' ').substringBefore('\t').lowercase()
-        if (token !in setOf("add.b", "add.w", "add.l", "sub.b", "sub.w", "sub.l"))
+        val base = token.substringBefore('.')
+        val size = token.substringAfter('.', "")
+        if (base !in setOf("add", "sub", "adda", "suba") || size !in setOf("b", "w", "l"))
             continue
-        val size = token.substringAfter('.')
         val operands = entry.value.instructionOperands() ?: continue
         val parts = operands.split(',', limit = 2)
         if (parts.size != 2)
@@ -225,13 +310,17 @@ private fun optimizeAddSubQuick(lines: List<String>, filtered: List<IndexedValue
         val dst = parts[1].trim()
         if (dst.lowercase() in setOf("ccr", "sr"))
             continue
+        val isAddressDst = dst.isAddressReg() || dst.equals("sp", ignoreCase = true)
+        if ((base == "adda" || base == "suba") && !isAddressDst)
+            continue
         val value = parseImmediate(parts[0]) ?: continue
+        val isAdd = base.startsWith("add")
+        val quickBase = if (isAdd) "addq" else "subq"
+        val flippedBase = if (isAdd) "subq" else "addq"
+        val quickSize = if (isAddressDst) "l" else size
         val replacement = when {
-            value in 1..8 -> "${token.substringBefore('.')}q.$size  #$value,$dst"
-            value in -8..-1 -> {
-                val flipped = if (token.startsWith("add")) "subq" else "addq"
-                "$flipped.$size  #${-value},$dst"
-            }
+            value in 1..8 -> "$quickBase.$quickSize  #$value,$dst"
+            value in -8..-1 -> "$flippedBase.$quickSize  #${-value},$dst"
             else -> continue
         }
         val originalLine = lines[entry.index]
@@ -241,6 +330,42 @@ private fun optimizeAddSubQuick(lines: List<String>, filtered: List<IndexedValue
         mods.add(Modification(entry.index, false, "$originalIndent$labelPrefix$replacement"))
     }
 
+    return mods
+}
+
+/**
+ * Rewrite standalone `add`/`sub`/`adda`/`suba #N,An` with signed-16 N (outside the
+ * quick range) to `lea N(An),An`. Address arithmetic does not affect CCR, so this is
+ * equivalent. Runs after [optimizeAddressArithmetic] so a preceding `move` plus
+ * `add #N,An` is still folded into one `lea`.
+ */
+private fun optimizeAddSubAddressLea(lines: List<String>, filtered: List<IndexedValue<String>>): List<Modification> {
+    val mods = mutableListOf<Modification>()
+    for (entry in filtered) {
+        val instr = entry.value.instructionPart()
+        val token = instr.substringBefore(' ').substringBefore('\t').lowercase()
+        val base = token.substringBefore('.')
+        val size = token.substringAfter('.', "")
+        if (base !in setOf("add", "sub", "adda", "suba") || size !in setOf("w", "l"))
+            continue
+        val operands = entry.value.instructionOperands() ?: continue
+        val parts = operands.split(',', limit = 2)
+        if (parts.size != 2)
+            continue
+        val dst = parts[1].trim()
+        if (!(dst.isAddressReg() || dst.equals("sp", ignoreCase = true)))
+            continue
+        val value = parseImmediate(parts[0]) ?: continue
+        if (value !in -32768..32767 || value in -8..8)
+            continue
+        val delta = if (base.startsWith("add")) value else -value
+        val replacement = "lea  ($delta,$dst),$dst"
+        val originalLine = lines[entry.index]
+        val originalIndent = originalLine.takeWhile { it.isWhitespace() }
+        val label = keepLabel(entry.value)
+        val labelPrefix = if (label.isNotEmpty()) "$label  " else ""
+        mods.add(Modification(entry.index, false, "$originalIndent$labelPrefix$replacement"))
+    }
     return mods
 }
 
@@ -648,7 +773,7 @@ private fun optimizeRedundantMovePair(linesBy: List<List<TrimmedLine>>): List<Mo
 /** Single-line true no-ops: `movea.S aN,aN` (flag-free) and `exg r,r` (no flags). */
 private fun optimizeMoveSelfNoOps(filt: List<IndexedValue<String>>): List<Modification> {
     val mods = mutableListOf<Modification>()
-    for ((index, line) in filt) {
+    for ([index, line] in filt) {
         val instr = line.instructionPart().trim().lowercase()
         if (instr.startsWith("movea.")) {
             val ops = instr.instructionOperands()?.let(::splitOperands) ?: continue
@@ -678,8 +803,8 @@ private fun optimizeSwapBack(linesBy: List<List<TrimmedLine>>): List<Modificatio
         if (!first.isMove() || !second.isMove()) continue
         val m1 = first.moveOperands() ?: continue
         val m2 = second.moveOperands() ?: continue
-        val (src1, dst1) = m1
-        val (src2, dst2) = m2
+        val [src1, dst1] = m1
+        val [src2, dst2] = m2
         if (!src1.isDataReg() || !dst1.isDataReg()) continue
         if (src1.lowercase() == dst1.lowercase()) continue
         if (src2.lowercase() == dst1.lowercase() && dst2.lowercase() == src1.lowercase() && first.moveSize() == second.moveSize())
@@ -704,8 +829,8 @@ private fun optimizeStoreReloadToRegCopy(linesBy: List<List<TrimmedLine>>): List
         val m1 = first.instructionOperands()?.let(::splitOperands) ?: continue
         val m2 = second.instructionOperands()?.let(::splitOperands) ?: continue
         if (m1.size != 2 || m2.size != 2) continue
-        val (src1, dst1) = m1[0].trim() to m1[1].trim()
-        val (src2, dst2) = m2[0].trim() to m2[1].trim()
+        val [src1, dst1] = m1[0].trim() to m1[1].trim()
+        val [src2, dst2] = m2[0].trim() to m2[1].trim()
         if (!src1.isDataReg()) continue
         if (dst1.isDataReg()) continue
         if (!dst2.isDataReg()) continue
@@ -915,7 +1040,7 @@ private fun isEquateLine(line: String): Boolean {
 
 private fun filteredLines(pretrimmed: List<String>): List<IndexedValue<String>> {
     val result = ArrayList<IndexedValue<String>>(pretrimmed.size)
-    for ((index, line) in pretrimmed.withIndex()) {
+    for ([index, line] in pretrimmed.withIndex()) {
         if (line.isBlank()) continue
         if (line.startsWith(';')) continue
         if (isEquateLine(line)) continue
@@ -1325,7 +1450,7 @@ private fun isRegisterNameChar(c: Char): Boolean =
 private fun optimizeRedundantStagedMove(filt: List<IndexedValue<String>>): List<Modification> {
     val mods = mutableListOf<Modification>()
 
-    for ((pos, entry) in filt.withIndex()) {
+    for ([pos, entry] in filt.withIndex()) {
         val stage = entry.value
         if (stage.instructionName() != "movea.l") continue
         val ops = stage.operandsList() ?: continue
@@ -1385,8 +1510,8 @@ private fun optimizeStagedAddCollapse(lines: List<String>, filt: List<IndexedVal
         val o2 = l2.operandsList() ?: continue
         val o3 = l3.operandsList() ?: continue
         if (o1.size != 2 || o2.size != 2 || o3.size != 2) continue
-        val (src1, dst1) = o1[0].lowercase() to o1[1].lowercase()
-        val (src2, dst2) = o2[0].lowercase() to o2[1].lowercase()
+        val [src1, dst1] = o1[0].lowercase() to o1[1].lowercase()
+        val [src2, dst2] = o2[0].lowercase() to o2[1].lowercase()
         if (!src1.isAddressReg() || !dst1.isDataReg()) continue
         if (src2 != dst1 || !src2.isDataReg() || !dst2.isDataReg()) continue
         if (l3.instructionName() != "add.l") continue

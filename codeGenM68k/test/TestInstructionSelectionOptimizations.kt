@@ -1650,7 +1650,7 @@ class TestInstructionSelectionOptimizations : FunSpec({
 
         lines.any { it == "add.l  d0,d0" } shouldBe true
         lines.any { it.startsWith("move.w  (4,a0,d0.l),") } shouldBe true
-        lines.any { it == "adda.l  #400,a0" } shouldBe true
+        lines.any { it == "lea  (400,a0),a0" } shouldBe true
         lines.any { it.endsWith(",(a0,d0.l)") } shouldBe true
         lines.none { it.contains(".w)") || it.contains(".w*") } shouldBe true
     }
@@ -2534,6 +2534,34 @@ class TestInstructionSelectionOptimizations : FunSpec({
         lines.any { it.trim() == "add.w  #300,d4" } shouldBe true
         lines.any { it.trim() == "add.b  #0,d5" } shouldBe true
         lines.any { it.trim() == "add.b  #1,ccr" } shouldBe true
+    }
+
+    test("rewrites address-register add/sub immediates to addq/subq or lea") {
+        val lines = mutableListOf(
+            "    adda.w  #8,a0",
+            "    add.l  #\$60,a1",
+            "    adda.l  #\$e00,a0",
+            "    suba.l  #\$e00,a1",
+            "    add.l  #4*3,a0",
+            "    sub.l  #-300,a2",
+            "    add.l  #-3,a2",
+            "    add.l  #40000,a0",
+            "    add.l  #0,a0",
+            "    add.w  #300,d4",
+            "    adda.l  #16,sp"
+        )
+        optimizeAssembly(lines)
+        lines.any { it.trim() == "addq.l  #8,a0" } shouldBe true
+        lines.any { it.trim() == "lea  (96,a1),a1" } shouldBe true
+        lines.any { it.trim() == "lea  (3584,a0),a0" } shouldBe true
+        lines.any { it.trim() == "lea  (-3584,a1),a1" } shouldBe true
+        lines.any { it.trim() == "lea  (12,a0),a0" } shouldBe true
+        lines.any { it.trim() == "lea  (300,a2),a2" } shouldBe true
+        lines.any { it.trim() == "subq.l  #3,a2" } shouldBe true
+        lines.any { it.trim() == "add.l  #40000,a0" } shouldBe true
+        lines.any { it.trim() == "add.l  #0,a0" } shouldBe true
+        lines.any { it.trim() == "add.w  #300,d4" } shouldBe true
+        lines.any { it.trim() == "lea  (16,sp),sp" } shouldBe true
     }
 
     // === IR echo comments are opt-in via irComments (off by default) ===
