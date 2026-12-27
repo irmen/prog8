@@ -494,9 +494,9 @@ class M68kRegisterAllocator(val program: IRProgram) {
             for (callIndex in instructions.indices) {
                 val call = instructions[callIndex]
                 val callSite = call.callSite ?: continue
-                if (call.opcode != Opcode.CALL || callSite.arguments.isEmpty() ||
-                    callSite.arguments.any { it.location !is CallLocation.HardwareRegister }) continue
+                if (call.opcode != Opcode.CALL || callSite.arguments.isEmpty()) continue
                 for (arg in callSite.arguments) {
+                    if (arg.location !is CallLocation.HardwareRegister) continue
                     if (arg.source !is RegisterCallSource) continue
                     val reg = arg.registerSource.register
                     if (accesses[reg] != 2) continue

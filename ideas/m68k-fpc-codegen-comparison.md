@@ -184,9 +184,9 @@ Even with 100% resident allocation, the tiny `add` pays a stack argument area, a
 and there is no incoming stack area. The callee may still save whatever callee-saved
 registers its allocator picks.
 
-FPC's `cpupara.pas` is also a good design model for Prog8's deferred plan item 5.6:
-parameter locations are generated for both `callerside` and `calleeside` from the same
-signature in one place, so agreement is by construction instead of by a later check.
+FPC's `cpupara.pas` was the design model for Prog8's plan item 5.6, which is now
+implemented: parameter locations are derived from the same signature for caller and
+callee, and a size guard verifies stack argument agreement.
 
 ---
 
@@ -266,7 +266,7 @@ signature in one place, so agreement is by construction instead of by a later ch
 
 | Technique | FPC | Prog8 status |
 |---|---|---|
-| Register-based arguments | Default `pocall_register`, `cpupara.pas:76-79, 445-637` | Not implemented for normal `sub`; only `asmsub`/`extsub`. Deferred as 5.6. |
+| Register-based arguments | Default `pocall_register`, `cpupara.pas:76-79, 445-637` | Implemented for framed normal `sub`: up to 2 integers in `d0/d1`, 2 typed pointers in `a0/a1`, 2 floats in `fp0/fp1`, rest on stack (`StackFrameLayout.kt`). `asmsub`/`extsub` keep annotation-driven registers. |
 | Constant multiply by shift/add/sub | `optimize_const_mul_to_shift_sub_add()` (`cgcpu.pas:2429-2489`): popcount-based sum or `(x << k) - sum`, op budget **5** on 68000 | `MultiplyByConstant.kt`: same signed power-of-two recipe search, but `maxTerms` **3** on M68000 and **2** on M68020 (`MultiplyByConstant.kt:25-29`). Could try 4-5 terms on 68000. |
 | Shift by 16 special cases | `SHL 16`: `swap` + `clr.w`; `SHR 16`: `clr.w` + `swap`; `SAR 16`: `swap` + `ext.l`; `ROL/ROR 16`: `swap` (`cgcpu.pas:1289-1305`) | Only `lsl.l #16` (`InstrBitwise.kt:278-280, 289-293`). Other shift-by-16 forms and rotates are not special-cased. |
 | Immediate shifts 9..15 | Split into two immediate shifts: 8 then `a-8`, same code size but avoids a scratch register (`cgcpu.pas:1311-1318`) | Uses `d1` to hold counts >8 (`InstrBitwise.kt:282-286, 316-320`). Splitting avoids the `d1` move and possible d0 bounce. |
@@ -393,7 +393,7 @@ backend. They include implementation and focused tests, but not broad benchmarki
 Low means a localized change; medium means changes across a few components; high
 means a cross-pipeline change or substantial correctness work.
 
-1. **Implement register argument passing (plan item 5.6). Effort: medium-high.**
+1. **Implement register argument passing (plan item 5.6). Effort: medium-high. [DONE]**
    Caller and callee locations must agree across argument lowering, frame layout,
    parameter materialization, and immediate-argument forwarding; mixed register/stack
    signatures also need coverage.
@@ -417,6 +417,10 @@ means a cross-pipeline change or substantial correctness work.
      `codeGenM68k/test/TestInstructionSelectionOptimizations.kt`,
      `compiler/test/codegeneration/TestM68k.kt`,
      `compiler/test/TestCompilerOnExamples.kt`, and `docs/source/technical.rst`.
+   - Done in `StackFrameLayout.frameableSubroutine` / `rewriteCallArgumentLocations`,
+     `RegisterAllocator.forwardedCallArgVregs`, `AsmGen.optimizeCallArguments`, and
+     `InstrLoadStore` `LOADHR`. On amiga500, example sizes changed from 16956 to 16868
+     bytes (`3d`) and 21300 to 21152 bytes (`beachballs`).
 
 2. **Let the allocator use caller-saved registers for non-call-crossing values. Effort:
    medium-high.** This touches coloring, call-boundary liveness, scratch-register use,

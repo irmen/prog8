@@ -1610,11 +1610,17 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         if (callSite == null) return null
 
         val loads = mutableMapOf<VirtualRegister, IRInstruction>()
-        if (callSite.arguments.isNotEmpty() && callSite.arguments.all { it.location is CallLocation.HardwareRegister }) {
+        if (callSite.arguments.any { it.location is CallLocation.HardwareRegister }) {
+            val stackArgRegisters = callSite.arguments
+                .filter { it.location !is CallLocation.HardwareRegister }
+                .mapNotNull { (it.source as? RegisterCallSource)?.register?.register }
+                .toSet()
             // Find the most recent LOAD immediate defining each call argument, allowing gaps but no intervening write.
             for (arg in callSite.arguments) {
+                if (arg.location !is CallLocation.HardwareRegister) continue
                 if (arg.source !is RegisterCallSource) continue
                 val register = arg.registerSource.register
+                if (register in stackArgRegisters) continue
                 // Immediate forwarding applies to spilled operands only; register-resident args go through call marshalling.
                 if (register in regAllocation) continue
                 // search backwards for the defining LOAD immediate
@@ -1634,11 +1640,16 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         val immediateStackPushes = mutableMapOf<Int, ImmediateOperand>()
         val deadPushLoads = mutableListOf<IRInstruction>()
         if (allowDirectPush && chunkIndex > 0 && callSite.target !is CallTarget.SystemCall) {
+            val hardwareArgRegisters = callSite.arguments
+                .filter { it.location is CallLocation.HardwareRegister }
+                .mapNotNull { (it.source as? RegisterCallSource)?.register?.register }
+                .toSet()
             for ([argIndex, arg] in callSite.arguments.withIndex()) {
                 if (arg.location !is CallLocation.FrameSlot) continue
                 val source = arg.source as? RegisterCallSource ?: continue
                 if (source.type == IRDataType.FLOAT || source.register.isFloat) continue
                 val destReg = source.register.register
+                if (destReg in hardwareArgRegisters) continue
                 val regArgs = callSite.arguments.count { (it.source as? RegisterCallSource)?.register?.register == destReg }
                 if (regArgs != 1) continue
                 // a constant stack argument is pushed as an immediate, and its staging LOAD is dropped

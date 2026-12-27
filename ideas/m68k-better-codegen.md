@@ -139,12 +139,13 @@ complexity/impact.
   preserved because the result area lives in the caller's frame.
 - **Effort**: large; supersedes 4.6 if ever done (4.6 becomes unnecessary).
 
-### 5.6 Register argument passing
-- **Status**: deferred optimization, not implemented. Normal Prog8 `sub` routines use
-  the all-stack convention only; only `asmsub`/`extsub` parameters pass in fixed
-  hardware registers (`@D0`-`@D7`, `@A0`-`@A6`, `@FP0`-`@FP7`), as documented in
-  `docs/source/technical.rst` ("M68K memory model and calling convention").
-  We do not currently follow the SysV/GCC m68k register-argument convention.
+### 5.6 Register argument passing [DONE]
+- **Status**: implemented for framed normal `sub` routines. Up to two scalar integer
+  parameters use `d0/d1`, two typed pointer parameters use `a0/a1`, two float parameters
+  use `fp0/fp1`; remaining or non-promotable parameters stay in the word-packed stack
+  area. The callee materializes register arguments into vregs with `LOADHR` at entry.
+  `asmsub`/`extsub` parameters keep their explicit annotation-driven registers.
+  The original plan and constraints are kept below as the implementation record.
 - **Idea**: a deterministic register convention derived from the callee's signature
   (all normal calls are direct and compiled together, so caller and callee derive the same
   split from `IRSubroutine.parameters`): e.g. first integer scalar(s) in D0/D1, first
@@ -198,7 +199,24 @@ complexity/impact.
   - `M68kRegisterAllocator` already models fixed-register call boundaries
     (`CallSiteRegisterEffects`) for `asmsub`/library calls, and `M68kAstChecker` rejects
     register annotations on normal `sub` parameters on m68k (only `asmsub` may use them).
-- **What needs to be built or changed**:
+- **Implemented by**:
+  - `StackFrameLayout.frameableSubroutine()` assigns `paramRegisters` per signature class
+    (`PARAM_REGISTER_LIMIT_PER_CLASS = 2`) and computes stack slots/`incomingSize` only
+    for stack-passed parameters; eligible register parameters are promoted to vregs and
+    get a `LOADHR` prologue. `rewriteCallArgumentLocations()` emits `HardwareRegister` or
+    `FrameSlot` locations and guards stack bytes against `incomingSize`.
+  - `M68kRegisterAllocator.forwardedCallArgVregs()` and `AsmGen.optimizeCallArguments()`
+    handle hardware-register arguments in mixed calls; stack-argument push folding avoids
+    vregs also used by hardware arguments.
+  - `InstrLoadStore` float `LOADHR` moves directly without clobbering another incoming FP
+    register.
+  - Tests: register/mixed/pointer/float argument coverage in
+    `compiler/test/codegeneration/TestM68k.kt`, mixed-call marshalling in
+    `codeGenM68k/test/TestStackFrameEmission.kt`, and constant hardware argument
+    forwarding in `codeGenM68k/test/TestM68kRegisterAllocator.kt`.
+  - amiga500 example sizes after implementation: `3d` 16956 -> 16868 bytes,
+    `beachballs` 21300 -> 21152 bytes.
+- **Original implementation plan (historical)**:
   - Convention selection per subroutine signature: which parameters get which registers
     (fixed limits per class, e.g. two integers, two pointers, two floats), derived
     identically by caller and callee.

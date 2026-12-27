@@ -612,10 +612,10 @@ class IRSubroutine(
      *  convention (typically because it manipulates the machine stack itself) and is exempt
      *  from the re-entrancy check */
     val noframe: Boolean = false,
-    /** set by the M68K backend when a frameless subroutine (no locals/spills, stack args only,
-     *  no callee-saved registers, no hand-written A5 references) omits the link/unlk pair and
-     *  addresses its incoming arguments relative to SP instead of A5. Backend-only; never set by
-     *  the IR reader for cross-target use. */
+    /** set by the M68K backend when a frameless subroutine (no locals/spills, stack-passed args
+     *  present, no callee-saved registers, no hand-written A5 references) omits the link/unlk pair
+     *  and addresses its incoming stack arguments relative to SP instead of A5. Backend-only; never
+     *  set by the IR reader for cross-target use. */
     var framePointerOmitted: Boolean = false): IIRBlockElement {
 
     class IRParam(val name: String, val dt: DataType)

@@ -76,6 +76,7 @@ class StackFrameLayout(
         private const val M9_DATA_REGISTER_CAPACITY = 5
         private const val M9_ADDRESS_REGISTER_CAPACITY = 3
         private const val M9_FLOAT_REGISTER_CAPACITY = 6
+        private const val PARAM_REGISTER_LIMIT_PER_CLASS = 2
     }
 
     private val target = program.options.compTarget
@@ -360,7 +361,9 @@ class StackFrameLayout(
         val paramSlots: Map<String, Int>,
         // parameter variable names that keep a static cell and get an entry-time copy-in (§6.1)
         val copyInParams: Set<String>,
-        // total byte size of the incoming argument area (even; 2/4 bytes per parameter)
+        // parameter variable name -> hardware register slot for register-passed parameters
+        val paramRegisters: Map<String, CallingConventionSlot>,
+        // total byte size of the stack-passed incoming argument area (even; 2/4 bytes per parameter)
         val incomingSize: Int
     )
 
@@ -407,7 +410,8 @@ class StackFrameLayout(
         val paramDisplacements = mutableMapOf<String, Int>()
         val copyInParams = mutableSetOf<String>()
         val slotSizes = mutableMapOf<String, Int>()
-        val slotIrTypes = mutableMapOf<String, IRDataType>()
+        val paramElemTypes = mutableMapOf<String, DataType>()
+        val paramIrTypes = mutableMapOf<String, IRDataType>()
         for ((index, _) in sub.parameters.withIndex()) {
             val name = scopedParamNames[index]
             val v = program.st.lookup(name) as? IRStStaticVariable ?: return static()
@@ -420,26 +424,16 @@ class StackFrameLayout(
             val refs = referencedIn[name]
             if ((refs != null && refs.any { it != sub.label }) || isLabelReferencedInAsm(name, asmTexts))
                 copyInParams += name
-            val irType = irTypeFor(elemDt) ?: error("frameable parameter $name has no IR data type")
-            slotIrTypes[name] = irType
+            val irType = (if (elemDt.isPointer) IRDataType.POINTER else irTypeFor(elemDt))
+                ?: error("frameable parameter $name has no IR data type")
+            paramElemTypes[name] = elemDt
+            paramIrTypes[name] = irType
             slotSizes[name] = incomingSlotSize(irType, target)
-        }
-
-        // first parameter ends up at the highest offset, last one just above the return address;
-        // each slot takes its own width (2 or 4 bytes), accumulated from the last parameter backwards
-        var incomingSize = 0
-        for (name in scopedParamNames.reversed()) {
-            val slotSize = slotSizes.getValue(name)
-            paramSlots[name] = INCOMING_BASE + incomingSize
-            // single-instruction byte pushes land at the slot base, so all parameters
-            // read from their slot base without a within-slot displacement
-            paramDisplacements[name] = 0
-            incomingSize += slotSize
         }
 
         // all call sites must use the plain parameter-memory convention of this convention
         val sites = callSites[sub.label].orEmpty()
-        if (paramSlots.isNotEmpty()) {
+        if (scopedParamNames.isNotEmpty()) {
             if (sites.isEmpty()) return static()
             for (siteRef in sites) {
                 val args = siteRef.site.arguments
@@ -458,7 +452,7 @@ class StackFrameLayout(
         // candidate locals: symbols referenced only from this sub, scoped under the sub label
         val prefix = sub.label + "."
         val candidates = referencedIn.keys.filter { name ->
-            name.startsWith(prefix) && referencedIn.getValue(name) == setOf(sub.label) && name !in paramSlots
+            name.startsWith(prefix) && referencedIn.getValue(name) == setOf(sub.label) && name !in scopedParamNames
         }.sorted()
         val memoryReferences = mutableMapOf<String, MutableList<IRInstruction>>()
         sub.forEachChunk { chunk ->
@@ -467,10 +461,68 @@ class StackFrameLayout(
             }
         }
 
+        // Register argument convention (plan 5.6): up to two scalar integers in d0/d1, two
+        // typed pointers in a0/a1 and two floats in fp0/fp1; remaining parameters go on the stack.
+        // Only parameters whose body references can be promoted to vregs are passed in a register.
+        val paramRegisters = mutableMapOf<String, CallingConventionSlot>()
+        val registerParamVregs = mutableMapOf<String, Int>()
+        val nextDataRegister = intArrayOf(0)
+        val nextAddrRegister = intArrayOf(0)
+        val nextFloatRegister = intArrayOf(0)
+        fun nextRegisterSlot(dt: DataType): CallingConventionSlot? {
+            val (base, counter) = when {
+                dt.isFloat -> 25 to nextFloatRegister
+                dt.isPointer -> 18 to nextAddrRegister
+                else -> 10 to nextDataRegister
+            }
+            val index = counter[0]
+            if (index >= PARAM_REGISTER_LIMIT_PER_CLASS) return null
+            counter[0] = index + 1
+            return CallingConventionSlot(base + index)
+        }
+        for (name in scopedParamNames) {
+            if (name in copyInParams) continue
+            val elemDt = paramElemTypes.getValue(name)
+            val irType = paramIrTypes.getValue(name)
+            val refs = memoryReferences[name].orEmpty()
+            if (refs.isNotEmpty() && !supportedPromotion(refs, name, irType)) continue
+            // check the promotion-vreg range first: a fallback-to-stack parameter must not burn the next register slot
+            if (refs.isNotEmpty() && nextPromotedVreg >= RESERVED_VREG_RANGE_START) continue
+            val slot = nextRegisterSlot(elemDt) ?: continue
+            paramRegisters[name] = slot
+        }
+
+        // Stack-passed parameters keep their incoming slots; the first parameter ends up at the
+        // highest offset, the last one just above the return address.
+        var incomingSize = 0
+        for (name in scopedParamNames.reversed()) {
+            if (name in paramRegisters) continue
+            val slotSize = slotSizes.getValue(name)
+            paramSlots[name] = INCOMING_BASE + incomingSize
+            // single-instruction byte pushes land at the slot base, so all parameters
+            // read from their slot base without a within-slot displacement
+            paramDisplacements[name] = 0
+            incomingSize += slotSize
+        }
+
         // M9: promote eligible scalar locals/params to vregs (non-re-entrant framed subs only).
         val promoted = mutableMapOf<String, Int>()
         val promotedType = mutableMapOf<String, IRDataType>()
         val promotedPointer = mutableMapOf<String, Boolean>()
+        // Register-passed parameters are materialized into vregs at entry via LOADHR, regardless
+        // of reference count, because their incoming value only exists in the hardware register.
+        for (name in scopedParamNames) {
+            if (name !in paramRegisters) continue
+            val refs = memoryReferences[name].orEmpty()
+            if (refs.isEmpty()) continue
+            val elemDt = paramElemTypes.getValue(name)
+            val irType = paramIrTypes.getValue(name)
+            val vr = nextPromotedVreg++
+            promoted[name] = vr
+            promotedType[name] = irType
+            promotedPointer[name] = elemDt.isPointer
+            registerParamVregs[name] = vr
+        }
         if (sub.label !in reentrant && sub.chunks.firstOrNull() is IRCodeChunk) {
             val promotableLocals = candidates.filter { name ->
                 val v = program.st.lookup(name) as? IRStStaticVariable ?: return@filter false
@@ -510,7 +562,7 @@ class StackFrameLayout(
         }
 
         // a re-entrant subroutine can still qualify with nothing but its virtual registers
-        if (candidates.filter { it !in promoted }.isEmpty() && paramSlots.isEmpty() && promoted.isEmpty() && sub.label !in reentrant)
+        if (candidates.filter { it !in promoted }.isEmpty() && paramSlots.isEmpty() && paramRegisters.isEmpty() && promoted.isEmpty() && sub.label !in reentrant)
             return static()
 
         // Collect layout info first, then place clean (zero-clear) locals together so they
@@ -577,7 +629,7 @@ class StackFrameLayout(
             cursor = newCursor
             vregSlots.putAll(slots)
         }
-        if (frameVars.isEmpty() && paramSlots.isEmpty() && vregSlots.isEmpty() && promoted.isEmpty())
+        if (frameVars.isEmpty() && paramSlots.isEmpty() && paramRegisters.isEmpty() && vregSlots.isEmpty() && promoted.isEmpty())
             return static()
 
         val frameSize = (-cursor + 1) / 2 * 2
@@ -646,10 +698,17 @@ class StackFrameLayout(
             }
         }
 
-        // prologue: entry-time copy-in for externally referenced parameters (§6.1), then the
-        // numeric initializers of static-initialized locals, then zeroing for clean (non-dirty)
-        // locals; incoming parameters are written by the caller
+        // prologue: register-parameter materialization, then entry-time copy-in for externally
+        // referenced parameters (§6.1), then numeric initializers of static-initialized locals,
+        // then zeroing for clean (non-dirty) locals; incoming stack parameters are written by the caller
         val prologueInstrs = mutableListOf<IRInstruction>()
+        for (name in scopedParamNames) {
+            val slot = paramRegisters[name] ?: continue
+            val vr = registerParamVregs[name] ?: continue
+            val type = promotedType.getValue(name)
+            val hint = if (promotedPointer.getValue(name)) AllocationHint.PREFER_ADDRESS else AllocationHint.NONE
+            prologueInstrs += IRInstructions.hardwareLoad(type, vr, slot, hint)
+        }
         if (copyInParams.isNotEmpty()) {
             val used = program.registersUsed()
             var nextIntScratch = (used.intRegsTypes.keys.maxOfOrNull { it.value } ?: 0) + 1
@@ -711,7 +770,7 @@ class StackFrameLayout(
 
         // the moved variables now live per-activation; remove them from the static (BSS) symbol table.
         // copy-in parameters keep their static cell for the external reference (§6.1)
-        (slotBySymbol.keys + paramSlots.keys.filter { it !in copyInParams }).forEach { program.st.removeIfExists(it) }
+        (slotBySymbol.keys + paramSlots.keys.filter { it !in copyInParams } + paramRegisters.keys).forEach { program.st.removeIfExists(it) }
         // Promoted variables have no remaining symbol references: supportedPromotion() was
         // checked before rewriting, and every direct reference was converted above.
         promoted.keys.forEach { program.st.removeIfExists(it) }
@@ -723,6 +782,19 @@ class StackFrameLayout(
             if (firstChunk != null) {
                 firstChunk.instructions.addAll(0, prologueInstrs)
             } else {
+                // An inline asm/binary chunk may already carry the subroutine label as the first
+                // chunk. Move that label to the new prologue chunk so chunk labels stay unique.
+                val existingFirst = sub.chunks.firstOrNull()
+                if (existingFirst != null && existingFirst.label == sub.label) {
+                    when (existingFirst) {
+                        is IRInlineAsmChunk ->
+                            sub.chunks[0] = IRInlineAsmChunk(null, existingFirst.assembly, existingFirst.isIR, existingFirst.next)
+                        is IRInlineBinaryChunk ->
+                            sub.chunks[0] = IRInlineBinaryChunk(null, existingFirst.data, existingFirst.next,
+                                existingFirst.sourceFile, existingFirst.sourceOffset, existingFirst.sourceLength)
+                        else -> {}
+                    }
+                }
                 val newChunk = IRCodeChunk(sub.label, null)
                 newChunk.instructions.addAll(prologueInstrs)
                 sub.chunks.add(0, newChunk)
@@ -796,7 +868,7 @@ class StackFrameLayout(
         sub.frameSize = frameSize
         sub.incomingSize = incomingSize
         sub.frameVregSlots = vregSlots
-        return Frameability.Frameable(FrameLayoutResult(paramSlots, copyInParams, incomingSize))
+        return Frameability.Frameable(FrameLayoutResult(paramSlots, copyInParams, paramRegisters, incomingSize))
     }
 
     /**
@@ -1165,6 +1237,7 @@ class StackFrameLayout(
         if (framedSubs.isEmpty()) return
         for (sub in program.allSubs()) {
             val offsetsByCallee = mutableMapOf<String, List<Int>>()
+            val registersByCallee = mutableMapOf<String, List<CallingConventionSlot?>>()
             val incomingSizeByCallee = mutableMapOf<String, Int>()
             for ((callee, layout) in framedSubs) {
                 val params = calleeParameters(callee) ?: continue
@@ -1172,6 +1245,10 @@ class StackFrameLayout(
                 offsetsByCallee[callee] = params.mapIndexed { _, param ->
                     val scoped = if (param.startsWith("$callee.")) param else "$callee.$param"
                     layout.paramSlots[scoped] ?: 0
+                }
+                registersByCallee[callee] = params.mapIndexed { _, param ->
+                    val scoped = if (param.startsWith("$callee.")) param else "$callee.$param"
+                    layout.paramRegisters[scoped]
                 }
                 incomingSizeByCallee[callee] = layout.incomingSize
             }
@@ -1183,21 +1260,26 @@ class StackFrameLayout(
                     val site = instr.callSite ?: continue
                     val callee = (site.codeReference as? CodeReference.Label)?.name ?: continue
                     val offsets = offsetsByCallee[callee] ?: continue
+                    val registers = registersByCallee.getValue(callee)
                     if (site.arguments.size != offsets.size) continue
                     var changed = false
                     val rewritten = site.arguments.mapIndexed { argIndex, arg ->
-                        if (arg.location is CallLocation.FrameSlot) {
+                        val location = registers[argIndex]?.let { CallLocation.HardwareRegister(it) }
+                            ?: CallLocation.FrameSlot(offsets[argIndex])
+                        if (arg.location == location) {
                             arg
                         } else {
                             changed = true
-                            arg.copy(location = CallLocation.FrameSlot(offsets[argIndex]))
+                            arg.copy(location = location)
                         }
                     }
                     if (changed)
                         instrs[i] = instr.copy(callSite = site.copy(arguments = rewritten))
-                    // caller/callee agreement guard: the slots the caller pushes must add up
-                    // to exactly the callee's incoming argument area
-                    val pushedSize = site.arguments.sumOf { incomingSlotSize(it.source.type, target) }
+                    // caller/callee agreement guard: the stack slots the caller pushes must add up
+                    // to exactly the callee's stack-passed incoming argument area
+                    val pushedSize = rewritten.sumOf {
+                        if (it.location is CallLocation.FrameSlot) incomingSlotSize(it.source.type, target) else 0
+                    }
                     require(pushedSize == incomingSizeByCallee[callee]) {
                         "argument slot sizes of the call to '$callee' add up to $pushedSize bytes, " +
                                 "but the callee's incoming argument area is ${incomingSizeByCallee[callee]} bytes"

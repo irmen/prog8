@@ -272,9 +272,10 @@ frame, so ordinary subroutines can be recursive and re-entrant. Block-level vari
 address remain statically allocated.
 
 The frame pointer is register ``A5``. ``A6`` remains available for AmigaOS library bases.
-Locals are addressed at negative offsets from ``A5``. Parameters are in the incoming argument
-area at positive offsets. The compiler establishes and removes a frame with ``link a5,#-N``
-and ``unlk a5``.
+Locals are addressed at negative offsets from ``A5``. Stack-passed parameters are in the
+incoming argument area at positive offsets; eligible parameters arrive in scratch argument
+registers instead (see below). The compiler establishes and removes a frame with ``link a5,#-N``
+and ``unlk a5`` when a frame is needed.
 
 Virtual registers are kept in hardware registers (``D2-D6``, ``A2-A4``, ``FP2-FP7``) by an
 intraprocedural register allocator, with values that live across calls placed in the
@@ -300,19 +301,28 @@ data or BSS section (see :ref:`pointers` for the rules around direct struct vari
 See :ref:`var_storage_per_call` in the variables chapter for a per-declaration overview table
 of this and the 6502-based behavior.
 
-Normal Prog8 subroutines use one all-stack argument convention with word-packed slots:
+Normal Prog8 subroutines pass eligible arguments in scratch registers and the rest on the
+stack:
 
-* The caller evaluates arguments and pushes them from left to right.
-* Every argument occupies a slot of its natural width: byte, ubyte, word and uword arguments
-  take a two-byte slot; long, pointer and float arguments take a four-byte slot. Byte values
-  sit at the slot's base byte (they occupy the slot's first byte; the second byte is garbage),
-  word values occupy the whole two-byte slot, and wide values fill the four-byte
-  slot.
-* After ``link a5,#-N``, the rightmost argument is at ``8(a5)``. The offsets accumulate from
-  the rightmost argument according to each argument's slot width, so parameter ``i``'s slot
-  base depends on the widths of the parameters to its right.
-* The caller removes the complete argument area after the call. The area size is always even,
-  so the machine stack stays word-aligned. The callee's epilogue does not depend on the
+* Parameters are assigned in declaration order according to their type. Up to two
+  integer/boolean parameters (byte, ubyte, word, uword, long, bool) use ``D0`` and ``D1``;
+  up to two typed pointer parameters (``^^type``) use ``A0`` and ``A1``; up to two float
+  parameters use ``FP0`` and ``FP1``. Untyped ``pointer`` parameters count as integer
+  parameters: on M68K they are numeric long values, so they take a ``D0``/``D1`` slot and
+  do not use ``A0``/``A1``. Parameters beyond those limits and parameters that cannot be
+  kept in a register for that subroutine stay on the stack. The callee copies incoming
+  register arguments into virtual registers at entry before the body can overwrite the
+  scratch registers.
+* Stack-passed arguments are evaluated and pushed from left to right. Every stack argument
+  occupies a slot of its natural width: byte, ubyte, word and uword arguments take a
+  two-byte slot; long, pointer and float arguments take a four-byte slot. Byte values sit at
+  the slot's base byte (they occupy the slot's first byte; the second byte is garbage), word
+  values occupy the whole two-byte slot, and wide values fill the four-byte slot.
+* After ``link a5,#-N``, the rightmost stack-passed argument is at ``8(a5)``. The offsets
+  accumulate from the rightmost stack-passed argument according to each argument's slot
+  width; register-passed arguments do not consume stack slots.
+* The caller removes only the stack-passed argument area after the call. Its size is always
+  even, so the machine stack stays word-aligned. The callee's epilogue does not depend on the
   number of arguments.
 * Scalar and pointer results remain register-based, normally in ``D0``. Float results use the
   floating-point accumulator.
@@ -323,8 +333,10 @@ lands on an even address, which is fine on the 68000 as a byte access.
 
 ``asmsub`` and ``extsub`` keep their explicit register-based, annotation-driven convention.
 AmigaOS library calls continue to use ``A6`` for the selected library base. Hand-written M68K
-assembly that calls a normal Prog8 subroutine must follow the stack convention and preserve
-``A5``.
+assembly that calls a normal Prog8 subroutine must follow the register/stack convention and
+preserve ``A5``. Because register assignment depends on the callee's body, use
+``asmsub``/``extsub`` for stable explicit register contracts instead of calling a normal
+subroutine directly from hand-written assembly.
 
 On M68K targets, the compiler rejects a ``clobbers(...)`` list on an ``asmsub``. Instead, the
 routine itself must preserve the registers the register allocator relies on:
@@ -348,17 +360,19 @@ a routine that calls the OS through such a vector must save and restore ``D6`` i
 An ``extsub`` may still have an optional ``clobbers(...)`` list; external routines are outside
 the compiler's control, so calls to them assume that every register may be changed.
 
-For example, calling ``sub add2(ubyte a, uword b) -> uword``::
+For example, calling ``sub add4(ubyte a, ubyte b, ubyte c, ubyte d) -> ubyte``::
 
-    ; call add2($12, $3456); word-packed slots
-    move.b  #$12,-(sp)      ; byte: A7 steps by 2, so this reserves the 2-byte slot
+    ; call add4(1, 2, 3, 4): a and b in d0/d1, c and d in word-packed slots
+    moveq   #1,d0
+    moveq   #2,d1
+    move.b  #3,-(sp)        ; byte: A7 steps by 2, so this reserves the 2-byte slot
                             ; and the byte lands at the slot's base byte
-    move.w  #$3456,-(sp)    ; word: 2-byte predecrement push
-    jsr     p8b_main.p8s_add2
-    addq.l  #4,sp           ; caller pops the 4-byte argument area
+    move.b  #4,-(sp)
+    jsr     p8b_main.p8s_add4
+    addq.l  #4,sp           ; caller pops only the 4-byte stack argument area
     ; result is now in d0
 
-Long, pointer and float arguments fill the whole slot, so they push in one step
+Stack-passed long, pointer and float arguments fill the whole slot, so they push in one step
 (``move.l x,-(sp)`` or ``fmove.s fp0,-(sp)``). Byte and word pushes always reserve their
 2-byte slot - do not push them where the callee expects a wide argument, because that
 desynchronizes the slot layout. Use ``lea N(sp),sp`` instead of ``addq`` for the cleanup
@@ -367,9 +381,11 @@ returned flags.
 
 .. note::
    The calling convention of normal subroutines changed with IR format 8 from one padded
-   4-byte slot per argument to the word-packed layout above. Hand-written assembly written
-   against the old convention must be updated; older ``.p8ir`` files are rejected because
-   of this change.
+   4-byte slot per argument to the word-packed layout above. Register argument passing
+   further changes it by passing eligible parameters in ``D0/D1``, ``A0/A1`` or ``FP0/FP1``
+   without consuming stack slots. Hand-written assembly written against either older
+   all-stack convention must be updated; older ``.p8ir`` files are rejected because of the
+   format 8 change.
 
 .. note::
    The built-in virtual machine does not currently execute frame-based IR. It rejects M68K

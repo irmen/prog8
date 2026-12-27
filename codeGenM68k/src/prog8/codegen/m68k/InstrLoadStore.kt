@@ -479,15 +479,11 @@ private fun AsmGen.translateFloatLoadStore(insn: IRInstruction, suppressRegfileS
         Opcode.LOADHR -> {
             val dst = insn.requireFloatDest().floatNumber
             val hwReg = m68kSlotRegister(insn.requireHardwareSlot().slot)
+            val dest = floatOperand(dst)
             // the vreg already lives in its slot register: no move needed.
-            if (floatOperand(dst) == hwReg)
+            if (dest == hwReg)
                 return
-            directFloatReg(dst)?.let { d ->
-                emitLine("fmove  $hwReg, $d")
-                return
-            }
-            emitLine("fmove  $hwReg, $FP_ACC")
-            emitLine("fmove.s  $FP_ACC, ${floatOperand(dst)}")
+            emitFmoveFloat(hwReg, dest)
         }
 
         Opcode.STOREM, Opcode.STOREX, Opcode.STOREI -> {

@@ -613,6 +613,33 @@ class TestM68kRegisterAllocator : FunSpec({
         (VirtualRegister.int(5) in result.spilledVregsBySub[sub].orEmpty()) shouldBe false
     }
 
+    test("constant hardware argument in a mixed call takes no register or slot") {
+        val options = CompilationOptions.builder(Qemu68kTarget())
+            .output(OutputType.RAW).zeropage(ZeropageType.FLOATSAFE)
+            .compilerVersion("test").memtopAddress(0xffffu).optimize(true).build()
+        val program = IRProgram("test", IRSymbolTable(), options, DummyStringEncoder)
+        val chunk = IRCodeChunk(null, null)
+        chunk.instructions.add(IRInstructions.load(IRDataType.WORD, 5, 7))
+        chunk.instructions.add(IRInstructions.load(IRDataType.WORD, 6, 9))
+        val callSite = CallSite(
+            CallTarget.Direct(CodeReference.Label("p8_other", 0)),
+            arguments = listOf(
+                Calls.argument(5, IRDataType.WORD, CallLocation.HardwareRegister(CallingConventionSlot(10))),
+                Calls.argument(6, IRDataType.WORD, CallLocation.FrameSlot(8))
+            )
+        )
+        chunk.instructions.add(IRInstruction(Opcode.CALL, null, callSite = callSite))
+        val sub = IRSubroutine("test.start", emptyList(), emptyList(), Position.DUMMY)
+        sub.chunks.add(chunk)
+        val block = IRBlock("test", false, IRBlock.Options(), Position.DUMMY)
+        block.children.add(sub)
+        program.blocks.add(block)
+
+        val result = M68kRegisterAllocator(program).allocate()
+        (VirtualRegister.int(5) in result.mapBySub[sub].orEmpty()) shouldBe false
+        (VirtualRegister.int(5) in result.spilledVregsBySub[sub].orEmpty()) shouldBe false
+    }
+
     test("fixed result slot register is avoided for live-across vregs") {
         // Slot 12 is D2: the callee writes the result there during the call, so
         // live-across values must avoid it even though nothing declares a clobber.

@@ -72,7 +72,7 @@ class M68kCodeGenerator(val retainSSA: Boolean): ICodeGeneratorBackend {
         }
 
         // Frame-pointer omission: mark framed subroutines that need no frame (no locals/spills,
-        // stack-passed arguments only, no callee-saved registers, no hand-written A5 references)
+        // stack-passed arguments present, no callee-saved registers, no hand-written A5 references)
         // so AsmGen skips the link/unlk pair and addresses incoming arguments relative to SP.
         // Subroutines that gain callee-saved registers during allocation keep their frame.
         for (sub in irProgram.allSubs()) {
