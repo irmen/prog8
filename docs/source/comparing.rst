@@ -23,7 +23,7 @@ The language
 - There's usually a single statement per line. There is no statement separator.
 - Semicolon ``;`` is used to start a line comment.  Multi-line comments are also possible by enclosing it all in ``/*`` and ``*/``.
 - Ternary operator ``x ? value1 : value2`` is available in the form of an *if-expression*: ``if x [then] value1 else value2``
-- There's a ``defer`` statement for delayed cleanup that unwinds locally on ``return`` and program-wide on ``sys.exit()``.
+- There's a ``defer`` statement for delayed cleanup that unwinds locally on ``return`` and program-wide when the program exits or ``start()`` returns.
 - Qualified names are searched from within the top level namespace (so you have to provide the full qualified name). Unqualified names are locally scoped.
 - A trailing comma is allowed optionally in array literals:  [1,2,3,]  is a valid array of values 1, 2 and 3.
 
@@ -53,10 +53,10 @@ Data types
 - maximum string length is 255 characters + a trailing 0 byte.
 - word arrays are split into 2 separate arrays by default (this is configurable): one for the LSBs and one for the MSBs of the words. This enables efficient 6502 instructions to access the words.
 - On 6502 targets, regular arrays are limited to 256 bytes (512 bytes for split word arrays); the maximum number of elements depends on the element size.
-  Memory-mapped arrays can be up to 65535 bytes and accept 16-bit indices on 6502.
+  Memory-mapped arrays, including 2D fixed-address regions, can be up to 65535 bytes and accept 16-bit indices on 6502; word indexes use the fast absolute-indexed path when the index is known to fit in a byte.
   M68K arrays are limited to 32768 bytes and virtual-target arrays to 65535 bytes. You can use larger "arrays" via pointer indexing, see below at Pointers.
   One way of obtaining memory to store such an "array" is by using the ``memory()`` builtin function.
-- there is limited support for structs and typed pointers, see below at "Pointers and Structs".
+- There is support for structs and typed pointers, including direct struct instances, unions, named initializers and memory-mapped instances, see below at "Pointers and Structs".
 
 
 Variables
@@ -65,7 +65,7 @@ Variables
 
 - On the 6502-based and virtual targets there is no dynamic memory management in the language; all variables are statically allocated.
   (but user written libraries are possible that provide that indirectly).
-- On the m68k targets (``amiga500``, ``amiga1200``, ``qemu68k``) ordinary subroutine locals and parameters are allocated on the CPU stack, so those targets do have per-call storage; block-level, global, ``@shared`` and memory-slab variables remain statically allocated.
+- On the m68k targets (``amiga500``, ``amiga1200``, ``qemu68k``) ordinary subroutine locals and stack-passed parameters are allocated on the CPU stack; up to two integer, pointer and float parameters are passed in registers. Block-level, global, ``@shared`` and memory-slab variables remain statically allocated.
 - Variables can be declared everywhere inside the code but all variable declarations in a subroutine
   are moved to the top of the subroutine. An implicitly declared for-loop variable is first inserted immediately
   before its loop and is then handled in the same way. A for loop, or if/else blocks do not introduce a new scope.
@@ -82,7 +82,7 @@ Subroutines
 - Subroutine parameters are just local variables in the subroutine. (you can access them directly as such via their scoped name, if you want)
 - On the 6502-based and virtual targets there is no call stack for subroutine arguments: subroutine parameters are overwritten when called again. Thus recursion is not easily possible, but you can still do it with manual stack handling.
   There are a couple of example programs that show how to solve this in different ways, among which are fractal-tree.p8, maze.p8 and queens.p8
-- On the m68k targets (``amiga500``, ``amiga1200``, ``qemu68k``) ordinary subroutine locals and parameters live in stack frames, so subroutines *are* recursive and re-entrant by default.
+- On the m68k targets (``amiga500``, ``amiga1200``, ``qemu68k``) ordinary subroutine locals and stack-backed parameters live in stack frames, and up to two arguments of each class are passed in registers; subroutines *are* recursive and re-entrant by default.
 - There is no function overloading (except for a couple of builtin functions).
 - Subroutines can return multiple return values, and you can multi-assign those in a single statement.
 - Because every declared variable allocates some memory, it might be beneficial to share the same variables over different subroutines
@@ -90,7 +90,7 @@ Subroutines
   This reduces the memory needed for variables. A convenient way to do this is by using nested subroutines - these can easily access the
   variables declared in their parent subroutine(s).
 - Everything in prog8 is by default publicly accessible from everywhere else (via fully scoped names). Use the ``private`` keyword to hide symbols.
-- Because there is no callstack for subroutine arguments, it becomes very easy to manipulate the return address that *does* get pushed on the stack by the cpu.
+- On the 6502-based and virtual targets, because there is no callstack for subroutine arguments, it becomes very easy to manipulate the return address that *does* get pushed on the stack by the cpu.
   With only a little bit of code it is possible to implement a simple cooperative multitasking system that runs multiple tasks simultaneously. See the "multitasking" example,
   which uses the "coroutines" library.  Each task is a subroutine and it simply has its state stored in the statically allocated variables so it can resume after yielding, without doing anything special.
 
@@ -121,9 +121,11 @@ Pointers and Structs
     pair: Structs; Data Types
 
 - Since **version 12.0**, prog8 supports struct types and typed pointers.
-- Structs are a grouping of one or more fields, that together make up the struct type.
+- Structs are a grouping of one or more fields, that together make up the struct type. Union types overlay all fields at offset zero instead.
 - Typed pointers are just that: a pointer to a specific type (which can be a simple type such as float, or a struct type.)
-- A struct instance can also be declared as a single direct variable (``Point p``) and copied by value, on all targets including the 6502-based ones.
+- A struct instance can also be declared as a single direct variable (``Point p``) and copied by value on all targets including the 6502-based ones, initialized with named fields, or placed at a fixed address with ``&Point p = $c000``.
+- Indexed struct-pointer dereferences can be parenthesized, such as ``(np[2]^^).field = 9999`` or ``value = (np[2]^^).s[0]``.
+- On targets with 32-bit pointers (m68k and virtual), mixing pointers with ``uword`` values in assignments or comparisons requires explicit typecasts.
 
 
 Foreign function interface (external/ROM calls)
