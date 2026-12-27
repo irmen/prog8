@@ -193,7 +193,7 @@ class SimplifiedAstMaker(private val program: Program, private val errors: IErro
             val srcExpr = srcAssign.value
 
             // The structure is: DirectMemoryRead(addr) op value  or  value op DirectMemoryRead(addr)
-            val (operator: String, augmentedValue: Expression?) = when(srcExpr) {
+            val [operator: String, augmentedValue: Expression?] = when(srcExpr) {
                 is BinaryExpression -> {
                     val leftIsMemRead = srcExpr.left is DirectMemoryRead
                     val rightIsMemRead = srcExpr.right is DirectMemoryRead
@@ -226,7 +226,7 @@ class SimplifiedAstMaker(private val program: Program, private val errors: IErro
         if(srcAssign.isAugmentable) {
             require(srcAssign.target.multi==null)
             val srcExpr = srcAssign.value
-            val (operator: String, augmentedValue: Expression?) = when(srcExpr) {
+            val [operator: String, augmentedValue: Expression?] = when(srcExpr) {
                 is BinaryExpression -> {
                     if(srcExpr.left isSameAs srcAssign.target) {
                         val oper = if(srcExpr.operator in ComparisonOperators) srcExpr.operator else srcExpr.operator+'='
@@ -349,7 +349,7 @@ class SimplifiedAstMaker(private val program: Program, private val errors: IErro
     }
 
     private fun transform(identifier: IdentifierReference): PtExpression {
-        val (target, types) = identifier.targetNameAndTypes(program)
+        val [target, types] = identifier.targetNameAndTypes(program)
         val type = if(types.size==1) types[0] else DataType.UNDEFINED
         return PtIdentifier(target, type, identifier.position)
     }
@@ -379,7 +379,7 @@ class SimplifiedAstMaker(private val program: Program, private val errors: IErro
 
         val firstStmt = srcBlock.statements.firstOrNull()
         val firstIsLabel = firstStmt is Label
-        val (vardecls, statements) = srcBlock.statements.partition { it is VarDecl || it is MemorySlabReservation }
+        val [vardecls, statements] = srcBlock.statements.partition { it is VarDecl || it is MemorySlabReservation }
         val src = srcBlock.definingModule.source
         val block = PtBlock(srcBlock.name, srcBlock.isInLibrary, src,
             PtBlock.Options(srcBlock.address, forceOutput, noSymbolPrefixing, veraFxMuls, ignoreUnused, amigaChipram),
@@ -512,7 +512,7 @@ class SimplifiedAstMaker(private val program: Program, private val errors: IErro
         }
 
         // regular function call, and because it's a statement, it's void
-        val (target, _) = srcCall.target.targetNameAndTypes(program)
+        val [target, _] = srcCall.target.targetNameAndTypes(program)
         val call = PtFunctionCall(target, false, false, emptyArray(), srcCall.position)
         for (arg in srcCall.args)
             call.add(transformExpression(arg))
@@ -534,7 +534,7 @@ class SimplifiedAstMaker(private val program: Program, private val errors: IErro
             }
         }
 
-        val (target, returntypes) = srcCall.target.targetNameAndTypes(program)
+        val [target, returntypes] = srcCall.target.targetNameAndTypes(program)
         val call = PtFunctionCall(target, false, false, returntypes, srcCall.position)
         for (arg in srcCall.args)
             call.add(transformExpression(arg))
@@ -561,7 +561,7 @@ class SimplifiedAstMaker(private val program: Program, private val errors: IErro
         fun codeForStatusflag(fcall: FunctionCallExpression, flag: Statusflag, equalToZero: Boolean): PtNodeGroup {
             // if the condition is a call to something that returns a boolean in a status register (C, Z, V, N),
             // a smarter branch is possible using a conditional branch node.
-            val (branchTrue, branchFalse) = if(equalToZero) {
+            val [branchTrue, branchFalse] = if(equalToZero) {
                 when (flag) {
                     Statusflag.Pc -> BranchCondition.CC to BranchCondition.CS
                     Statusflag.Pz -> BranchCondition.NZ to BranchCondition.Z
@@ -763,7 +763,7 @@ class SimplifiedAstMaker(private val program: Program, private val errors: IErro
     }
 
     private fun transformSub(srcSub: Subroutine): PtSub {
-        val (vardecls, statements) = srcSub.statements.partition { it is VarDecl || it is MemorySlabReservation }
+        val [vardecls, statements] = srcSub.statements.partition { it is VarDecl || it is MemorySlabReservation }
         // if a sub returns 'str', replace with uword/long.  Simplified AST and I.R. don't contain 'str' datatype anymore.
         val returnTypes = srcSub.returntypes.map {
             if(it.isString) addrType else it
@@ -780,11 +780,11 @@ class SimplifiedAstMaker(private val program: Program, private val errors: IErro
         sub.add(signature)
 
         // move nested subroutines to the end and insert a return before them to prevent 6502 fall-through
-        val (regular, nestedSubs) = statements.partition { it !is Subroutine }
+        val [regular, nestedSubs] = statements.partition { it !is Subroutine }
         makeScopeVarsDecls(vardecls).forEach { sub.add(it) }
         for (stmt in regular)
             sub.add(transformStatement(stmt))
-        if (nestedSubs.isNotEmpty() && !srcSub.isAsmSubroutine) {
+        if (nestedSubs.isNotEmpty() && !srcSub.isAsmSubroutine && compilationOptions.compTarget.cpu.is6502) {
             val lastRegular = sub.children.lastOrNull()
             if (lastRegular !is PtReturn && lastRegular !is PtJump)
                 sub.add(PtInlineAssembly("  brk   ; fallthrough guard, should never be reached", false, srcSub.position))
