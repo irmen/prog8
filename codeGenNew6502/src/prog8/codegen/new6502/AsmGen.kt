@@ -1166,7 +1166,15 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
                     }
                 }
                 is IRStSymbolicReference.Symbol -> {
-                    emitLine("    .word  ${asmSymbolRef(fv.name)}")
+                    // an address reference; the field type decides the width, a long field must not
+                    // be emitted as a 2-byte .word or every field after it shifts
+                    when (fieldValue.dt) {
+                        BaseDataType.LONG -> emitLine("    .dword  ${asmSymbolRef(fv.name)}")
+                        BaseDataType.BYTE -> emitLine("    .char  ${asmSymbolRef(fv.name)}")
+                        BaseDataType.UBYTE, BaseDataType.BOOL -> emitLine("    .byte  ${asmSymbolRef(fv.name)}")
+                        BaseDataType.WORD -> emitLine("    .sint  ${asmSymbolRef(fv.name)}")
+                        else -> emitLine("    .word  ${asmSymbolRef(fv.name)}")
+                    }
                 }
                 is IRStSymbolicReference.BoolValue -> {
                     val v = if (fv.value) 1 else 0

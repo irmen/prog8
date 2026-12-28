@@ -40,30 +40,8 @@ class TestComparisonCode : FunSpec({
                 }
             }
         """.trimIndent()
-        val (compileResult, opcodes) = compileAndGetOpcodes(src)
+        val [compileResult, opcodes] = compileAndGetOpcodes(src)
         opcodes shouldContain Opcode.BGE
-        val machine = compileResult.simulate()
-        machine.assertMemory(0x02, 1)
-    }
-
-    xtest("c64 newcodegen BGT (ubyte <= immediate)") {
-        val src = $$"""
-            %option no_sysinit
-            %launcher none
-            main {
-                &ubyte result = $02
-                sub start() {
-                    ubyte @shared a = 10
-                    if a <= 20 {
-                        result = 1
-                    } else {
-                        result = 2
-                    }
-                }
-            }
-        """.trimIndent()
-        val (compileResult, opcodes) = compileAndGetOpcodes(src)
-        opcodes shouldContain Opcode.BGT
         val machine = compileResult.simulate()
         machine.assertMemory(0x02, 1)
     }
@@ -84,30 +62,8 @@ class TestComparisonCode : FunSpec({
                 }
             }
         """.trimIndent()
-        val (compileResult, opcodes) = compileAndGetOpcodes(src)
+        val [compileResult, opcodes] = compileAndGetOpcodes(src)
         opcodes shouldContain Opcode.BLT
-        val machine = compileResult.simulate()
-        machine.assertMemory(0x02, 2)
-    }
-
-    xtest("c64 newcodegen BLE (ubyte > immediate)") {
-        val src = $$"""
-            %option no_sysinit
-            %launcher none
-            main {
-                &ubyte result = $02
-                sub start() {
-                    ubyte @shared a = 10
-                    if a > 20 {
-                        result = 1
-                    } else {
-                        result = 2
-                    }
-                }
-            }
-        """.trimIndent()
-        val (compileResult, opcodes) = compileAndGetOpcodes(src)
-        opcodes shouldContain Opcode.BLE
         val machine = compileResult.simulate()
         machine.assertMemory(0x02, 2)
     }
@@ -131,7 +87,7 @@ class TestComparisonCode : FunSpec({
                 }
             }
         """.trimIndent()
-        val (compileResult, opcodes) = compileAndGetOpcodes(src)
+        val [compileResult, opcodes] = compileAndGetOpcodes(src)
         opcodes shouldContain Opcode.BGTR
         val machine = compileResult.simulate()
         machine.assertMemory(0x02, 2)
@@ -154,7 +110,7 @@ class TestComparisonCode : FunSpec({
                 }
             }
         """.trimIndent()
-        val (compileResult, opcodes) = compileAndGetOpcodes(src)
+        val [compileResult, opcodes] = compileAndGetOpcodes(src)
         opcodes shouldContain Opcode.BGER
         val machine = compileResult.simulate()
         machine.assertMemory(0x02, 1)
@@ -178,30 +134,8 @@ class TestComparisonCode : FunSpec({
                 }
             }
         """.trimIndent()
-        val (compileResult, opcodes) = compileAndGetOpcodes(src)
+        val [compileResult, opcodes] = compileAndGetOpcodes(src)
         opcodes shouldContain Opcode.BGES
-        val machine = compileResult.simulate()
-        machine.assertMemory(0x02, 2)
-    }
-
-    xtest("c64 newcodegen BGTS (byte <= immediate)") {
-        val src = $$"""
-            %option no_sysinit
-            %launcher none
-            main {
-                &ubyte result = $02
-                sub start() {
-                    byte @shared a = -3
-                    if a <= -5 {
-                        result = 1
-                    } else {
-                        result = 2
-                    }
-                }
-            }
-        """.trimIndent()
-        val (compileResult, opcodes) = compileAndGetOpcodes(src)
-        opcodes shouldContain Opcode.BGTS
         val machine = compileResult.simulate()
         machine.assertMemory(0x02, 2)
     }
@@ -222,30 +156,8 @@ class TestComparisonCode : FunSpec({
                 }
             }
         """.trimIndent()
-        val (compileResult, opcodes) = compileAndGetOpcodes(src)
+        val [compileResult, opcodes] = compileAndGetOpcodes(src)
         opcodes shouldContain Opcode.BLTS
-        val machine = compileResult.simulate()
-        machine.assertMemory(0x02, 1)
-    }
-
-    xtest("c64 newcodegen BLES (byte > immediate)") {
-        val src = $$"""
-            %option no_sysinit
-            %launcher none
-            main {
-                &ubyte result = $02
-                sub start() {
-                    byte @shared a = -3
-                    if a > -5 {
-                        result = 1
-                    } else {
-                        result = 2
-                    }
-                }
-            }
-        """.trimIndent()
-        val (compileResult, opcodes) = compileAndGetOpcodes(src)
-        opcodes shouldContain Opcode.BLES
         val machine = compileResult.simulate()
         machine.assertMemory(0x02, 1)
     }
@@ -269,7 +181,7 @@ class TestComparisonCode : FunSpec({
                 }
             }
         """.trimIndent()
-        val (compileResult, opcodes) = compileAndGetOpcodes(src)
+        val [compileResult, opcodes] = compileAndGetOpcodes(src)
         opcodes shouldContain Opcode.BGTSR
         val machine = compileResult.simulate()
         machine.assertMemory(0x02, 1)
@@ -292,7 +204,7 @@ class TestComparisonCode : FunSpec({
                 }
             }
         """.trimIndent()
-        val (compileResult, opcodes) = compileAndGetOpcodes(src)
+        val [compileResult, opcodes] = compileAndGetOpcodes(src)
         opcodes shouldContain Opcode.BGESR
         val machine = compileResult.simulate()
         machine.assertMemory(0x02, 2)

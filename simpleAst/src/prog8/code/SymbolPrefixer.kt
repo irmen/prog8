@@ -26,7 +26,7 @@ fun prefixSymbols(program: PtProgram, options: CompilationOptions, st: SymbolTab
         when(node) {
             is PtAsmSub -> {
                 prefixNamedNode(node)
-                node.parameters.forEach { (_, param) -> prefixNamedNode(param) }
+                node.parameters.forEach { [_, param] -> prefixNamedNode(param) }
                 val address = node.address
                 if (address?.varbank != null) {
                     address.varbank = address.varbank!!.prefixIdentifier(node, st)
@@ -120,7 +120,7 @@ fun prefixSymbols(program: PtProgram, options: CompilationOptions, st: SymbolTab
         }
     }
 
-    nodesToPrefix.forEach { (parent, index) ->
+    nodesToPrefix.forEach { [parent, index] ->
         when(val node = parent.children[index]) {
             is PtIdentifier -> parent.setChild(index, node.prefixIdentifier(parent, st))
             is PtFunctionCall ->  throw AssemblyError("PtFunctionCall should be processed in their own list, last")
@@ -129,7 +129,7 @@ fun prefixSymbols(program: PtProgram, options: CompilationOptions, st: SymbolTab
         }
     }
 
-    functionCallsToPrefix.reversed().forEach { (parent, index) ->
+    functionCallsToPrefix.reversed().forEach { [parent, index] ->
         val node = parent.children[index]
         if(node is PtFunctionCall) {
             val prefixedName = PtIdentifier(node.name, DataType.UNDEFINED, node.position).prefixIdentifier(parent, st)
@@ -223,6 +223,22 @@ fun PtIdentifier.prefixIdentifier(parent: PtNode, st: SymbolTable): PtIdentifier
     return node
 }
 
+private fun prefixStructAllocArgument(arg: PtNode, st: SymbolTable): PtNode {
+    val cast = arg as? PtTypeCast
+    val addr = if (cast != null) cast.value else arg
+    if (addr !is PtAddressOf || addr.definingBlock()?.options?.noSymbolPrefixing == true)
+        return arg
+    val newAddr = PtAddressOf(addr.type, addr.typedResult, addr.position, addr.isMsbForSplitArray)
+    newAddr.add(addr.identifier!!.prefixIdentifier(newAddr, st))
+    if (addr.arrayIndexExpr != null)
+        newAddr.add(addr.arrayIndexExpr!!)
+    if (cast == null)
+        return newAddr
+    val newCast = PtTypeCast(cast.type, cast.implicit, cast.position)
+    newCast.add(newAddr)
+    return newCast
+}
+
 fun PtVariable.prefixVariable(parent: PtNode, st: SymbolTable): PtVariable {
     name = prefixScopedName(name, 'v')
     if(value==null)
@@ -234,13 +250,7 @@ fun PtVariable.prefixVariable(parent: PtNode, st: SymbolTable): PtVariable {
         // arguments are not reachable via children, so collectRefs never visits them;
         // prefix the address-of ones here.
         callValue.children.forEachIndexed { idx, arg ->
-            if (arg is PtAddressOf && arg.definingBlock()?.options?.noSymbolPrefixing != true) {
-                val newAddr = PtAddressOf(arg.type, arg.typedResult, arg.position, arg.isMsbForSplitArray)
-                newAddr.add(arg.identifier!!.prefixIdentifier(newAddr, st))
-                if (arg.arrayIndexExpr != null)
-                    newAddr.add(arg.arrayIndexExpr!!)
-                callValue.setChild(idx, newAddr)
-            }
+            callValue.setChild(idx, prefixStructAllocArgument(arg, st))
         }
         return this
     }
@@ -272,13 +282,7 @@ fun PtVariable.prefixVariable(parent: PtNode, st: SymbolTable): PtVariable {
                         // The struct initializer's arguments are not reachable via children, so
                         // collectRefs never visits them; prefix the address-of ones here.
                         elt.children.forEachIndexed { idx, arg ->
-                            if (arg is PtAddressOf && arg.definingBlock()?.options?.noSymbolPrefixing != true) {
-                                val newAddr = PtAddressOf(arg.type, arg.typedResult, arg.position, arg.isMsbForSplitArray)
-                                newAddr.add(arg.identifier!!.prefixIdentifier(newAddr, st))
-                                if (arg.arrayIndexExpr != null)
-                                    newAddr.add(arg.arrayIndexExpr!!)
-                                elt.setChild(idx, newAddr)
-                            }
+                            elt.setChild(idx, prefixStructAllocArgument(arg, st))
                         }
                         newValue.add(elt)
                     }
