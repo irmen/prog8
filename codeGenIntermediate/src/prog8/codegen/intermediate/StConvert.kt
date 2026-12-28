@@ -116,7 +116,7 @@ private class StToIrConverter(val romable: Boolean, val st: SymbolTable?) {
 
         val name = if('.' in variable.name) variable.name else variable.scopedNameString
         val hasInit = initValue != null
-        val inBss = !hasInit || romable
+        val inBss = !hasInit
         val readonly = romable && hasInit
         return IRStStaticVariable(name, variable.dt, initValue, variable.length, variable.zpwish, variable.align, variable.dirty, inBss, readonly, variable.shared, variable.astNode?.position ?: Position.DUMMY)
     }
@@ -179,7 +179,7 @@ private class StToIrConverter(val romable: Boolean, val st: SymbolTable?) {
             else
                 listOf(field.type.base)
         }
-        val values = expanded.zip(instance.initialValues).map { (baseType, value) ->
+        val values = expanded.zip(instance.initialValues).map { [baseType, value] ->
             val elt = convertArrayElt(value)
             IRStructInitValue(baseType, elt)
         }

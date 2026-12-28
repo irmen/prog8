@@ -4,6 +4,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import prog8.code.target.C64Target
+import prog8.code.target.Cx16Target
 import prog8tests.helpers.*
 import java.nio.file.Files
 import kotlin.io.path.readText
@@ -525,5 +526,101 @@ class TestNewCodegenBugs : FunSpec({
         emitsDirective(".char", "-5") shouldBe true
         emitsDirective(".sint", "-1234") shouldBe true
         emitsDirective(".dint", "-100000") shouldBe true
+    }
+
+    test("romable string/array initializers are emitted as inline data not dropped in bss") {
+        val src = $$"""
+            %option no_sysinit
+            %option romable
+            %launcher none
+            %address $1000
+            main {
+                str @shared s = "abc"
+                ubyte[3] @shared a = [1,2,3]
+                byte[2] @shared sb = [-5, -6]
+                word[2] @shared @nosplit sw = [-1234, -5678]
+                long[2] @shared sl = [-100000, -200000]
+                uword @shared w = 1234
+                byte @shared b = -5
+                word @shared w2 = -1234
+                &ubyte result = $0340
+                sub start() {
+                    if a[1] == 2 and w == 1234 and s[0] != 0
+                            and sb[0] == -5 and sb[1] == -6
+                            and sw[0] == -1234 and sw[1] == -5678
+                            and sl[0] == -100000 and sl[1] == -200000
+                            and b == -5 and w2 == -1234
+                        result = 1
+                    else
+                        result = 2
+                }
+            }
+        """.trimIndent()
+
+        // classic 6502 was always correct for romable; use it as the parity reference
+        val classic = compileText(Cx16Target(), false, src, outputDir, newCodegen = false, writeAssembly = true, varsAddress = 0x8000u)!!
+        val classicLines = classic.compilationOptions.outputDir
+            .resolve(classic.compilerAst.name + ".asm").readText()
+            .lines().map { it.trim() }
+        classicLines.any { it.startsWith("p8v_a") && it.contains(".byte") } shouldBe true
+        classicLines.any { it.startsWith("p8v_sb") && it.contains(".char") } shouldBe true
+        classicLines.any { it.startsWith("p8v_sw") && it.contains(".sint") } shouldBe true
+        classicLines.any { it.startsWith("p8v_sl") && it.contains(".dint") } shouldBe true
+
+        // -newcodegen used to mark every romable variable inBss, zeroing out the string/array bytes
+        val result = compileText(Cx16Target(), false, src, outputDir, newCodegen = true, writeAssembly = true, varsAddress = 0x8000u)!!
+        val asm = result.compilationOptions.outputDir.resolve(result.compilerAst.name + ".asm").readText()
+        val lines = asm.lines().map { it.trim() }
+
+        // the byte array must be emitted as initialized .byte data, and never as a zeroed .fill
+        lines.any { it.startsWith("p8b_main.p8v_a") && it.contains(".byte") } shouldBe true
+        lines.none { it.startsWith("p8b_main.p8v_a") && it.contains(".fill") } shouldBe true
+        // signed arrays must keep their values too (.char for signed bytes,
+        // .sint for @nosplit word arrays, .dint for longs)
+        lines.any { it.startsWith("p8b_main.p8v_sb") && it.contains(".char") } shouldBe true
+        lines.any { it.startsWith("p8b_main.p8v_sw") && it.contains(".sint") } shouldBe true
+        lines.any { it.startsWith("p8b_main.p8v_sl") && it.contains(".dint") } shouldBe true
+        for (arr in listOf("p8v_sb", "p8v_sw", "p8v_sl")) {
+            lines.none { it.startsWith("p8b_main.$arr") && it.contains(".fill") } shouldBe true
+        }
+        // the string label must be followed by .byte data (not a .fill in bss)
+        val sIdx = lines.indexOfFirst { it.startsWith("p8b_main.p8v_s ") || it.startsWith("p8b_main.p8v_s\t") }
+        (sIdx >= 0 && lines[sIdx + 1].startsWith(".byte")) shouldBe true
+        lines.none { it.startsWith("p8b_main.p8v_s") && it.contains(".fill") } shouldBe true
+
+        // runtime: the initializers must actually be readable
+        val machine = result.simulate()
+        machine.assertMemory(0x340, 1)
+        val classicMachine = classic.simulate()
+        classicMachine.assertMemory(0x340, 1)
+    }
+
+    test("romable zeropage array initializer gets runtime copy from inline shadow data") {
+        val src = $$"""
+            %option no_sysinit
+            %option romable
+            %launcher none
+            %address $1000
+            %zeropage basicsafe
+            main {
+                ubyte[2] @requirezp za = [7, 8]
+                &ubyte result = $0340
+                sub start() {
+                    if za[0] == 7 and za[1] == 8
+                        result = 1
+                    else
+                        result = 2
+                }
+            }
+        """.trimIndent()
+
+        val result = compileText(Cx16Target(), false, src, outputDir, newCodegen = true, writeAssembly = true, varsAddress = 0x8000u)!!
+        val asm = result.compilationOptions.outputDir.resolve(result.compilerAst.name + ".asm").readText()
+        val lines = asm.lines().map { it.trim() }
+        // the initializer bytes must live in an inline shadow variable, the zp array itself is filled at runtime
+        lines.any { it.startsWith("p8b_main.p8v_za_init_value") && it.contains(".byte") } shouldBe true
+
+        val machine = result.simulate()
+        machine.assertMemory(0x340, 1)
     }
 })

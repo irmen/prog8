@@ -159,12 +159,12 @@ class IRCodeGen(
     }
 
     private fun generateRomableInits(irProg: IRProgram) {
-        // For romable mode, declaration-initialized variables marked inBss need
+        // For romable mode, declaration-initialized numeric variables need
         // runtime init code in the globalInits chunk, and their initializationValue
         // must be cleared so they appear in the NOINIT (BSS) section of the IR file.
         val replacements = mutableListOf<IRStStaticVariable>()
         for(variable in irProg.st.allVariables()) {
-            if(variable.inBss && variable.initializationValue != null) {
+            if(variable.initializationValue != null) {
                 when(val initValue = variable.initializationValue) {
                     is IRVariableInitializer.Numeric -> {
                         val dt = irType(variable.dt)
@@ -175,7 +175,7 @@ class IRCodeGen(
                         replacements += IRStStaticVariable(
                             variable.name, variable.dt, null, variable.length,
                             variable.zpwish, variable.align, variable.dirty,
-                            variable.inBss, variable.readonly, variable.shared
+                            inBss = true, readonly = false, shared = variable.shared
                         )
                     }
                     is IRVariableInitializer.Str, is IRVariableInitializer.Array -> {
@@ -280,9 +280,9 @@ class IRCodeGen(
                 variable.zpwish,
                 variable.align,
                 variable.dirty,
-                variable.inBss,
-                variable.readonly,
-                variable.shared
+                inBss = true,
+                readonly = false,
+                shared = variable.shared
             )
             irProg.st.add(clearedVar)
 
