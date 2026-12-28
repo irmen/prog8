@@ -2116,10 +2116,13 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
                     else -> TODO("initialization value for dt $dt variable ${v.name}")
                 }
             }
-            else -> {
+            dt.isPointer -> {
+                val initValue = (init as? IRVariableInitializer.Numeric)?.value?.toLong() ?: 0L
+                emitLine("align  4")
                 emitRaw("$label:")
-                emitLine("dc.b  0", v.name)
+                emitLine("dc.l  $initValue", v.name)
             }
+            else -> error("unsupported variable type $dt for ${v.name}")
         }
     }
 

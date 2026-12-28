@@ -1047,4 +1047,60 @@ main {
         start.count { it.startsWith("fmove.s") && it.contains(",-(sp)") } shouldBe 1
         start.any { it == "addq.l  #4,sp" } shouldBe true
     }
+
+    test("initialized module pointer variables get 4 aligned bytes in m68k data section") {
+        // Regression test: typed pointers used to fall into the 1-byte 'dc.b 0' fallback in
+        // emitInitializedVariable, corrupting adjacent variables via 32-bit move.l accesses.
+        val src = $$"""
+main {
+    ^^ubyte cursor = $e47c
+    ^^uword wptr = $1234
+    ^^ubyte @zp zptr = 0
+    str name = "        "
+    ubyte after = 7
+    ^^ubyte bssptr
+    pointer generic = $4321
+
+    sub start() {
+        cursor = $e47c
+        wptr = 1
+        zptr = 2
+        after = name[0]
+        name[0] = 0
+        bssptr = cursor
+        generic = 99
+        if after == 0
+            sys.exit(1)
+        sys.exit(0)
+    }
+}
+"""
+        for(target in listOf(Amiga500Target(), Qemu68kTarget())) {
+            val result = compileText(target, optimize = false, src, outputDir, writeAssembly = true, assemble = false)
+            result shouldNotBe null
+            val asm = result!!.compilationOptions.outputDir.resolve("${result.compilerAst.name}.asm").toFile().readText()
+            val lines = asm.lines().map { it.substringBefore(';').trim() }
+
+            val expectedData = mapOf(
+                "p8b_main.p8v_cursor:" to "dc.l  58492",
+                "p8b_main.p8v_wptr:" to "dc.l  4660",
+                "p8b_main.p8v_zptr:" to "dc.l  0",
+                "p8b_main.p8v_generic:" to "dc.l  17185"
+            )
+            for((label, dc) in expectedData) {
+                val idx = lines.indexOf(label)
+                (idx >= 1) shouldBe true
+                lines[idx - 1] shouldBe "align  4"
+                lines[idx + 1] shouldBe dc
+            }
+
+            val bssIdx = lines.indexOf("p8b_main.p8v_bssptr:")
+            (bssIdx >= 0) shouldBe true
+            lines[bssIdx + 1] shouldBe "ds.b  4"
+
+            val nameIdx = lines.indexOf("p8b_main.p8v_name:")
+            (nameIdx >= 0) shouldBe true
+            lines[nameIdx + 1].startsWith("dc.b  32,") shouldBe true
+        }
+    }
 })
