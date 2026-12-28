@@ -1064,6 +1064,14 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
 
     // === data section ===
 
+    // Explicitly aligned items are grouped last in ascending order, so each align
+    // directive pads once per class instead of once per variable (the same grouping
+    // rule as emitBssVars, minus its name re-sort).
+    private fun alignedVarsLast(vars: List<IRStStaticVariable>): List<IRStStaticVariable> {
+        val [notAligned, aligned] = vars.partition { it.align <= 1u }
+        return notAligned + aligned.sortedBy { it.align }
+    }
+
     private fun emitDataSection() {
         emitStructDefs()
         emitRaw("")
@@ -1085,7 +1093,7 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
             }
             for ((scope, vars) in varsByScope) {
                 if (scope != null) emitRaw("$scope .block")
-                for (v in vars) {
+                for (v in alignedVarsLast(vars)) {
                     emitAlign(v.align)
                     emitInitializedVariable(v)
                 }

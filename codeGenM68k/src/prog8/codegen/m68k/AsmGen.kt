@@ -1831,6 +1831,35 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
 
     // === data section ===
 
+    // Natural alignment must match the align directives emitted for the variable
+    // (see emitInitializedVariable): the 68000 faults on misaligned word/long access,
+    // and arrays of 4-byte elements need a 4-aligned base.
+    private fun dataLayout(v: IRStStaticVariable): Triple<IRStStaticVariable, Int, Int> {
+        val size = target.memorySize(v.dt, v.length?.toInt())
+        val natural = when {
+            v.dt.isPointer || v.dt.isLong || v.dt.isFloat -> 4
+            v.dt.isWord || v.dt.isString -> 2
+            v.dt.isArray ->
+                if (v.dt.sub == BaseDataType.STRUCT_INSTANCE) 2
+                else {
+                    val elemDt = v.dt.elementType()
+                    max(2, if (elemDt.isByte || elemDt.isBool) 1 else target.memorySize(elemDt.base))
+                }
+            else -> 1
+        }
+        return Triple(v, size, max(natural, v.align.toInt()))
+    }
+
+    // Pack data section items: highest alignment first, largest first within an alignment
+    // class, so alignment padding happens only at class boundaries instead of per variable.
+    // The sort is stable, so equal-key items keep declaration order.
+    private fun packedLayouts(vars: List<IRStStaticVariable>): List<Triple<IRStStaticVariable, Int, Int>> =
+        vars.map(::dataLayout)
+            .sortedWith(compareByDescending<Triple<IRStStaticVariable, Int, Int>> { it.third }.thenByDescending { it.second })
+
+    private fun packedVars(vars: List<IRStStaticVariable>): List<IRStStaticVariable> =
+        packedLayouts(vars).map { it.first }
+
     private fun emitDataSection() {
         val chipramBlocks = if (target.name in setOf("amiga500", "amiga1200")) chipramBlockLabels() else emptySet()
         val initdVars: List<IRStStaticVariable> = program.st.allVariables().filter { !it.inBss }.toList()
@@ -1859,7 +1888,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         }
         if (chipramVars.isNotEmpty()) {
             emitRaw("; static variables with initial values (amiga chip ram)")
-            for (v in chipramVars) {
+            for (v in packedVars(chipramVars)) {
                 emitInitializedVariable(v)
             }
             emitRaw("")
@@ -1905,7 +1934,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         }
         if (normalVars.isNotEmpty()) {
             emitRaw("; static variables with initial values")
-            for (v in normalVars) {
+            for (v in packedVars(normalVars)) {
                 emitInitializedVariable(v)
             }
             emitRaw("")
@@ -2261,24 +2290,8 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
                 emptyList<IRStMemorySlab>() to allSlabs
             }
 
-        fun layout(v: IRStStaticVariable): Triple<IRStStaticVariable, Int, Int> {
-            val size = target.memorySize(v.dt, v.length?.toInt())
-            // M68K alignment: 4 bytes for 32-bit types, 2 for 16-bit types, 1 for pure byte arrays/scalars.
-            val natural = when {
-                v.dt.isPointer || v.dt.isLong || v.dt.isFloat -> 4
-                v.dt.isWord -> 2
-                v.dt.isArray -> 2
-                else -> 1
-            }
-            // Respect explicit @align64/@alignpage/@alignword tags (e.g. 64px AGA sprite buffers need quadword+).
-            val alignment = max(natural, v.align.toInt())
-            return Triple(v, size, alignment)
-        }
-
         fun emitBssVars(vars: List<IRStStaticVariable>) {
-            val sorted = vars.map(::layout)
-                .sortedWith(compareByDescending<Triple<IRStStaticVariable, Int, Int>> { it.third }.thenByDescending { it.second })
-            for ([v, size, alignment] in sorted) {
+            for ([v, size, alignment] in packedLayouts(vars)) {
                 if (alignment >= 2) {
                     emitRaw("    align  $alignment")
                 }

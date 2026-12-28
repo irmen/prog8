@@ -79,6 +79,55 @@ class TestM68kInitializedData : FunSpec({
         (chipData < normalSection && normalSection < normalData) shouldBe true
     }
 
+    test("initialized data is packed by descending alignment then size") {
+        val src = """
+            %option enable_floats
+            main {
+                ubyte @shared filler = 1
+                str @shared label5 = "abcde"
+                long[4] @shared larr = [1,2,3,4]
+                long @shared lbig = 100000
+                uword[3] @shared warr = [1,2,3]
+                long[4] @shared bssArr
+                float @shared fv = 1.5
+                sub start() {
+                    filler += 1
+                    lbig += larr[0]
+                    fv += 1.0
+                    warr[0] += lbig as uword
+                }
+            }"""
+        for (target in m68kTargets) {
+            val lines = asmLines(src, target)
+            val dataStart = lines.indexOfLine("section  .data,data")
+            val dataEnd = lines.indexOfFirst { it.startsWith("section  .text,code  ; back to code") }
+            (dataStart >= 0 && dataEnd > dataStart) shouldBe true
+            val data = lines.subList(dataStart, dataEnd)
+
+            fun labelIndex(label: String): Int =
+                data.indexOfFirst { it == "p8b_main.p8v_$label:" }
+            fun directiveBefore(label: String): String = data[labelIndex(label) - 1]
+
+            // 4-aligned items sort before 2-aligned, and 2-aligned before the byte scalar last;
+            // within a class, largest first (larr 16 bytes precedes the 4-byte scalars)
+            (labelIndex("larr") < labelIndex("lbig")) shouldBe true
+            (labelIndex("lbig") < labelIndex("fv")) shouldBe true
+            (labelIndex("fv") < labelIndex("label5")) shouldBe true
+            (labelIndex("label5") < labelIndex("warr")) shouldBe true
+            (labelIndex("warr") < labelIndex("filler")) shouldBe true
+
+            directiveBefore("larr") shouldBe "align  4"
+            directiveBefore("label5") shouldBe "align  2"
+            // the byte scalar needs no align directive: it packs against the preceding data
+            directiveBefore("filler").startsWith("dc.") shouldBe true
+
+            // arrays of 4-byte elements need a 4-aligned base even in BSS
+            val bssArrIdx = lines.indexOfFirst { it == "p8b_main.p8v_bssArr:" }
+            (bssArrIdx >= 0) shouldBe true
+            lines[bssArrIdx - 1] shouldBe "align  4"
+        }
+    }
+
     test("initialized float arrays emit ieee single floats instead of truncated integers") {
         val src = """
             %option enable_floats

@@ -661,4 +661,32 @@ class TestNewCodegenBugs : FunSpec({
         val machine = result.simulate()
         machine.assertMemory(0x340, 1)
     }
+
+    test("newcodegen inline initialized data groups explicitly aligned vars last, ascending") {
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            main {
+                str @align64 @shared a1 = "alpha"
+                ubyte[4] @shared u = [1,2,3,4]
+                str @alignpage @shared a2 = "beta"
+                ubyte[8] @shared v = [1,2,3,4,5,6,7,8]
+                str @alignword @shared a3 = "gamma"
+                ubyte[3] @shared t = [9,8,7]
+                sub start() { }
+            }
+        """.trimIndent()
+        val result = compileText(C64Target(), false, src, outputDir, newCodegen = true, writeAssembly = true, assemble = false)!!
+        val asm = result.compilationOptions.outputDir.resolve("${result.compilerAst.name}.asm").readText()
+        val lines = asm.lines().map { it.substringBefore(';').trim() }
+        fun idx(label: String) = lines.indexOfFirst { it.startsWith("p8b_main.p8v_$label") }
+
+        // unaligned initialized vars stay in declaration order and pack without any align directives
+        (idx("u") < idx("v") && idx("v") < idx("t")) shouldBe true
+        // aligned vars move to the end in ascending alignment order, each with its single .align
+        (idx("t") < idx("a3") && idx("a3") < idx("a1") && idx("a1") < idx("a2")) shouldBe true
+        lines[idx("a3") - 1] shouldBe ".align  2"
+        lines[idx("a1") - 1] shouldBe $$".align  $40"
+        lines[idx("a2") - 1] shouldBe $$".align  $0100"
+    }
 })
