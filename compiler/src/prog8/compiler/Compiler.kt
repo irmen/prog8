@@ -537,8 +537,12 @@ fun parseMainModule(filepath: Path,
             errors.err("BASIC launcher requires output type PRG", program.toplevelModule.position)
     }
 
-    if(compilerOptions.romable && compilerOptions.floats)
-        errors.err("When ROMable code is selected, floating point support is not available", program.toplevelModule.position)
+    if(compilerOptions.romable) {
+        if(compTarget.cpu.is68k)
+            errors.err("the romable option is not supported on the m68k targets (no ROM program generation)", program.toplevelModule.position)
+        if(compilerOptions.floats)
+            errors.err("When ROMable code is selected, floating point support is not available", program.toplevelModule.position)
+    }
 
     errors.report()
 

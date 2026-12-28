@@ -18,7 +18,8 @@ the configuration file.
 .. note::
     By default, generated code may use embedded variables and self-modifying code, which are not
     suitable for ROM. The experimental ``%option romable`` avoids these techniques, but ROM
-    execution is not yet guaranteed for every program or target.
+    execution is only implemented for the 6502 backends; the m68k backend rejects the option. ROM
+    execution is not yet guaranteed for every program even on a supported target.
 
 
 CPU

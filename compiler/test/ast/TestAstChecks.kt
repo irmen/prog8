@@ -1285,6 +1285,23 @@ main {
         errors.warnings.single() shouldContain "requirezp is redundant on the amiga500 target, it has no zeropage"
     }
 
+    test("romable option is rejected on m68k targets") {
+        val text = """
+            %option romable
+            %varsaddress $10000
+            main {
+                sub start() {
+                    ubyte @shared v
+                    v++
+                }
+            }"""
+        for (target in listOf(Amiga500Target(), Amiga1200Target(), Qemu68kTarget())) {
+            val errors = ErrorReporterForTests(keepMessagesAfterReporting = true)
+            compileText(target, false, text, outputDir, writeAssembly = false, errors = errors) shouldBe null
+            errors.errors.single() shouldContain "romable option is not supported on the m68k targets"
+        }
+    }
+
     test("requirezp with disabled zeropage on a 6502 target is still an error") {
         val text = """
             %zeropage dontuse

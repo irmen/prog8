@@ -660,6 +660,11 @@ There are a few things to note:
     The ROMable code generation is still quite experimental. Problems may still surface, and perhaps
     stuff will change a bit in a future compiler version.
 
+.. note::
+    ROM generation is only supported on the 6502 targets (``c64``, ``c128``, ``cx16``, ``pet32`` and custom 6502 targets).
+    It is not supported on the m68k targets (``amiga500``, ``amiga1200``, ``qemu68k``); ``%option romable`` is rejected
+    there with a compile error.
+
 
 
 Formal ANTLR4 syntax and grammar definition

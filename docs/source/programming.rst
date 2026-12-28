@@ -531,7 +531,8 @@ Directives
       This option is useful in library modules that contain many more routines beside the ones that you actually use.
     - ``verafxmuls`` (block, cx16/c64 targets) uses Vera FX hardware word multiplication for all word multiplications in this block. On C64, import ``vera`` and use a Vera64X board. The FX multiplier is signed-only; ``mult16`` supports unsigned products only when the low 16 result bits are sufficient. This may interfere with IRQs and other Vera operations, so use it only when you know what you're doing. It's safer to explicitly use ``verafx.muls()``.
     - ``amiga_chipram`` (block, amiga500/amiga1200 target only) places the block's code in the ``code_c`` section, and its variables (initialized data and BSS, including memory slabs and struct instances) in the ``data_c`` and ``bss_c`` sections. These are Amiga CHIP RAM hunks, so they will be loaded in CHIP ram by the OS.
-    - ``romable`` (module) *WORK-IN-PROGRESS/EXPERIMENTAL* make sure that the generated code is suitable for running in ROM (so no self-modifying code and such, which is normally used to generate smaller/more optimized code)
+    - ``romable`` (module, 6502 targets only) *WORK-IN-PROGRESS/EXPERIMENTAL* make sure that the generated code is suitable for running in ROM (so no self-modifying code and such, which is normally used to generate smaller/more optimized code)
+      ROM generation is not supported on the m68k targets; using this option there is a compile error.
       See :ref:`romable` for more details.
     - ``private_symbols`` (module or block) makes all symbols private by default within the module or block where this option is set.
       This means symbols can only be accessed from within the same block, unless they are explicitly marked with the ``public`` keyword.

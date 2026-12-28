@@ -13,6 +13,7 @@ Future Things and Ideas
 
 Romable (%option romable)
 ^^^^^^^^^^^^^^^^^^^^^^^^^
+- ROM generation is only implemented for the 6502 targets. The m68k targets do not support it and ``%option romable`` is rejected there; this is a deliberate limitation, not open work. If m68k ROM output is ever wanted, the target needs a RAM variables region mechanism (the ``-varsgolden``/``-varshigh``/``-varsaddress`` options and ``%varsaddress`` are all unavailable on m68k) and the IR backends must keep honoring the ``readonly`` flag.
 - ForLoopsAsmGen: remaining constant-step methods use self-modifying code (patching ``cmp #0`` immediates). This is an accepted RAM-mode size optimization; in ROMable mode they should continue to report the established ``romableError`` unless a smaller ROM-safe implementation is later desired:
   - ``forOverBytesRangeStepGreaterOne`` (byte, abs(step)>=2)
   - ``forOverWordsRangeStepGreaterOne`` (word, step>=2)
