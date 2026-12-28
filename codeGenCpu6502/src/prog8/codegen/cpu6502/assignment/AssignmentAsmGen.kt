@@ -879,7 +879,7 @@ internal class AssignmentAsmGen(
                             asmgen.assignRegister(RegisterOrPair.FAC1, assign.target)
                         }
                         dt.isLong -> {
-                            TODO("read long ${value.position}")
+                            pointergen.assignDereferencedLong(assign.target, zpPtrVar, offset)
                         }
                         else -> throw AssemblyError("unsupported dereference type $dt ${value.position}")
                     }

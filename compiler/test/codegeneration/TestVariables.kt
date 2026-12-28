@@ -17,6 +17,7 @@ import prog8.code.target.C64Target
 import prog8.code.target.Cx16Target
 import prog8tests.helpers.ErrorReporterForTests
 import prog8tests.helpers.compileText
+import kotlin.io.path.readText
 
 
 class TestVariables: FunSpec({
@@ -328,5 +329,53 @@ main {
         val zeroassign =  st.single { it is PtAssignment } as PtAssignment
         (zeroassign.value as PtNumber).number shouldBe 0.0
         zeroassign.target.identifier!!.name shouldBe "p8b_main.p8s_start.p8v_v2"
+    }
+
+    test("struct arrays with negative signed field initializers assemble") {
+        val src = """
+            %zeropage basicsafe
+            %option no_sysinit
+            main {
+                struct B { byte b }
+                struct W { word w }
+                struct L { long l }
+                B[2] @shared sb = [[-5], [2]]
+                W[2] @shared sw = [[-1], [-2]]
+                L[2] @shared sl = [[-1], [-2]]
+                sub start() {
+                    %asm {{
+                        lda  p8v_sb
+                        lda  p8v_sw
+                        lda  p8v_sl
+                    }}
+                }
+            }
+        """.trimIndent()
+        val result = compileText(C64Target(), false, src, outputDir, writeAssembly = true)
+        result shouldNotBe null
+        val asm = result!!.compilationOptions.outputDir.resolve(result.compilerAst.name + ".asm").readText()
+        val lines = asm.lines().map { it.trim() }
+        lines.any { it.startsWith(".char") && it.endsWith("-5") } shouldBe true
+        lines.any { it.startsWith(".sint") && it.endsWith("-1") } shouldBe true
+        lines.any { it.startsWith(".dint") && it.endsWith("-1") } shouldBe true
+    }
+
+    test("reading a long field from a struct array element compiles") {
+        val src = $$"""
+            %zeropage basicsafe
+            %option no_sysinit
+            main {
+                struct L { long x }
+                L[2] @shared sal
+                long @nozp @shared lv2
+                &ubyte sink = $c000
+                sub start() {
+                    lv2 = sal[0].x
+                    sink = lv2 as ubyte
+                }
+            }
+        """.trimIndent()
+        val result = compileText(C64Target(), false, src, outputDir, writeAssembly = true)
+        result shouldNotBe null
     }
 })

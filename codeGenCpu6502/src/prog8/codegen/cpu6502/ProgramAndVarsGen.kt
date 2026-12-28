@@ -1012,14 +1012,12 @@ internal class ProgramAndVarsGen(
                                         is StArrayElement.BoolValue -> if (fieldVal.value) 1.0 else 0.0
                                     }
                                     when {
-                                        fieldType.isByteOrBool -> asmgen.out("  .byte  ${num.toInt()}")
-                                        fieldType.isWord -> asmgen.out("  .word  ${num.toInt()}")
-                                        fieldType.isLong -> asmgen.out("  .dword  ${num.toInt()}")
                                         fieldType.isFloat -> {
                                             val bytes = compTarget.getFloatAsmBytes(num)
                                             asmgen.out("  .byte  $bytes  ; float $num")
                                         }
-                                        fieldType.isPointer -> asmgen.out("  .word  ${num.toInt()}  ; pointer")
+                                        fieldType.isByteOrBool || fieldType.isWord || fieldType.isLong || fieldType.isPointer ->
+                                            asmgen.out("  ${asmTypeString(fieldType)}  ${num.toInt()}" + if(fieldType.isPointer) "  ; pointer" else "")
                                         else -> throw AssemblyError("unsupported struct field type $fieldType")
                                     }
                                 }
