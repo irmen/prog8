@@ -113,6 +113,13 @@ tasks.build {
     finalizedBy(tasks.installDist, tasks.installShadowDist)
 }
 
+// TestCompilerOnExamples compiles the programs in the top-level examples directory from inside the
+// test JVM, so Gradle does not see those files as inputs and leaves them out of the task's
+// up-to-date check and build-cache key.
+tasks.test {
+    inputs.dir(rootDir.resolve("examples"))
+}
+
 tasks.compileKotlin {
     dependsOn(tasks.createVersionFile) // , failDirtyNotSnapshot
 }

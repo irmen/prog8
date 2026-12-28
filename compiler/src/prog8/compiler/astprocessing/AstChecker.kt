@@ -1180,10 +1180,21 @@ internal class AstChecker(private val program: Program,
                                 super.visit(decl)
                                 return
                             }
+                            if (decl.datatype.isFloat || decl.datatype.isFloatArray) {
+                                var expr: Expression = decl.value!!
+                                while (expr is TypecastExpression) expr = expr.expression
+                                if (expr is AddressOf || expr is MemorySlabRef)
+                                    valueerr("a float variable cannot be initialized with an address")
+                            }
                         }
                     }
                     is MemorySlabRef -> {
                         // memory() as an initializer is okay, it will end up being a constant address in the end
+                    }
+                    is AddressOf -> {
+                        if (decl.datatype.isFloat || decl.datatype.isFloatArray) {
+                            valueerr("a float variable cannot be initialized with an address")
+                        }
                     }
                     is IFunctionCall -> {
                         if (decl.type == VarDeclType.CONST) {
@@ -3012,8 +3023,12 @@ internal class AstChecker(private val program: Program,
                         return err("invalid float array size, must be 1-$maxLength")
 
                     // check if the floating point values are all within range
-                    val doubles = value.value.map { it.constValue(program)?.number!! }.toDoubleArray()
-                    return !doubles.any { it < options.compTarget.FLOAT_MAX_NEGATIVE || it > options.compTarget.FLOAT_MAX_POSITIVE } || err("floating point value overflow")
+                    val constDoubles = value.value.map { it.constValue(program)?.number }
+                    if (constDoubles.any { it == null })
+                        return err("float array initializers must contain only constant numeric values")
+                    return !constDoubles.filterNotNull().toDoubleArray()
+                        .any { it < options.compTarget.FLOAT_MAX_NEGATIVE || it > options.compTarget.FLOAT_MAX_POSITIVE }
+                        || err("floating point value overflow")
                 }
                 return err("invalid float array initialization value ${value.type}, expected $targetDt")
             }
@@ -3291,6 +3306,9 @@ internal class AstChecker(private val program: Program,
                         val argDt = arg.inferType(program)
                         if (argDt isNotAssignableTo expectedDt) {
                             errors.err("value #${index + 1} has incompatible type $argDt for field '${field.name}' (expected $expectedDt)", arg.position)
+                        }
+                        if (expectedDt.isFloat && arg.constValue(program) == null) {
+                            errors.err("value #${index + 1} for float field '${field.name}' must be a constant numeric value, not an address", arg.position)
                         }
                     }
                 }

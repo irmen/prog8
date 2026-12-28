@@ -1568,9 +1568,9 @@ class IRCodeGen(
     private fun translateIntegerComparison(condition: PtBinaryExpression, onTrueLabel: String?, onTrueAddress: MemoryAddress?, onFalseLabel: String?, onFalseAddress: MemoryAddress?, result: MutableList<IRCodeChunkBase>) {
         val useBIT = expressionEval.checkIfConditionCanUseBIT(condition)
         if (useBIT != null) {
-            val (testBitSet, expr, bitmask) = useBIT
+            val (testBitSet, expression, bitmask) = useBIT
             val bitPos = Integer.numberOfTrailingZeros(bitmask)
-            val leftTr = expressionEval.translateExpression(expr)
+            val leftTr = expressionEval.translateExpression(expression)
             addToResult(result, leftTr, leftTr.resultReg, -1)
             addInstr(result, bitTest(leftTr.dt, leftTr.resultReg, bitPos), null)
             if ((onTrueLabel != null || onTrueAddress != null) && (onFalseLabel == null && onFalseAddress == null)) {

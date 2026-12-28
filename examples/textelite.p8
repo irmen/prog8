@@ -736,7 +736,7 @@ planet {
     str[] @nosplit wordsA3 = ["ice", "mud", "Zero-G", "vacuum", "\xB1 ultra"]
     str[] @nosplit wordsA4 = ["hockey", "cricket", "karate", "polo", "tennis"]
 
-    uword[] @shared wordlists = [
+    pointer[] @shared wordlists = [
         words81, words82, words83, words84, words85, words86, words87, words88,
         words89, words8A, words8B, words8C, words8D, words8E, words8F, words90,
         words91, words92, words93, words94, words95, words96, words97, words98,
@@ -983,9 +983,9 @@ planet {
             txt.chrout(strings.upperchar(cx16.r0L))
     }
 
-    sub getword(ubyte listnum, ubyte wordidx) -> uword {
-        uword list = wordlists[listnum-$81]
-        return peekw(list + wordidx*2)      ; this depends on the word list itself to be @nosplit !
+    sub getword(ubyte listnum, ubyte wordidx) -> pointer {
+        pointer list = wordlists[listnum-$81]
+        return peekp(list + wordidx*2)      ; this depends on the word list itself to be @nosplit !
     }
 }
 

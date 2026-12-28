@@ -1900,7 +1900,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
             }
             emitRaw("")
         }
-        if (chipramVars.isNotEmpty() || chipramStructs.isNotEmpty()) {
+        if (normalVars.isNotEmpty() || normalStructs.isNotEmpty() || dataFloatConstants.isNotEmpty()) {
             emitRaw("    section  .data,data  ; initialized variables (writable)")
         }
         if (normalVars.isNotEmpty()) {
@@ -2004,6 +2004,14 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         emitChunkedDc("dc.b", hexBytes)
     }
 
+    // Numeric/symbol text form of a struct field initializer value (floats handled by the caller).
+    private fun structFieldAsmValue(fieldVal: IRStructInitValue): String =
+        when (val ref = fieldVal.value) {
+            is IRStSymbolicReference.Numeric -> ref.value.toInt().toString()
+            is IRStSymbolicReference.Symbol -> fixNameSymbols(ref.name)
+            is IRStSymbolicReference.BoolValue -> if (ref.value) "1" else "0"
+        }
+
     private fun emitInitializedVariable(v: IRStStaticVariable) {
         val dt = v.dt
         val label = fixNameSymbols(v.name)
@@ -2028,32 +2036,54 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
                             emitLine("dcb.b  ${instance.size},0")
                         } else {
                             for(fieldVal in instance.values) {
-                                val valueStr = when(val ref = fieldVal.value) {
-                                    is IRStSymbolicReference.Numeric -> ref.value.toInt().toString()
-                                    is IRStSymbolicReference.Symbol -> fixNameSymbols(ref.name)
-                                    is IRStSymbolicReference.BoolValue -> if(ref.value) "1" else "0"
+                                if (fieldVal.dt == BaseDataType.FLOAT) {
+                                    // m68k floats are 4-byte IEEE singles; the 6502 MFLPT helper
+                                    // getFloatAsmBytes does not exist here (and truncates anyway)
+                                    val floatRef = fieldVal.value
+                                    if (floatRef is IRStSymbolicReference.Numeric) {
+                                        emitLine("dc.s  ${floatRef.value}")
+                                    } else {
+                                        errors?.err("float field of ${v.name} is initialized with a symbol reference; only a numeric value is supported here", v.position)
+                                        emitLine("dc.s  0.0")
+                                    }
+                                    continue
                                 }
+                                val valueStr = structFieldAsmValue(fieldVal)
                                 when(fieldVal.dt) {
                                     BaseDataType.UBYTE, BaseDataType.BOOL -> emitLine("dc.b  $valueStr")
                                     BaseDataType.BYTE -> emitLine("dc.b  $valueStr")
                                     BaseDataType.UWORD, BaseDataType.WORD -> emitLine("dc.w  $valueStr")
                                     BaseDataType.LONG -> emitLine("dc.l  $valueStr")
-                                    BaseDataType.FLOAT -> {
-                                        val bytes = target.getFloatAsmBytes(valueStr.toDouble())
-                                        emitLine("dc.b  $bytes")
-                                    }
                                     BaseDataType.POINTER -> emitLine("dc.l  $valueStr")
                                     else -> error("unsupported struct field type ${fieldVal.dt} for ${v.name}")
                                 }
                             }
                         }
                     }
+                } else if (dt.elementType().isFloat) {
+                    // 4-byte IEEE singles; the integer path below would store truncated values
+                    if (init.elements.any { it is IRStSymbolicReference.Symbol }) {
+                        errors?.err("float array '${v.name}' is initialized with a symbol reference; only numeric values are supported here", v.position)
+                    }
+                    val floatValues = init.elements.map { elt ->
+                        when (elt) {
+                            is IRStSymbolicReference.Numeric -> elt.value.toString()
+                            is IRStSymbolicReference.BoolValue -> if (elt.value) "1.0" else "0.0"
+                            else -> "0.0"
+                        }
+                    }
+                    emitLine("align  ${max(4, v.align.toInt())}")
+                    emitRaw("$label:")
+                    emitChunkedDc("dc.s", floatValues, v.name)
                 } else {
+                    // The element stride follows the declared element type: the access code indexes
+                    // with target.memorySize(elementType), so a word array must be dc.w.
                     val elemDt = dt.elementType()
-                    val elemSize = if(elemDt.isByte || elemDt.isBool) 1 else if(elemDt.isLong) 4 else {
-                        // on 32-bit targets, arrays of string pointers (stored as uword[]) need 4 bytes per element
-                        if(target.POINTER_MEM_SIZE > 2u && init.elements.any { it is IRStSymbolicReference.Symbol } && elemDt.isWord) target.POINTER_MEM_SIZE.toInt()
-                        else target.memorySize(elemDt.base)
+                    val elemSize = if (elemDt.isByte || elemDt.isBool) 1 else target.memorySize(elemDt.base)
+                    if (elemSize < target.POINTER_MEM_SIZE.toInt() &&
+                        init.elements.any { it is IRStSymbolicReference.Symbol }) {
+                        // vasm cannot relocate an 8/16-bit symbol reference on this target
+                        errors?.err("array '${v.name}' has ${elemSize}-byte elements but is initialized with addresses; use a pointer[] array on this target", v.position)
                     }
                     val values = init.elements.map { elt ->
                         when(elt) {

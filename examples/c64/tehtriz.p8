@@ -427,7 +427,7 @@ blocklogic {
                       0,0,0,0,
                       0,0,0,0]
 
-    uword[] blocks = [&blockI, &blockJ, &blockL, &blockO, &blockS, &blockT, &blockZ]
+    pointer[] blocks = [&blockI, &blockJ, &blockL, &blockO, &blockS, &blockT, &blockZ]
 
     sub newCurrentBlock(ubyte block) {
         currentBlockNum = block
