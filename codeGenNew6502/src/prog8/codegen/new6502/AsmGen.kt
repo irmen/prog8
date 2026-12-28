@@ -1431,29 +1431,10 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
     }
 
     private fun emitBssVars(vars: List<IRStStaticVariable>) {
-        // BSS_NOCLEAR: dirty variables first, then the register file.
-        // Both go into the same .section/.send block so the regfile label
-        // sits AFTER the dirty vars and the regfile data starts cleanly.
-        // TODO: replace the register file with proper register allocation
-        // so that frequently-used virtual registers are mapped to real CPU
-        // registers instead of always spilling to memory.
-        val (dirty, clean) = vars.partition { it.dirty }
-        if (dirty.isNotEmpty() || regFileLayout.totalSize > 0) {
+        if (regFileLayout.totalSize > 0 || fpRegFileTotalSize > 0) {
             emitRaw("    .section BSS_NOCLEAR")
-            if (dirty.isNotEmpty()) {
-                emitRaw("; dirty variables (not cleared at subroutine entry)")
-                for (v in dirty) {
-                    emitAlign(v.align)
-                    emitUninitializedVariable(v)
-                }
-            }
-            // Virtual register file label and data must be inside the same
-            // section so the label resolves to the start of the regfile data,
-            // not to the start of the section (which would overlap with the
-            // dirty variables above and corrupt them).
             emitLabel(REGFILE_LABEL)
             emitLine(".fill  ${regFileLayout.totalSize}")
-            // FP register file (separate from integer regs, same size per register)
             if (fpRegFileTotalSize > 0) {
                 emitLabel(FP_REGFILE_LABEL)
                 emitLine(".fill  $fpRegFileTotalSize")
@@ -1462,9 +1443,13 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
             emitRaw("")
         }
 
-        if (clean.isNotEmpty()) {
+        if (vars.isNotEmpty()) {
             emitRaw("    .section BSS")
-            for (v in clean) {
+            // User variables including @dirty must be in BSS so program_startup_clear_bss zeroes them once.
+            val (notAligned, aligned) = vars.partition { it.align <= 1u }
+            val ordered = notAligned.sortedBy { it.name } +
+                aligned.sortedWith(compareBy<IRStStaticVariable> { it.align }.thenBy { it.name })
+            for (v in ordered) {
                 emitAlign(v.align)
                 emitUninitializedVariable(v)
             }
@@ -1482,32 +1467,21 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
         val label = fixNameSymbols(v.name)
         val dt = v.dt
 
-        val (directive, count) = when {
+        when {
             dt.isSplitWordArray(target) -> {
                 // two separate byte arrays: _lsb and _msb
                 val numElements = v.length?.toInt() ?: 1
                 emitLine("${label}_lsb  .fill  $numElements")
                 emitLine("${label}_msb  .fill  $numElements")
-                return
             }
-            dt.isBool || dt.isUnsignedByte -> ".byte" to 1
-            dt.isSignedByte -> ".char" to 1
-            dt.isUnsignedWord || dt.isPointer -> ".word" to 1
-            dt.isSignedWord -> ".sint" to 1
-            dt.isLong -> ".dint" to 1
-            dt.isFloat -> ".fill" to target.FLOAT_MEM_SIZE.toInt()
-            dt.isArray || dt.isString -> {
-                val elementSize = if (dt.elementType().isFloat) target.FLOAT_MEM_SIZE.toInt() else 1
-                val sz = (v.length ?: 1u).toInt() * elementSize
-                ".fill" to sz
-            }
-            else -> ".byte" to 1
-        }
-
-        if (directive == ".fill") {
-            emitRaw("$label  .fill  $count")
-        } else {
-            emitRaw("$label  $directive  ?")
+            dt.isBool || dt.isUnsignedByte -> emitRaw("$label  .byte  ?")
+            dt.isSignedByte -> emitRaw("$label  .char  ?")
+            dt.isUnsignedWord || dt.isPointer -> emitRaw("$label  .word  ?")
+            dt.isSignedWord -> emitRaw("$label  .sint  ?")
+            dt.isLong -> emitRaw("$label  .dint  ?")
+            dt.isFloat -> emitRaw("$label  .fill  ${target.FLOAT_MEM_SIZE.toInt()}")
+            dt.isArray || dt.isString -> emitRaw("$label  .fill  ${target.memorySize(dt, v.length?.toInt())}")
+            else -> error("unsupported variable type $dt for ${v.name}")
         }
     }
 

@@ -4,11 +4,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import prog8.code.target.C64Target
-import prog8tests.helpers.assumeDirectory
-import prog8tests.helpers.compileFile
-import prog8tests.helpers.compileText
-import prog8tests.helpers.simulate
-import prog8tests.helpers.workingDir
+import prog8tests.helpers.*
 import java.nio.file.Files
 import kotlin.io.path.readText
 
@@ -384,5 +380,84 @@ class TestNewCodegenBugs : FunSpec({
         val bin = result.compilationOptions.outputDir.resolve("thelibrary.bin").toFile().readBytes()
         bin[2].toInt() and 0xff shouldBe 0x4c    // jmp start at the load address
         bin[5].toInt() and 0xff shouldBe 0x4c    // first jump table entry at +3
+    }
+
+    test("newcodegen BSS places @dirty in cleared BSS and groups unaligned vars before aligned ones") {
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+
+            main {
+                ubyte[16] @align64 aligned_buf
+                ubyte[10] @alignword word_buf
+                ubyte[5] plain_buf
+                long[4] @nozp @shared larr
+                long[4] @nozp @shared marr
+
+                &uword out_dloc = $0350
+                &uword out_larr_addr = $0352
+                &uword out_marr_addr = $0354
+                &uword out_adloc_addr = $0356
+                &ubyte out_done = $0358
+
+                sub start() {
+                    uword @dirty @nozp @shared adloc
+                    out_dloc = adloc
+                    out_adloc_addr = &adloc
+                    larr[3] = $12345678
+                    marr[3] = $23456789
+                    plain_buf[0] = 1
+                    aligned_buf[0] = plain_buf[0]
+                    word_buf[0] = aligned_buf[0]
+                    out_larr_addr = &larr
+                    out_marr_addr = &marr
+                    out_done = word_buf[0]
+                }
+            }
+        """.trimIndent()
+
+        for (optimize in listOf(false, true)) {
+            val result = compileText(C64Target(), optimize, src, outputDir, newCodegen = true, writeAssembly = true, assemble = false)!!
+            val asm = result.compilationOptions.outputDir.resolve("${result.compilerAst.name}.asm").toFile().readText()
+            val lines = asm.lines().map { it.substringBefore(';').trim() }
+
+            val blocks = mutableListOf<Pair<String, MutableList<String>>>()
+            var current: MutableList<String>? = null
+            for (line in lines) {
+                when {
+                    line.startsWith(".section ") -> {
+                        val body = mutableListOf<String>()
+                        blocks.add(line.removePrefix(".section ").trim() to body)
+                        current = body
+                    }
+                    line.startsWith(".send ") -> current = null
+                    current != null -> current.add(line)
+                }
+            }
+
+            val noClearLines = blocks.filter { it.first == "BSS_NOCLEAR" }.flatMap { it.second }
+            noClearLines.any { it.contains("p8v_adloc") } shouldBe false
+            noClearLines.any { it.startsWith("p8_regfile:") } shouldBe true
+
+            val body = blocks.first { it.first == "BSS" && it.second.any { l -> l.contains("p8b_main.p8v_larr") } }.second
+            val adlocIdx = body.indexOfFirst { it.startsWith("p8b_main.p8s_start.p8v_adloc ") }
+            val larrIdx = body.indexOfFirst { it.startsWith("p8b_main.p8v_larr ") }
+            val marrIdx = body.indexOfFirst { it.startsWith("p8b_main.p8v_marr ") }
+            val plainIdx = body.indexOfFirst { it.startsWith("p8b_main.p8v_plain_buf ") }
+            val wordIdx = body.indexOfFirst { it.startsWith("p8b_main.p8v_word_buf ") }
+            val alignedIdx = body.indexOfFirst { it.startsWith("p8b_main.p8v_aligned_buf ") }
+
+            (listOf(adlocIdx, larrIdx, marrIdx, plainIdx, wordIdx, alignedIdx).all { it >= 0 }) shouldBe true
+            body[adlocIdx] shouldBe "p8b_main.p8s_start.p8v_adloc  .word  ?"
+            body[larrIdx] shouldBe "p8b_main.p8v_larr  .fill  16"
+            body[marrIdx] shouldBe "p8b_main.p8v_marr  .fill  16"
+            marrIdx shouldBe larrIdx + 1
+
+            // Unaligned variables (declared after the aligned arrays in source) come first;
+            // aligned variables follow sorted ascending by alignment.
+            (plainIdx < wordIdx && plainIdx < alignedIdx && wordIdx < alignedIdx) shouldBe true
+            body[wordIdx - 1] shouldBe ".align  2"
+            body[alignedIdx - 1] shouldBe ".align  ${'$'}40"
+        }
     }
 })
