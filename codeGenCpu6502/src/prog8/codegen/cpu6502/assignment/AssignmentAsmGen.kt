@@ -89,7 +89,7 @@ internal class AssignmentAsmGen(
         val expression = address as? PtBinaryExpression ?: return null
         if(expression.operator!="+")
             return null
-        val (base, index) = when {
+        val [base, index] = when {
             expression.left is PtNumber -> expression.left as PtNumber to expression.right
             expression.right is PtNumber -> expression.right as PtNumber to expression.left
             else -> return null
@@ -133,16 +133,16 @@ internal class AssignmentAsmGen(
                 val allResults = extsub.returns.zip(assignmentTargets)
                 val floatResults = allResults.filter { it.first.type.isFloat && !(it.second as PtAssignTarget).void }
                 val nonVoidResults = allResults.filter { !(it.second as PtAssignTarget).void && !it.first.type.isFloat }
-                val (statusFlagResults, registersResults) = nonVoidResults.partition { it.first.register.statusflag!=null }
+                val [statusFlagResults, registersResults] = nonVoidResults.partition { it.first.register.statusflag!=null }
                 val saveFlags = statusFlagResults.size > 1
 
                 // Check if we need to save A register before extracting status flags
                 // (flag extraction functions like assignCarryFlagResult overwrite A)
                 // A holds the low byte of a byte/bool return in @A, and of a word return in @AX/@AY
-                val byteInA = registersResults.any { (ret, _) ->
+                val byteInA = registersResults.any { [ret, _] ->
                     ret.type.isByteOrBool && ret.register.registerOrPair == RegisterOrPair.A
                 }
-                val wordLowByteInA = registersResults.any { (ret, _) ->
+                val wordLowByteInA = registersResults.any { [ret, _] ->
                     ret.type.isWord && ret.register.registerOrPair in setOf(RegisterOrPair.AX, RegisterOrPair.AY)
                 }
                 val hasAInResult = byteInA || wordLowByteInA
@@ -153,7 +153,7 @@ internal class AssignmentAsmGen(
                 // Save status flags first (before float MOVMF or other ops clobber them)
                 if(statusFlagResults.isNotEmpty()) {
                     if(saveFlags) asmgen.out("  php")
-                    statusFlagResults.forEach { (returns, target) ->
+                    statusFlagResults.forEach { [returns, target] ->
                         when(returns.register.statusflag) {
                             Statusflag.Pc -> assignCarryFlagResult(target as PtAssignTarget)
                             Statusflag.Pz -> assignZeroFlagResult(target as PtAssignTarget, saveFlags)
@@ -166,7 +166,7 @@ internal class AssignmentAsmGen(
                 }
 
                 // Save float results (these use ldx/ldy/jsr which clobber flags)
-                floatResults.forEach { (returns, target) ->
+                floatResults.forEach { [returns, target] ->
                     val asmTarget = AsmAssignTarget.fromAstAssignment(target as PtAssignTarget, target.definingISub(), asmgen)
                     when (returns.register.registerOrPair) {
                         RegisterOrPair.FAC1 -> assignFAC1float(asmTarget)
@@ -197,7 +197,7 @@ internal class AssignmentAsmGen(
     }
 
     private fun assignRegisterResults(registersResults: List<Pair<StExtSubParameter, PtNode>>) {
-        registersResults.forEach { (returns, target) ->
+        registersResults.forEach { [returns, target] ->
             target as PtAssignTarget
             if(!target.void) {
                 val targetIdent = target.identifier
@@ -329,7 +329,7 @@ internal class AssignmentAsmGen(
                     val eltSize = program.memsizer.memorySize(elementDt, null)
 
                     if(constIndex != null) {
-                        val (zpPtrVar, structOffset) = pointergen.deref(pointerDeref, false)
+                        val [zpPtrVar, structOffset] = pointergen.deref(pointerDeref, false)
                         val totalOffset = eltSize * constIndex + structOffset.toInt()
 
                         when {
@@ -457,7 +457,7 @@ internal class AssignmentAsmGen(
                                 throw AssemblyError("weird array element type for pointer indexed read $elementDt")
                         }
                     } else {
-                        val (zpPtrVar, _) = pointergen.deref(pointerDeref, addOffsetToPointer = true, loadPointerFieldValue = true)
+                        val [zpPtrVar, _] = pointergen.deref(pointerDeref, addOffsetToPointer = true, loadPointerFieldValue = true)
 
                         when {
                             elementDt.isByteOrBool -> {
@@ -630,7 +630,7 @@ internal class AssignmentAsmGen(
                     return
                 }
             } else if(address.dereference!=null) {
-                val (zpPtrVar, offset) = pointergen.deref(address.dereference!!, false)
+                val [zpPtrVar, offset] = pointergen.deref(address.dereference!!, false)
                 asmgen.loadIndirectByte(zpPtrVar, offset)
                 assignRegisterByte(target, CpuRegister.A, false, true)
                 return
@@ -829,7 +829,7 @@ internal class AssignmentAsmGen(
                     assignAddressOf(assign.target, sourceName, value.isMsbForSplitArray, identifier.type, value.arrayIndexExpr)
                 } else {
                     val ptrderef = value.dereference!!
-                    val (zpPtrVar, offset) = pointergen.deref(ptrderef)
+                    val [zpPtrVar, offset] = pointergen.deref(ptrderef)
                     if (offset > 0u) {
                         // need to add offset to pointer but not modify the original!
                         asmgen.out("""
@@ -860,7 +860,7 @@ internal class AssignmentAsmGen(
             }
             is PtBinaryExpression -> {
                 if(value.operator==".") {
-                    val (zpPtrVar, offset, dt) = pointergen.operatorDereference(value)
+                    val [zpPtrVar, offset, dt] = pointergen.operatorDereference(value)
                     when {
                         dt.isByteOrBool -> {
                             asmgen.loadIndirectByte(zpPtrVar, offset)
@@ -1218,7 +1218,7 @@ $endLabel""")
 
         val symbol = asmgen.symbolTable.lookup(containment.haystackHeapVar!!.name)!!
         val symbolName = asmgen.asmVariableName(symbol, containment.definingISub())
-        val (dt, numElements) = when(symbol) {
+        val [dt, numElements] = when(symbol) {
             is StStaticVariable  -> symbol.dt to symbol.length!!
             is StMemVar -> symbol.dt to symbol.length!!
             else -> DataType.UNDEFINED to 0u

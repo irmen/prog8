@@ -243,7 +243,7 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
 
     // Handle IR symbol references that may have LSB (<) or MSB (>) byte-selector prefix
     fun asmSymbolRef(name: String): String {
-        val (prefix, rest) = when {
+        val [prefix, rest] = when {
             name.startsWith('<') -> "<" to name.drop(1)
             name.startsWith('>') -> ">" to name.drop(1)
             else -> "" to name
@@ -595,7 +595,7 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
                         }
                         v.dt.isFloat -> {
                             val bytes = target.getFloatAsmBytes(init.value)
-                            for ((i, b) in bytes.split(",").withIndex()) {
+                            for ([i, b] in bytes.split(",").withIndex()) {
                                 emitLine("lda  #$b")
                                 emitLine("sta  ${label}+$i")
                             }
@@ -1076,23 +1076,21 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
             // Group by scope prefix and wrap non-block scopes in .block/.bend
             // (so dots in labels are properly resolvable from inside .proc blocks)
             val blockLabels = program.blocks.map { it.label }.toSet()
-            var currentScope: String? = null
+            val varsByScope = LinkedHashMap<String?, MutableList<IRStStaticVariable>>()
             for (v in initdVars) {
-                val scope = v.name.substringBefore('.', "")
-                if (scope.isNotEmpty() && scope != v.name) {
-                    val scopeBlock = blockLabels.firstOrNull { it == scope || it.endsWith(".$scope") }
-                    if (scopeBlock == null) {
-                        if (currentScope != scope) {
-                            if (currentScope != null) emitRaw("    .bend")
-                            emitRaw("$scope .block")
-                            currentScope = scope
-                        }
-                    }
-                }
-                emitAlign(v.align)
-                emitInitializedVariable(v)
+                val scopeName = v.name.substringBefore('.', "")
+                val wrapperScope = if (scopeName.isNotEmpty() && scopeName != v.name &&
+                    blockLabels.none { it == scopeName || it.endsWith(".$scopeName") }) scopeName else null
+                varsByScope.getOrPut(wrapperScope) { mutableListOf() } += v
             }
-            if (currentScope != null) emitRaw("    .bend")
+            for ((scope, vars) in varsByScope) {
+                if (scope != null) emitRaw("$scope .block")
+                for (v in vars) {
+                    emitAlign(v.align)
+                    emitInitializedVariable(v)
+                }
+                if (scope != null) emitRaw("    .bend")
+            }
             emitRaw("")
         }
 
@@ -1115,7 +1113,7 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
         // struct instances without init values -> BSS (zeroed at startup)
         val allInstances = program.st.allStructInstances().toList()
         val inlineArrayInstanceNames = program.st.inlineStructArrayInstanceNames()
-        val (instancesNoInit, instancesWithInit) = allInstances.partition {
+        val [instancesNoInit, instancesWithInit] = allInstances.partition {
             val def = program.st.lookup(it.structName) as IRStStructDef
             it.values.isEmpty() || def.isUnion
         }
@@ -1162,7 +1160,8 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
                         BaseDataType.LONG -> emitLine("    .dint  ${fv.value.toLong()}")
                         BaseDataType.BYTE -> emitLine("    .char  ${fv.value.toInt()}")
                         BaseDataType.UBYTE, BaseDataType.BOOL -> emitLine("    .byte  ${fv.value.toInt()}")
-                        BaseDataType.UWORD, BaseDataType.WORD, BaseDataType.STR, BaseDataType.POINTER -> emitLine("    .word  ${fv.value.toInt()}")
+                        BaseDataType.WORD -> emitLine("    .sint  ${fv.value.toInt()}")
+                        BaseDataType.UWORD, BaseDataType.STR, BaseDataType.POINTER -> emitLine("    .word  ${fv.value.toInt()}")
                         else -> error("unsupported datatype for struct instance field value: ${fieldValue.dt}")
                     }
                 }
@@ -1334,9 +1333,11 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
                     else -> 0
                 }
                 val directive = when {
+                    dt.isSignedByte -> ".char"
                     dt.isByteOrBool -> ".byte"
+                    dt.isSignedWord -> ".sint"
                     dt.isWord || dt.isPointer -> ".word"
-                    dt.isLong -> ".long"
+                    dt.isLong -> ".dint"
                     else -> TODO("unexpected dt for var: $dt  ${v.name}")
                 }
                 emitRaw("$label  $directive $value")
@@ -1356,7 +1357,7 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
         if (zpVars.isEmpty()) return
 
         emitRaw("; zeropage variables")
-        for ((scopedName, alloc) in zpVars) {
+        for ([scopedName, alloc] in zpVars) {
             if (scopedName.startsWith("cx16.r")) continue
             val label = fixNameSymbols(scopedName)
             if (alloc.dt.isSplitWordArray(target)) {
@@ -1446,7 +1447,7 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
         if (vars.isNotEmpty()) {
             emitRaw("    .section BSS")
             // User variables including @dirty must be in BSS so program_startup_clear_bss zeroes them once.
-            val (notAligned, aligned) = vars.partition { it.align <= 1u }
+            val [notAligned, aligned] = vars.partition { it.align <= 1u }
             val ordered = notAligned.sortedBy { it.name } +
                 aligned.sortedWith(compareBy<IRStStaticVariable> { it.align }.thenBy { it.name })
             for (v in ordered) {

@@ -13,8 +13,7 @@ import prog8.ast.statements.VarDecl
 import prog8.code.ast.PtAssignment
 import prog8.code.ast.PtBool
 import prog8.code.ast.PtNumber
-import prog8.code.target.C64Target
-import prog8.code.target.Cx16Target
+import prog8.code.target.*
 import prog8tests.helpers.ErrorReporterForTests
 import prog8tests.helpers.compileText
 import kotlin.io.path.readText
@@ -334,7 +333,6 @@ main {
     test("struct arrays with negative signed field initializers assemble") {
         val src = """
             %zeropage basicsafe
-            %option no_sysinit
             main {
                 struct B { byte b }
                 struct W { word w }
@@ -342,40 +340,57 @@ main {
                 B[2] @shared sb = [[-5], [2]]
                 W[2] @shared sw = [[-1], [-2]]
                 L[2] @shared sl = [[-1], [-2]]
+                ubyte @shared result
                 sub start() {
-                    %asm {{
-                        lda  p8v_sb
-                        lda  p8v_sw
-                        lda  p8v_sl
-                    }}
+                    result = (sb[0].b as ubyte) + (sw[0].w as ubyte) + (sl[0].l as ubyte)
                 }
             }
         """.trimIndent()
-        val result = compileText(C64Target(), false, src, outputDir, writeAssembly = true)
-        result shouldNotBe null
-        val asm = result!!.compilationOptions.outputDir.resolve(result.compilerAst.name + ".asm").readText()
-        val lines = asm.lines().map { it.trim() }
-        lines.any { it.startsWith(".char") && it.endsWith("-5") } shouldBe true
-        lines.any { it.startsWith(".sint") && it.endsWith("-1") } shouldBe true
-        lines.any { it.startsWith(".dint") && it.endsWith("-1") } shouldBe true
+
+        for (newCodegen in listOf(false, true)) {
+            val result = compileText(C64Target(), false, src, outputDir, newCodegen = newCodegen, writeAssembly = true)
+            result shouldNotBe null
+            val asm = result!!.compilationOptions.outputDir.resolve(result.compilerAst.name + ".asm").readText()
+            val lines = asm.lines().map { it.trim() }
+            lines.any { it.startsWith(".char") && it.endsWith("-5") } shouldBe true
+            lines.any { it.startsWith(".sint") && it.endsWith("-1") } shouldBe true
+            lines.any { it.startsWith(".dint") && it.endsWith("-1") } shouldBe true
+        }
+
+        for (target in listOf(Amiga500Target(), Qemu68kTarget())) {
+            val result = compileText(target, false, src, outputDir, writeAssembly = true, assemble = false)
+            result shouldNotBe null
+            val asm = result!!.compilationOptions.outputDir.resolve(result.compilerAst.name + ".asm").readText()
+            val lines = asm.lines().map { it.trim() }
+            lines.any { it.startsWith("dc.b") && it.endsWith("-5") } shouldBe true
+            lines.any { it.startsWith("dc.w") && it.endsWith("-1") } shouldBe true
+            lines.any { it.startsWith("dc.l") && it.endsWith("-1") } shouldBe true
+        }
+
+        compileText(VMTarget(), false, src, outputDir) shouldNotBe null
     }
 
     test("reading a long field from a struct array element compiles") {
-        val src = $$"""
+        val src = """
             %zeropage basicsafe
-            %option no_sysinit
             main {
                 struct L { long x }
                 L[2] @shared sal
-                long @nozp @shared lv2
-                &ubyte sink = $c000
+                long @shared lv2
+                ubyte @shared sink
                 sub start() {
                     lv2 = sal[0].x
                     sink = lv2 as ubyte
                 }
             }
         """.trimIndent()
-        val result = compileText(C64Target(), false, src, outputDir, writeAssembly = true)
-        result shouldNotBe null
+
+        for (newCodegen in listOf(false, true)) {
+            compileText(C64Target(), false, src, outputDir, newCodegen = newCodegen, writeAssembly = true) shouldNotBe null
+        }
+        for (target in listOf(Amiga500Target(), Qemu68kTarget())) {
+            compileText(target, false, src, outputDir, writeAssembly = true, assemble = false) shouldNotBe null
+        }
+        compileText(VMTarget(), false, src, outputDir) shouldNotBe null
     }
 })

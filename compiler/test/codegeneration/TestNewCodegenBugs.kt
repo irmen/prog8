@@ -40,7 +40,7 @@ class TestNewCodegenBugs : FunSpec({
         val lines = asm.lines().map { it.trim() }
         // each ADDIM emits MOVFM + FADD + MOVMF, each SUBIM emits push/pop + FSUBT + MOVMF
         fun sequenceAfter(marker: String, window: Int, instruction: String): Boolean =
-            lines.withIndex().any { (i, line) ->
+            lines.withIndex().any { [i, line] ->
                 line.contains(marker) && lines.drop(i + 1).take(window).any { it == instruction }
             }
         sequenceAfter("; addim.f", 10, "jsr  floats.FADD") shouldBe true
@@ -459,5 +459,71 @@ class TestNewCodegenBugs : FunSpec({
             body[wordIdx - 1] shouldBe ".align  2"
             body[alignedIdx - 1] shouldBe ".align  ${'$'}40"
         }
+    }
+
+    test("scalar initializers emit correct signed directives and 4-byte long") {
+        val src = $$"""
+            %option no_sysinit
+            main {
+                long @shared @nozp l = $12345678
+                byte @shared @nozp sb = -5
+                word @shared @nozp sw = -1234
+                ubyte @shared @nozp ub = 200
+                uword @shared @nozp uw = 60000
+                sub start() {
+                    ub = (sb as ubyte) + (sw as ubyte) + (l as ubyte) + (uw as ubyte)
+                }
+            }
+        """.trimIndent()
+        val compileResult = compileText(C64Target(), false, src, outputDir, newCodegen = true, writeAssembly = true)!!
+        val asm = compileResult.compilationOptions.outputDir.resolve(compileResult.compilerAst.name + ".asm").readText()
+        val lines = asm.lines().map { it.trim() }
+
+        fun emitsDirective(label: String, directive: String, value: String): Boolean =
+            lines.any { line ->
+                val parts = line.split(Regex("\\s+"))
+                parts.size >= 3 && parts[0].endsWith(label) && parts[1] == directive && parts[2] == value
+            }
+
+        emitsDirective("p8v_l", ".dint", "305419896") shouldBe true
+        emitsDirective("p8v_sb", ".char", "-5") shouldBe true
+        emitsDirective("p8v_sw", ".sint", "-1234") shouldBe true
+        emitsDirective("p8v_ub", ".byte", "200") shouldBe true
+        emitsDirective("p8v_uw", ".word", "60000") shouldBe true
+        lines.none { it.split(Regex("\\s+")).getOrNull(1) == ".long" } shouldBe true
+    }
+
+    test("standalone struct with negative signed fields emits signed directives") {
+        val src = $$"""
+            %option no_sysinit
+            main {
+                struct S {
+                    byte b
+                    word w
+                    long l
+                }
+                &ubyte result = $0340
+                sub start() {
+                    ^^S s = ^^S : [-5, -1234, -100000]
+                    if s^^.b == -5 and s^^.w == -1234 and s^^.l == -100000
+                        result = 1
+                    else
+                        result = 2
+                }
+            }
+        """.trimIndent()
+        val compileResult = compileText(C64Target(), false, src, outputDir, newCodegen = true, writeAssembly = true)!!
+        val asm = compileResult.compilationOptions.outputDir.resolve(compileResult.compilerAst.name + ".asm").readText()
+        val lines = asm.lines().map { it.trim() }
+
+        fun emitsDirective(directive: String, value: String): Boolean =
+            lines.any { line ->
+                val parts = line.split(Regex("\\s+"))
+                parts.size >= 2 && parts[0] == directive && parts[1] == value
+            }
+
+        emitsDirective(".char", "-5") shouldBe true
+        emitsDirective(".sint", "-1234") shouldBe true
+        emitsDirective(".dint", "-100000") shouldBe true
     }
 })

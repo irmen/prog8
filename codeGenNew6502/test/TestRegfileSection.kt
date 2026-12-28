@@ -79,7 +79,7 @@ class TestRegfileSection : FunSpec({
     }
 
     test("p8_regfile label is INSIDE the BSS_NOCLEAR section, not before it") {
-        val (program, target) = buildTestProgram(
+        val [program, target] = buildTestProgram(
             vars = listOf(
                 makeDirtyVar("main.dirtyvar1", DataType.UBYTE),
                 makeDirtyVar("main.dirtyvar2", DataType.UWORD)
@@ -146,7 +146,7 @@ class TestRegfileSection : FunSpec({
         // branch targets and behave correctly.
         // Allowed: directives like `.proc`, `.block`, `.bend`, `.pend` which are
         // scope markers, not section markers.
-        val (program, target) = buildTestProgram(
+        val [program, target] = buildTestProgram(
             vars = listOf(
                 makeDirtyVar("main.dirtyvar1", DataType.UBYTE)
             ),
@@ -172,7 +172,7 @@ class TestRegfileSection : FunSpec({
         val offenders = mutableListOf<Pair<Int, String>>()
 
         var inSectionDepth = 0
-        for ((i, line) in lines.withIndex()) {
+        for ([i, line] in lines.withIndex()) {
             val trimmed = line.trim()
             if (sectionPattern.matches(trimmed)) {
                 inSectionDepth++
@@ -195,11 +195,42 @@ class TestRegfileSection : FunSpec({
         }
 
         if (offenders.isNotEmpty()) {
-            val details = offenders.joinToString("\n") { (i, l) -> "  line ${i + 1}: $l" }
+            val details = offenders.joinToString("\n") { [i, l] -> "  line ${i + 1}: $l" }
             throw AssertionError(
                 "Found label(s) emitted immediately before a .section directive. " +
                 "This causes the label to resolve to the wrong address in 64tass:\n$details"
             )
         }
+    }
+
+    test("non-contiguous initialized variables of the same scope share one .block") {
+        fun makeInitVar(name: String, value: Double) =
+            IRStStaticVariable(
+                name, DataType.UBYTE, IRVariableInitializer.Numeric(value),
+                null, ZeropageWish.NOT_IN_ZEROPAGE, 0u, dirty = false, inBss = false
+            )
+
+        val [program, target] = buildTestProgram(
+            vars = listOf(
+                makeInitVar("scopeA.var1", 1.0),
+                makeInitVar("scopeB.var1", 2.0),
+                makeInitVar("scopeA.var2", 3.0)
+            ),
+            instructions = emptyList()
+        )
+        val outputDir = tempRoot.resolve("test-data-scope-grouping")
+        outputDir.toFile().deleteRecursively()
+        outputDir.toFile().mkdirs()
+        program.options.outputDir = outputDir
+
+        val asm = generateAsm(outputDir, program, target)
+        val lines = asm.lines().map { it.trim() }
+
+        lines.count { it == "scopeA .block" } shouldBe 1
+        lines.count { it == "scopeB .block" } shouldBe 1
+        lines.count { it == ".bend" } shouldBe 2
+        lines.any { it.startsWith("scopeA.var1 ") } shouldBe true
+        lines.any { it.startsWith("scopeA.var2 ") } shouldBe true
+        lines.any { it.startsWith("scopeB.var1 ") } shouldBe true
     }
 })
