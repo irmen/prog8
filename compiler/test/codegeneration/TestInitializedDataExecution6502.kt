@@ -337,6 +337,57 @@ class TestInitializedDataExecution6502 : FunSpec({
         }
     }
 
+    test("re-entering start re-applies numeric initializers the same way on both backends") {
+        // the classic and -newcodegen backend must agree when a .prg runs again without being
+        // reloaded: numeric initializers are re-applied, array contents are image data and persist
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+
+            main {
+                &ubyte poweroff = $f203
+                &long outC = $3000
+                &ubyte outZ = $3004
+                &uword outDst = $3005
+                &ubyte outDepth = $3007
+                &ubyte outArray0 = $3009
+
+                long @nozp @shared c = 5
+                ubyte @zp @shared z = 5
+                uword @nozp @shared src = $1234
+                uword @nozp @shared dst = src
+                ubyte[2] @shared data = [7, 0]
+
+                sub start() {
+                    c += 1
+                    z += 1
+                    dst += 1
+                    data[0] += 1
+                    if data[1] < 2 {
+                        data[1] += 1
+                        start()
+                    }
+                    outC = c
+                    outZ = z
+                    outDst = dst
+                    outDepth = data[1]
+                    outArray0 = data[0]
+                    poweroff = 1
+                }
+            }
+        """.trimIndent()
+
+        // three entries in total: initializers are applied per entry, the array element is not
+        run(src) {
+            bytesAt(0x3000, 4) shouldBe listOf(0x06, 0x00, 0x00, 0x00)
+            bytesAt(0x3004, 1) shouldBe listOf(0x06)
+            bytesAt(0x3005, 2) shouldBe listOf(0x35, 0x12)
+            bytesAt(0x3007, 1) shouldBe listOf(0x02)
+            bytesAt(0x3009, 1) shouldBe listOf(0x0a)
+        }
+    }
+
     test("subroutine-local initialized statics are present when the sub runs") {
         val src = $$"""
             %option no_sysinit

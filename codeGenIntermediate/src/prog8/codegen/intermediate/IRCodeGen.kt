@@ -121,9 +121,11 @@ class IRCodeGen(
     fun registerTypes(): Map<RegisterNum, IRDataType> = registers.getTypes()
 
     private fun changeGlobalVarInits(symbolTable: SymbolTable) {
-        // In romable mode, don't pull initializers into the symbol table;
-        // they stay as assignments in the AST and become global init code naturally.
-        if(options.romable)
+        // Rom content cannot be written, and on 6502 the documented model (variables.rst,
+        // technical.rst) is that a numeric initializer is re-applied at every program start, so a
+        // .prg run again without a reload resets it - like the classic backend. Keep both as code.
+        // TODO m68k and the VM still fold initializers into load-time data; make them match.
+        if(options.romable || options.compTarget.cpu.is6502)
             return
 
         // Normally, block level (global) variables that have a numeric initialization value

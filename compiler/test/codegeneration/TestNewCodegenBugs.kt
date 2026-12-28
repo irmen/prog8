@@ -1,8 +1,10 @@
 package prog8tests.codegeneration
 
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import prog8.code.target.C64Target
 import prog8.code.target.Cx16Target
 import prog8tests.helpers.*
@@ -462,7 +464,10 @@ class TestNewCodegenBugs : FunSpec({
         }
     }
 
-    test("scalar initializers emit correct signed directives and 4-byte long") {
+    test("block-level scalar initializers are full-width runtime stores, never 3-byte .long") {
+        // On 6502 the numeric initializer of a block-level variable is re-applied at every program
+        // start (variables.rst, technical.rst), so it is code in run_global_inits, not inline data;
+        // the split must still cover every byte of the variable.
         val src = $$"""
             %option no_sysinit
             main {
@@ -480,18 +485,51 @@ class TestNewCodegenBugs : FunSpec({
         val asm = compileResult.compilationOptions.outputDir.resolve(compileResult.compilerAst.name + ".asm").readText()
         val lines = asm.lines().map { it.trim() }
 
-        fun emitsDirective(label: String, directive: String, value: String): Boolean =
-            lines.any { line ->
-                val parts = line.split(Regex("\\s+"))
-                parts.size >= 3 && parts[0].endsWith(label) && parts[1] == directive && parts[2] == value
-            }
+        val begin = lines.indexOfFirst { it == "run_global_inits:" }
+        begin shouldBeGreaterThan -1
+        val init = lines.drop(begin + 1).takeWhile { it != "rts" }
+        // -5 -> $fb, -1234 -> $fb2e, 60000 -> $ea60, $12345678 -> bytes 78 56 34 12
+        listOf("lda  #251", "lda  #<64302", "lda  #>64302", "lda  #200", "lda  #<60000", "lda  #>60000",
+               "lda  #<22136", "lda  #>22136", "lda  #52", "lda  #18").forEach { init shouldContain it }
+        init.count { it.startsWith("sta") } shouldBe 10
+        // the variables themselves are reserved at full width in bss
+        lines.any { it.startsWith("p8b_main.p8v_l") && it.contains(".dint  ?") } shouldBe true
+        lines.any { it.startsWith("p8b_main.p8v_uw") && it.contains(".word  ?") } shouldBe true
+        // .long is only 3 bytes in 64tass and must never be used for these
+        lines.none { it.split(Regex("\\s+")).contains(".long") } shouldBe true
+    }
 
-        emitsDirective("p8v_l", ".dint", "305419896") shouldBe true
-        emitsDirective("p8v_sb", ".char", "-5") shouldBe true
-        emitsDirective("p8v_sw", ".sint", "-1234") shouldBe true
-        emitsDirective("p8v_ub", ".byte", "200") shouldBe true
-        emitsDirective("p8v_uw", ".word", "60000") shouldBe true
-        lines.none { it.split(Regex("\\s+")).getOrNull(1) == ".long" } shouldBe true
+    test("an asmsub declared before the subroutines does not block the global initializer chain") {
+        // linkChunks used to reject a block whose first child is an asmsub, which aborted the whole
+        // compilation as soon as global initializers existed
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+            main {
+                inline asmsub plus1(ubyte arg @A) -> ubyte @A {
+                    %asm {{
+                        clc
+                        adc #1
+                    }}
+                }
+                ubyte @shared constant = 5
+                uword @shared src1 = $1234
+                uword @shared derived = &src1
+                &ubyte outp = $3000
+                sub start() {
+                    outp = plus1(constant)
+                }
+            }
+        """.trimIndent()
+        val compileResult = compileText(C64Target(), true, src, outputDir, newCodegen = true, writeAssembly = true, assemble = false)
+        compileResult shouldNotBe null
+        val asm = compileResult!!.compilationOptions.outputDir.resolve(compileResult.compilerAst.name + ".asm").readText()
+        val init = asm.lines().map { it.trim() }
+        val begin = init.indexOfFirst { it == "run_global_inits:" }
+        begin shouldBeGreaterThan -1
+        init.drop(begin + 1).take(12).any { it.contains("p8b_main.p8v_constant") } shouldBe true
+        init.drop(begin + 1).take(20).any { it.contains("p8b_main.p8v_derived") } shouldBe true
     }
 
     test("standalone struct with negative signed fields emits signed directives") {

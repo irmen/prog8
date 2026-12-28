@@ -210,10 +210,11 @@ class IRProgram(val name: String,
                 // link globalinits to subsequent chunk
                 val firstBlock = blocks.firstOrNull()
                 if(firstBlock!=null && firstBlock.isNotEmpty()) {
-                    firstBlock.children.first().let { child ->
+                    // an asmsub is not a chunk sequence, so it cannot be the chunk the global
+                    // initializers run into; link past it to the first child that can be
+                    firstBlock.children.firstOrNull { it !is IRAsmSubroutine }?.let { child ->
                         when(child) {
-                            is IRAsmSubroutine ->
-                                throw AssemblyError("cannot link next to asmsub $child")
+                            is IRAsmSubroutine -> Unit  // unreachable, filtered out above
                             is IRCodeChunk -> globalInits.next = child
                             is IRInlineAsmChunk -> globalInits.next = child
                             is IRInlineBinaryChunk -> globalInits.next = child
