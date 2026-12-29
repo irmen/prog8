@@ -1933,14 +1933,18 @@ manipulation
     Returns pointer to first non-whitespace character at the start of the string (non-destructive ltrim)
 
 ``nappend (string, suffix, maxlength) -> ubyte length``
-    Appends the suffix string to the other string, up to the given maximum length of the combined string.
+    Appends the suffix string to the other string, up to the given maximum length of the combined string
+    (excluding the terminating 0 byte).
     It is assumed the target string buffer is large enough to contain the result (which includes a terminating 0 byte),
     so it must be at least ``maxlength+1`` bytes long.
+    If ``maxlength`` is smaller than the current length of ``string``, nothing is appended and the current length is returned.
     Returns the length of the combined string.
 
 ``ncopy (from, to, maxlength) -> ubyte length``
-    Copy a string to another, overwriting that one, but limited to the given length.
-    Returns the length of the string that was copied.
+    Copy a string to another, overwriting that one, limited to at most ``maxlength`` characters
+    (excluding the terminating 0 byte). The result is always 0-terminated, so it is assumed the target
+    string buffer is large enough to contain the result, and must be at least ``maxlength+1`` bytes long.
+    Returns the length of the string that was copied (the source length, or ``maxlength`` if the source is longer).
 
 ``next_token(str source, str delimiters) -> str``
     Tokenize the source string according to the list of delimiter characters. Like C's ``strtok`` function.
