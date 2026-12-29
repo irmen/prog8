@@ -1,6 +1,6 @@
 
 Prog8 compiler v14.1-SNAPSHOT by Irmen de Jong (irmen@razorvine.net)
-Prerelease version from git commit f2d0c8fb in branch master
+Prerelease version from git commit 5c5cee39 in branch master
 This software is licensed under the GNU GPL 3.0, see https://www.gnu.org/licenses/gpl.html
 
 Compiling program import-all-amiga500.p8
@@ -5713,6 +5713,7 @@ sound  {
     const uword  PERIOD_MIN
     const ubyte  VOL_MAX
     const ubyte  VOL_MUTE
+    clear_audio_flags  ()
     closedown  ()
     init  ()
     is_playing  (ubyte channel) -> bool

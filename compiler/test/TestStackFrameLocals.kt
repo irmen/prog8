@@ -2,7 +2,6 @@ package prog8tests.compiler
 
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
-import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
@@ -99,23 +98,26 @@ main {
         withpAsm.any { it.startsWith("movem.l  ") && it.endsWith(",-(sp)") } shouldBe true
         withpAsm.any { it == "unlk  a5" } shouldBe true
         withpAsm.any { "(a5)" in it } shouldBe true
-        // word-packed slots (IR offsets): long at 8, word slot at 12, byte slot at 14.
-        // parameters are no longer static storage
+        // a and b arrive in d0/d1; only long c uses an incoming stack slot at 8(a5)
+        withpAsm.any { it.startsWith("move.b") && Regex("""\bd0,""").containsMatchIn(it) } shouldBe true
+        withpAsm.any { it.startsWith("move.w") && Regex("""\bd1,""").containsMatchIn(it) } shouldBe true
+        withpAsm.any { it.contains("8(a5)") } shouldBe true
         lines.none { "p8v_a:" in it || "p8v_b:" in it || "p8v_c:" in it } shouldBe true
-        // the caller pushes every argument into its own slot (byte: single one-instruction
-        // push carrying a "pushed as a word" note), then pops the whole area
-        lines.count { it.startsWith("move.b ") && it.contains(",-(sp)") && it.contains("pushed as a word") } shouldBe 1
-        lines.count { it.startsWith("move.w ") && it.contains(",-(sp)") } shouldBe 1
-        lines.count { it == "subq.l  #2,sp" } shouldBe 0
-        // long/pointer slots push with a single move.l ...,-(sp), same shape as PUSH ops elsewhere,
-        // so only require at least the one argument push (exact isolation is covered in TestStackFrameEmission)
-        lines.count { it.startsWith("move.l ") && it.contains(",-(sp)") } shouldBeGreaterThanOrEqual 1
-        lines.any { it == "addq.l  #8,sp" } shouldBe true
-        // IR carries the incoming area size and the frame-slot argument locations
-        ir.contains("INCOMING=\"8\"") shouldBe true
-        ir.contains("frame:14") shouldBe true
+        val start = subAssembly(lines, "p8b_main.p8s_start")
+        start.count { it.contains(",-(sp)") && !it.startsWith("movem") } shouldBe 1
+        start.any { it.startsWith("move.l ") && it.contains(",-(sp)") && it.endsWith("; c") } shouldBe true
+        start.any { it == "moveq  #1,d0" } shouldBe true
+        start.any { it == "moveq  #2,d1" } shouldBe true
+        start.any { it == "addq.l  #4,sp" } shouldBe true
+        start.count { it == "subq.l  #2,sp" } shouldBe 0
+        // IR carries the incoming area size and the frame-slot argument location
+        ir.contains("INCOMING=\"4\"") shouldBe true
+        ir.contains("frame:8") shouldBe true
+        val startIr = subIr(ir, "p8b_main.p8s_start")
+        startIr.contains("@s10") shouldBe true
+        startIr.contains("@s11") shouldBe true
         withpSub.frameSize shouldBe 0
-        withpSub.incomingSize shouldBe 8
+        withpSub.incomingSize shouldBe 4
     }
 
     test("many parameters use one cleanup for the whole argument area") {
@@ -131,9 +133,9 @@ main {
 }
 """
         val [lines, ir] = compile(src)
-        // no byte slot reservations; byte pushes use a single move.b predecrement
+        // no byte slot reservations; a and b use d0/d1, the other three use 8 stack bytes
         lines.count { it == "subq.l  #2,sp" } shouldBe 0
-        lines.any { it == "lea  12(sp),sp" } shouldBe true     // 12 bytes: the addq form maxes out at 8
+        lines.any { it == "addq.l  #8,sp" } shouldBe true
         val sub = IRFileReader().read(ir).allSubs().first { it.label.endsWith("p8s_five") }
         val fiveAsm = subAssembly(lines, "p8b_main.p8s_five")
         sub.hasFrame shouldBe true
@@ -143,9 +145,10 @@ main {
         fiveAsm.any { it.startsWith("movem.l  ") && it.endsWith(",-(sp)") } shouldBe true
         fiveAsm.any { it == "unlk  a5" } shouldBe true
         fiveAsm.any { "(a5)" in it } shouldBe true
-        // 5 parameters, word-packed slots, accumulated right-to-left: byte slot at 18,
-        // word slot at 16, long slot at 12, byte slot at 10, word slot at 8.
-        ir.contains("INCOMING=\"12\"") shouldBe true
+        // 3 stack-passed parameters, accumulated right-to-left: long slot at 12,
+        // byte slot at 10, word slot at 8.
+        ir.contains("INCOMING=\"8\"") shouldBe true
+        ir.contains("frame:12") shouldBe true
     }
 
     test("subroutine that calls another is framed when it is not recursive") {
@@ -228,12 +231,12 @@ main {
     test("M9 leaves a scalar parameter in its frame when its indexed use is unsupported") {
         val src = """
 main {
-    sub indexed(ubyte index) {
+    sub indexed(ubyte a, ubyte b, ubyte index) {
         ubyte[2] values
         values[index] = 1
     }
     sub start() {
-        indexed(0)
+        indexed(0, 0, 0)
     }
 }
 """
@@ -292,9 +295,9 @@ main {
         val rec = subAssembly(lines, "p8b_main.p8s_rec")
         rec.any { it.startsWith("link ") } shouldBe true
         rec.any { it == "unlk  a5" } shouldBe true
-        // its parameter arrives in the incoming argument area, its temporary value in the frame
+        // its parameter arrives in d0, its temporary values get per-activation frame slots
         ir.contains("VREGSLOTS=") shouldBe true
-        rec.any { it.contains("(a5)") && it.startsWith("move") } shouldBe true
+        rec.any { it.startsWith("move.b") && Regex("""\bd0,""").containsMatchIn(it) } shouldBe true
         // the recursive subroutine's own body never touches the static register file
         rec.any { it.contains("p8_regfile") } shouldBe false
     }
@@ -845,14 +848,14 @@ main {
     test("inline assembly does not prevent framing: asm subroutine is framed by default") {
         val src = """
 main {
-    sub leaf(ubyte a) -> ubyte {
+    sub leaf(ubyte a, ubyte b, ubyte c) -> ubyte {
         %asm {{
             nop
         }}
-        return a + 1
+        return a + c + 1
     }
     sub start() {
-        g = leaf(3)
+        g = leaf(3, 4, 5)
     }
     ubyte @shared g
 }
@@ -1170,7 +1173,7 @@ main {
         caller.any { it.startsWith("movem.l  ") && it.endsWith(",-(sp)") } shouldBe true
         caller.any { it.contains("p8_regfile") } shouldBe false
     }
-    test("slice 5: compiler-generated temporaries inside a subroutine are framed already") {
+    test("slice 5: compiler-generated temporaries inside a register-argument subroutine need no frame") {
         // the desugarer of `on ... goto` creates its own auto_heap_value variables; plain
         // scalar ones are ordinary subroutine locals and are framed without any extra work
         val src = """
@@ -1192,13 +1195,11 @@ main {
         val [lines, ir] = compile(src)
         val pick = subAssembly(lines, "p8b_main.p8s_pick")
         val sub = IRFileReader().read(ir).allSubs().first { it.label.endsWith("p8s_pick") }
-        sub.hasFrame shouldBe true
-        // The jump-table dispatch allocates callee-saved registers, so the frame pointer is kept.
+        sub.hasFrame shouldBe false
         sub.framePointerOmitted shouldBe false
-        pick.any { it == "link  a5,#0" } shouldBe true
+        pick.none { it.startsWith("link") || it.startsWith("unlk") } shouldBe true
         pick.any { it.startsWith("movem.l  ") && it.endsWith(",-(sp)") } shouldBe true
-        pick.any { it == "unlk  a5" } shouldBe true
-        pick.any { "(a5)" in it } shouldBe true
+        pick.any { it.startsWith("move.b") && Regex("""\bd0,""").containsMatchIn(it) } shouldBe true
         // the jump table auto-variable keeps static storage on purpose: it is read-only
         // constant data, and framing it would add an initialization store on every call
         ir.contains("auto_heap_value") shouldBe true
@@ -1411,11 +1412,11 @@ main {
     test("stack argument pushes carry the parameter name as a comment") {
         val src = """
 main {
-    sub withp(ubyte first, word second, long third) -> long {
+    sub withp(ubyte pad1, ubyte pad2, ubyte first, word second, long third) -> long {
         return second + third + first
     }
     sub start() {
-        g = lsb(withp(1, 2, 3))
+        g = lsb(withp(0, 0, 1, 2, 3))
     }
     ubyte g
 }
@@ -1541,15 +1542,14 @@ main {
             sub.hasFrame shouldBe true
             subAssembly(lines, subName).any { it.startsWith("link") } shouldBe true
         }
-        // helper allocates a callee-saved register, so the frame pointer is kept
+        // helper's only parameter arrives in d0 and it has no locals, so it needs no frame
         val helper = program.allSubs().first { it.label == "p8b_main.p8s_helper" }
         val helperAsm = subAssembly(lines, "p8b_main.p8s_helper")
-        helper.hasFrame shouldBe true
+        helper.hasFrame shouldBe false
         helper.framePointerOmitted shouldBe false
-        helperAsm.any { it == "link  a5,#0" } shouldBe true
+        helperAsm.none { it.startsWith("link") || it.startsWith("unlk") } shouldBe true
         helperAsm.any { it.startsWith("movem.l  ") && it.endsWith(",-(sp)") } shouldBe true
-        helperAsm.any { it == "unlk  a5" } shouldBe true
-        helperAsm.any { "(a5)" in it } shouldBe true
+        helperAsm.any { it.startsWith("move.b") && Regex("""\bd0,""").containsMatchIn(it) } shouldBe true
     }
 
     test("%option with a non-noframe argument is rejected in a subroutine") {

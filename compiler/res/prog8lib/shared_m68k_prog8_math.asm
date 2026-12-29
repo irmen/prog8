@@ -16,7 +16,7 @@ math._sqrt_ub.value:   ds.b 1
 math._sqrt_ub:
     movem.l d2-d3,-(sp)
     moveq  #0,d1
-    clr.l  d0
+    moveq  #0,d0
     move.b  math._sqrt_ub.value,d0
     beq  .done_ub
     moveq  #4,d2

@@ -75,8 +75,14 @@ internal class VerifyFunctionArgTypes(val program: Program, val options: Compila
     }
 
     override fun visit(decl: VarDecl) {
-        if(options.zeropage==ZeropageType.DONTUSE && decl.zeropage == ZeropageWish.REQUIRE_ZEROPAGE)
-            errors.err("zeropage usage has been disabled by options", decl.position)
+        if(options.zeropage==ZeropageType.DONTUSE && decl.zeropage == ZeropageWish.REQUIRE_ZEROPAGE) {
+            // on targets that have no zeropage at all (m68k, virtual) this is just a warning so that
+            // otherwise portable code still compiles; on 6502 targets the requirement is unsatisfiable
+            if(options.compTarget.cpu.is6502)
+                errors.err("zeropage usage has been disabled by options", decl.position)
+            else
+                errors.warn("@requirezp is redundant on the ${options.compTarget.name} target, it has no zeropage", decl.position)
+        }
 
         super.visit(decl)
     }

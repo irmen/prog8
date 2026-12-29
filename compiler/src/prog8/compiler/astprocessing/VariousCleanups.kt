@@ -175,6 +175,16 @@ internal class VariousCleanups(val program: Program, val errors: IErrorReporter,
                 val value = number.cast(typecast.type.base, typecast.implicit, options.compTarget)
                 if (value.isValid)
                     return listOf(AstReplaceNode(typecast, value.valueOrZero(), parent))
+            } else if(typecast.type.isPointer) {
+                // a numeric literal cast to a (typed) pointer is just the number itself,
+                // in the numeric form of a pointer; NumericLiteral.cast() refuses to do this
+                // folding itself to avoid casting loops elsewhere.
+                val ptrBase = options.compTarget.pointerBaseType
+                val value = number.cast(ptrBase, typecast.implicit, options.compTarget)
+                if(value.isValid)
+                    return listOf(AstReplaceNode(typecast, value.valueOrZero(), parent))
+                errors.err("can only cast uword or long to pointer", typecast.expression.position)
+                return noModifications
             }
         }
 

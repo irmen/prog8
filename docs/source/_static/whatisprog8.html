@@ -289,7 +289,7 @@ repeat {
                         </details>
                         <details class="syntax-detail">
                             <summary>Cleanup and multiple return values</summary>
-                            <p><code>defer</code> runs cleanup on every normal exit from a subroutine. A routine can also return several values for parallel assignment, so the language needs no 'out' parameters or pointers to return more than one value.</p>
+                            <p><code>defer</code> runs cleanup on every exit from a subroutine, and active defers also unwind program-wide when the program exits. A routine can also return several values for parallel assignment, so the language needs no 'out' parameters or pointers to return more than one value.</p>
                             <pre><code>sub read_frame() -> bool, uword {
     ubyte file = open_file()
     defer close_file(file)
@@ -369,14 +369,14 @@ pointer_size = 2</code></pre>
                         </details>
                         <details class="syntax-detail">
                             <summary>What the optimizer does</summary>
-                            <p>Optimization is staged: constant folding, unused-code removal, expression and statement simplification, strength reduction, subroutine inlining, then backend-specific IR or assembly peepholes. M68K also allocates virtual values to hardware registers and spills when needed. For cycle-critical code, inspect the generated assembly and use <code>asmsub</code> to tune only the hot path. Compare builds with <code>-noopt</code> and <code>-compareir</code>.</p>
+                            <p>Optimization is staged: constant folding, unused-code removal, expression and statement simplification, strength reduction, subroutine inlining, local common-subexpression elimination, pointer-indexed memory references, then backend-specific IR or assembly peepholes. M68K also allocates virtual values to hardware registers, coalesces copies and spills when needed. For cycle-critical code, inspect the generated assembly and use <code>asmsub</code> to tune only the hot path. Compare builds with <code>-noopt</code> and <code>-compareir</code>.</p>
                         </details>
                         <details class="syntax-detail">
                             <summary>More current language features</summary>
                             <ul>
-                                <li>Data and layout: the address-of operator, 32-bit <code>long</code>, enums, 2D arrays, unions, named struct-field initializers and memory-mapped struct instances.</li>
+                                <li>Data and layout: the address-of operator, 32-bit <code>long</code>, enums, 2D arrays, unions, named struct-field initializers, memory-mapped struct instances, parenthesized indexed dereferences such as <code>(np[2]^^).field</code>, and 16-bit-indexed or 2D memory-mapped arrays on 6502.</li>
                                 <li>Control flow: <code>continue</code>, <code>in</code> value/range tests, short-circuit logic and if-expressions.</li>
-                                <li>Target tools: <code>@split</code> word arrays, CX16 virtual registers, compile-time <code>%assert</code> and the <code>arena</code> allocator.</li>
+                                <li>Target tools: <code>@split</code> word arrays, CX16 virtual registers, compile-time <code>%assert</code>, the <code>arena</code> allocator and <code>sysargs</code> BASIC SYS argument parsing on C64 and CX16.</li>
                             </ul>
                         </details>
                     </div>
@@ -415,7 +415,7 @@ pointer_size = 2</code></pre>
                                     </tr>
                                     <tr>
                                         <th scope="row">Subroutines</th>
-                                        <td>Multiple return values, multi-assignment, and nested subroutines that read parent variables. On 6502, parameters are static, so calls need no stack-frame setup.</td>
+                                        <td>Multiple return values, multi-assignment, and nested subroutines that read parent variables. On 6502, parameters are static, so calls need no stack-frame setup. On m68k, locals use stack frames and the first arguments pass in registers, so routines can recurse.</td>
                                         <td>Functions return one value; multiple results need structs or output parameters, and calls typically set up a stack frame.</td>
                                     </tr>
                                     <tr>
@@ -425,7 +425,7 @@ pointer_size = 2</code></pre>
                                     </tr>
                                     <tr>
                                         <th scope="row">Data and pointers</th>
-                                        <td>Typed pointers, structs and memory-mapped struct instances describe data and hardware registers with the same syntax.</td>
+                                        <td>Typed pointers, structs, unions and memory-mapped struct instances describe data and hardware registers with the same syntax.</td>
                                         <td>Pointers and structs are available, but hardware access relies on <code>volatile</code> and platform headers.</td>
                                     </tr>
                                 </tbody>
@@ -455,11 +455,11 @@ pointer_size = 2</code></pre>
                     </div>
                     <div class="library-item">
                         <h3>Audio + data</h3>
-                        <p><code>wavfile</code> and <code>adpcm</code> helpers, alongside playback modules adapted to each machine's sound hardware.</p>
+                        <p><code>wavfile</code> and <code>adpcm</code> helpers, the Amiga <code>izx</code> image decoder, alongside playback modules adapted to each machine's sound hardware.</p>
                     </div>
                     <div class="library-item">
                         <h3>System calls</h3>
-                        <p>Use CBM Kernal routines through <code>extsub</code>; AmigaOS modules and custom-chip helpers are covered below.</p>
+                        <p>Use CBM Kernal routines through <code>extsub</code>, parse BASIC <code>SYS</code> arguments with <code>sysargs</code> on C64/CX16; AmigaOS modules, networking bindings and custom-chip helpers are covered below.</p>
                     </div>
                 </div>
                 <p class="target-footnote">See the <a href="https://prog8.readthedocs.io/en/latest/libraries.html">library reference</a> for the per-target module list; some modules exist only on particular machines.</p>
@@ -501,7 +501,7 @@ pointer_size = 2</code></pre>
                             <dt>CPU</dt>
                             <dd>Amiga 500 uses the 68000; Amiga 1200 uses the 68020.</dd>
                             <dt>Memory</dt>
-                            <dd>32-bit pointers and stack frames for ordinary subroutine locals and parameters.</dd>
+                            <dd>32-bit pointers and stack frames for locals; up to two arguments of each kind pass in <code>d0/d1</code>, <code>a0/a1</code> or <code>fp0/fp1</code>, with the rest on the stack.</dd>
                             <dt>Chipset</dt>
                             <dd>Denise, Agnus and Paula have distinct jobs; custom-chip DMA needs data in Chip RAM, not just any Fast RAM.</dd>
                             <dt>Output</dt>
@@ -518,7 +518,7 @@ pointer_size = 2</code></pre>
                         </article>
                         <article class="memory-model">
                             <h4>M68000 family</h4>
-                            <p>Ordinary subroutine locals and parameters live in stack frames, while block-level and shared data remain static. Pointers are 32-bit.</p>
+                            <p>Ordinary subroutine locals live in stack frames, while block-level and shared data remain static. Pointers are 32-bit. Up to two integer, pointer and floating-point arguments are passed in registers; remaining parameters use stack slots.</p>
                         </article>
                     </div>
                 </div>
@@ -566,6 +566,16 @@ pointer_size = 2</code></pre>
                         <li><strong>Program-wide <code>defer</code>.</strong> Deferred cleanup now also runs when the program exits or <code>start()</code> returns.</li>
                         <li><strong>Portable pointers and <code>arena</code>.</strong> The <code>pointer</code> type follows the target's 16-bit or 32-bit width, and <code>arena</code> adds a simple bump allocator.</li>
                         <li><strong>C64 VERA support.</strong> VERA graphics and PSG modules are available to C64 programs, with a VERA-based music example.</li>
+                    </ul>
+                </div>
+                <div class="v14-more">
+                    <h3>New in 14.1 (in development)</h3>
+                    <ul>
+                        <li><strong>Better 6502 memory-mapped arrays.</strong> 16-bit indexes and 2D fixed-address regions up to 65535 bytes, with fast low-byte indexing when the index is known to fit in a byte.</li>
+                        <li><strong>Faster 6502 and IR code.</strong> Constant division/remainder optimization, tighter word multiplication, branch-chain compound conditions, local common-subexpression elimination and pointer-indexed memory references.</li>
+                        <li><strong>M68K register arguments.</strong> Normal subroutine calls pass up to two integer, pointer and floating-point arguments in registers, with smaller and faster generated Amiga code.</li>
+                        <li><strong>New libraries.</strong> <code>sysargs</code> on C64/CX16, Amiga <code>izx</code> image decoding and <code>sockets</code>/<code>usergroup</code> bindings, plus the pure shared <code>floats.parse()</code> on C64/CX16/PET32.</li>
+                        <li><strong>Pointer syntax and checks.</strong> Parenthesized indexed dereferences like <code>(np[2]^^).field</code> work in expressions and assignments; pointer/word mixing on 32-bit targets now requires explicit typecasts.</li>
                     </ul>
                 </div>
             </div>

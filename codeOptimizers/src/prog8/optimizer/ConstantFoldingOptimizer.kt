@@ -575,6 +575,13 @@ class ConstantFoldingOptimizer(private val program: Program, private val errors:
                 return noModifications  // this is handled in the numericalvalue case
             }
             if(!(valueDt istype decl.datatype)) {
+                if (decl.datatype.isPointer) {
+                    // do not cast the value to the pointer's base numeric type here: on 32-bit pointer
+                    // targets that makes the const value a LONG, which the numericalvalue case then
+                    // shrinks back to a byte -> endless loop. The value is re-cast to the pointer base
+                    // type on substitution by IdentifierReference.constValue() instead.
+                    return noModifications
+                }
                 val cast = numval.cast(decl.datatype.base, true, program.target)
                 if (cast.isValid) {
                     return listOf(AstReplaceNode(numval, cast.valueOrZero(), decl))

@@ -440,9 +440,15 @@ modules. Import them the same way as any other library::
     single zero word; after the sample ends Paula loops on that word, so the
     channel falls silent. ``is_playing`` and ``stream_ready`` poll the audio
     interrupt request flag to notice the end, so no interrupt handler is
-    installed. ``set_freqvol()`` takes a sample rate in hertz and converts it
-    to the Paula playback period using the machine's PAL or NTSC chip clock
-    (the other ``set_period()`` variant takes the raw period value directly).
+    installed. Starting audio DMA raises an initial audio interrupt request
+    before the first buffer has ended; ``stream_ready()`` ignores that
+    start-up request, so keep polling it. Code that writes Paula's
+    ``AUDxPT``/``AUDxLEN`` reload registers directly for double buffering
+    should call ``sound.clear_audio_flags()`` after starting DMA before
+    waiting for the first buffer-end request. ``set_freqvol()`` takes a sample
+    rate in hertz and converts it to the Paula playback period using the
+    machine's PAL or NTSC chip clock (the other ``set_period()`` variant takes
+    the raw period value directly).
 
 ``ptplayer``
     ProTracker module (MOD) player: load and play Amiga ProTracker modules via

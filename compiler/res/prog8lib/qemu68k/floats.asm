@@ -48,7 +48,7 @@ floats._tostr:
   moveq   #0,d5                  ; digit counter
 
 .div_loop:
-  clr.l  d1                      ; clear upper 32 bits of 64-bit dividend
+  moveq  #0,d1                   ; clear upper 32 bits of 64-bit dividend
   divu.l  #10,d1:d0              ; D0=quotient, D1=remainder
   move.l  d1,-(sp)               ; push digit onto stack
   addq.l  #1,d5                  ; increment digit count

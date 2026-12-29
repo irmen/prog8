@@ -3,6 +3,7 @@ TODO
 
 Future Things and Ideas
 ^^^^^^^^^^^^^^^^^^^^^^^
+- maybe add language level dynamic memory allocation support like new/delete keywords.
 - extend the ``-gendoc`` command to generate user reference documentation from Markdown docstrings; see ``ideas/markdown-docstrings-and-reference-docs.md`` for the plan.
 - add float support to the configurable compiler targets. Restrictions: just have "cbm-style floats" as an option (to that it can slot into the current float codegen), where "all" you have to specify is the addresses of AYINT and GIVAYF and FADDT and all their friends.
 - Change scoping rules for qualified symbols so that they don't always start from the root but behave like other programming languages (look in local scope first), maybe only when qualified symbol starts with '.' such as: .local.value = 33, or the other way around? i.e. require new syntax to explicitly look up from global scope. That would give a backwards compatible solution. See ideas/scoping-qualified-symbols.md for a brevity-focused exploration (opt-in `.a.b` local-first, `a.b` stays global; `::a.b` reserved for future flip).
@@ -41,6 +42,7 @@ Optimizations
 ^^^^^^^^^^^^^
 - new6502 codegen: use virtual-register liveness or write tracking to remove the retained register-file store when an immediate value is forwarded directly into all arguments of a call.
 - new6502 codegen: implement equivalent optimization ideas as the m68k codegen gained since the register allocator got merged
+- m68k codegen: Free Pascal comparison and candidate techniques (caller-saved registers in the allocator, execution-weight spill costs, spill folding, IR-level CFG passes, remaining m68k peepholes such as M68000 long constant multiply and shift-by-16). See ``ideas/m68k-fpc-codegen-comparison.md``.
 - Compilation speed: try to join multiple modifications in 1 result in the AST processors instead of returning it straight away every time
 - the remaining 6502-specific AST optimizations can't be removed: the old 6502 codegen is still the default backend (``-newcodegen`` is opt-in), so it still depends on them. Revisit once the IR-based 6502 codegen becomes the default.
 - m68k/Amiga dead-code elimination: vasm does not strip unreachable routines from the final HUNK output, and ``IRUnusedCodeRemover`` currently keeps assembly subroutines from library modules conservatively (see its TODO). Improve IR reachability analysis so imported library routines are retained only when reachable from program entry points, inline assembly references, address-taken symbols, or other live routines. Keep the existing conservative fallback for opaque assembly references, and add size-regression tests for examples such as ``lowlevel-timer``.

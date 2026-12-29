@@ -77,7 +77,7 @@ internal fun AsmGen.translateBitwise(insn: IRInstruction) {
 
 private fun AsmGen.andRegisters(dstReg: Int, srcReg: Int, type: IRDataType) {
     val s = dtSuffix(type)
-    directDataPair(dstReg, srcReg, type)?.let { (d, src) ->
+    directDataPair(dstReg, srcReg, type)?.let { [d, src] ->
         emitLine("and$s  $src, $d")
     } ?: run {
         emitLoadD0(srcReg, type)
@@ -123,7 +123,7 @@ private fun AsmGen.andMemory(dstReg: Int, sourceAddress: String, type: IRDataTyp
 
 private fun AsmGen.orRegisters(dstReg: Int, srcReg: Int, type: IRDataType) {
     val s = dtSuffix(type)
-    directDataPair(dstReg, srcReg, type)?.let { (d, src) ->
+    directDataPair(dstReg, srcReg, type)?.let { [d, src] ->
         emitLine("or$s  $src, $d")
     } ?: run {
         emitLoadD0(srcReg, type)
@@ -169,7 +169,7 @@ private fun AsmGen.orMemory(dstReg: Int, sourceAddress: String, type: IRDataType
 
 private fun AsmGen.xorRegisters(dstReg: Int, srcReg: Int, type: IRDataType) {
     val s = dtSuffix(type)
-    directDataPair(dstReg, srcReg, type)?.let { (d, src) ->
+    directDataPair(dstReg, srcReg, type)?.let { [d, src] ->
         emitLine("eor$s  $src, $d")
     } ?: run {
         emitLoadD0(srcReg, type)
@@ -280,6 +280,10 @@ private fun AsmGen.shiftRegister(reg: Int, count: Int, type: IRDataType, isArith
             emitLine("clr.w  $d")
         } else if (count in 1..8) {
             emitLine("$op$s  #$count, $d")
+        } else if (count in 9..15) {
+            // m68k immediate-shift range is 1..8; split 9..15 into two immediate shifts to avoid d1.
+            emitLine("$op$s  #8, $d")
+            emitLine("$op$s  #${count - 8}, $d")
         } else {
             // m68k immediate-shift range is 1..8; larger counts need the count in a data register.
             emitLine("move.w  #$count, $SCRATCH_D1")
@@ -305,6 +309,12 @@ private fun AsmGen.shiftRegister(reg: Int, count: Int, type: IRDataType, isArith
     if (count in 1..8) {
         emitLoadD0(reg, type)
         emitLine("$op$s  #$count, $SCRATCH_D0")
+        emitStoreD0(reg, type)
+    } else if (count in 9..15) {
+        // m68k immediate-shift range is 1..8; split 9..15 into two immediate shifts to avoid d1.
+        emitLoadD0(reg, type)
+        emitLine("$op$s  #8, $SCRATCH_D0")
+        emitLine("$op$s  #${count - 8}, $SCRATCH_D0")
         emitStoreD0(reg, type)
     } else {
         // m68k immediate-shift range is 1..8; for larger counts the count

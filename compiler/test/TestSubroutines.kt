@@ -6,6 +6,7 @@ import io.kotest.engine.spec.tempdir
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.instanceOf
 import prog8.ast.expressions.IdentifierReference
 import prog8.ast.statements.*
@@ -363,6 +364,37 @@ main {
         subStmts.last() shouldBe instanceOf<PtSub>()  // nested func is last
         subStmts.dropLast(1).last() shouldBe instanceOf<PtReturn>()  // this prevents the fallthrough
         subStmts.dropLast(2).last() shouldBe instanceOf<PtFunctionCall>()
+    }
+
+    test("fallthrough guard is only emitted for 6502 targets") {
+        val text = """
+            main {
+                ubyte x
+                sub start() {
+                    x = outer()
+                }
+                sub outer() -> ubyte {
+                    if x == 0 {
+                        foo()
+                        return 1
+                    } else {
+                        foo()
+                        return 2
+                    }
+                    sub foo() {
+                        x = x + 1
+                    }
+                }
+            }"""
+        val c64Dir = tempdir().toPath()
+        compileText(C64Target(), false, text, c64Dir, writeAssembly = true, assemble = false).shouldNotBeNull()
+        val c64Asm = c64Dir.toFile().listFiles { it.name.endsWith(".asm") }!!.single().readText()
+        c64Asm shouldContain "fallthrough guard"
+
+        val amigaDir = tempdir().toPath()
+        compileText(Amiga500Target(), false, text, amigaDir, writeAssembly = true, assemble = false).shouldNotBeNull()
+        val amigaAsm = amigaDir.toFile().listFiles { it.name.endsWith(".asm") }!!.single().readText()
+        amigaAsm shouldNotContain "fallthrough guard"
     }
 
     test("multi-value returns from regular (non-asmsub) subroutines") {

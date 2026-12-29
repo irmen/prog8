@@ -242,8 +242,11 @@ main {
             return 0
         remaining -= got
         pad_14bit_chunk(set, frames)
-        clear_audio_flags()
+        sound.clear_audio_flags()
         start_14bit(set, (frames+1)/2, period)
+        ; starting DMA requests an immediate audio interrupt; clear it so the
+        ; first wait_audio_flag() waits for the end of the first chunk
+        sound.clear_audio_flags()
         total_frames += frames as long
         set = 1
         frames, got = fill_14bit_chunk(file, set, remaining, is_adpcm)
@@ -424,10 +427,6 @@ main {
         }
     }
 
-    sub clear_audio_flags() {
-        custom.INTREQ = custom.INTF_AUD0 | custom.INTF_AUD1 | custom.INTF_AUD2 | custom.INTF_AUD3
-    }
-
     sub wait_audio_flag() -> bool {
         ; wait until the current Paula buffer ends (channel 0 flag); the other
         ; channels run the same length/period and end with it. False on ctrl+C.
@@ -436,7 +435,7 @@ main {
                 return false
             sys.waitvsync()
         }
-        clear_audio_flags()
+        sound.clear_audio_flags()
         return true
     }
 

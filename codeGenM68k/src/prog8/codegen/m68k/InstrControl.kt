@@ -97,8 +97,7 @@ internal fun AsmGen.translateControl(insn: IRInstruction, forwardedImmediateCall
                 }
 
                 invalidateD0Cache()
-                for(arg in callSite.arguments)
-                    translateArgument(arg)
+                emitCallArguments(callSite)
                 if(amigaTarget.name!=null) {
                     emitLine("jsr  ${amigaTarget.name}(a6)")    // do the actual call (symbolic ref)
                 } else {
@@ -901,14 +900,13 @@ private fun AsmGen.scheduleHardwareRegisterMoves(moves: List<HardwareRegisterMov
     }
 }
 
-private fun AsmGen.translateCall(fnLabel: String, callSite: CallSite, forwardedImmediateCall: ImmediateCallOptimization? = null) {
-    if (fnLabel == "sys.memcopy" && emitInlineMemcopyCall(callSite, forwardedImmediateCall))
-        return
-
+private fun AsmGen.emitCallArguments(
+    callSite: CallSite,
+    fnLabel: String? = null,
+    forwardedImmediateCall: ImmediateCallOptimization? = null,
+    paramNameFor: (Int) -> String? = { null }
+) {
     // Emit non-constant arguments first, then constant immediates just before the call to avoid clobbering.
-    val paramNames = program.allSubs().find { it.label == fnLabel }?.parameters?.map { it.name } ?: emptyList()
-    fun paramNameFor(index: Int): String? =
-        paramNames.getOrNull(index)?.substringAfterLast('.')?.removePrefix("p8v_")
     val forwardedRegs = forwardedImmediateCall?.loads?.keys ?: emptySet()
     fun slotTargetReg(arg: CallArgument): String? {
         val slot = (arg.location as? CallLocation.HardwareRegister)?.slot ?: return null
@@ -986,6 +984,16 @@ private fun AsmGen.translateCall(fnLabel: String, callSite: CallSite, forwardedI
         if (arg.source !is RegisterCallSource || arg.registerSource.register !in forwardedRegs) continue
         translateArgument(arg, fnLabel, forwardedImmediateCall, paramNameFor(index), index)
     }
+}
+
+private fun AsmGen.translateCall(fnLabel: String, callSite: CallSite, forwardedImmediateCall: ImmediateCallOptimization? = null) {
+    if (fnLabel == "sys.memcopy" && emitInlineMemcopyCall(callSite, forwardedImmediateCall))
+        return
+
+    val paramNames = program.allSubs().find { it.label == fnLabel }?.parameters?.map { it.name } ?: emptyList()
+    fun paramNameFor(index: Int): String? =
+        paramNames.getOrNull(index)?.substringAfterLast('.')?.removePrefix("p8v_")
+    emitCallArguments(callSite, fnLabel, forwardedImmediateCall, ::paramNameFor)
 
     // Check if this call targets an inline asmsub — emit its body directly instead of jsr
     val inlineTarget = program.allAsmSubs().find { it.label == fnLabel && it.isInline }

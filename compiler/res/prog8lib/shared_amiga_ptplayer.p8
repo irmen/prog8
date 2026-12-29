@@ -39,7 +39,7 @@ ptplayer {
         %asm {{
             lea  $dff000,a6
             sub.l  a1,a1    ;; assume sample data is always inside the module
-            clr.l  d0       ;; start at beginning
+            moveq  #0,d0    ;; start at beginning
             bsr  _mt_init
             ;; reset note-trigger detection state
             lea  vu_prevstarts(pc),a0

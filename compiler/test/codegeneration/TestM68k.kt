@@ -14,6 +14,13 @@ class TestM68k : FunSpec({
 
     val outputDir = tempdir().toPath()
 
+    fun subAsm(asm: String, label: String): List<String> {
+        val start = asm.indexOf("; ---- Subroutine: $label")
+        val end = asm.indexOf("; End of subroutine: $label")
+        check(start >= 0 && end > start) { "missing subroutine $label in assembly" }
+        return asm.substring(start, end).lines().map { it.substringBefore(';').trim() }
+    }
+
     test("void subroutine returning the result of a void function call compiles") {
         // Regression test: "return voidfunc(args)" inside a void subroutine is valid Prog8.
         // The optimizer only rewrites this to "voidfunc(args); return" when it can inline the
@@ -862,9 +869,13 @@ main {
             lines.count { it == "move.l  a5,-(sp)" } shouldBe 1
             lines.count { it == "move.l  (sp)+,a5" } shouldBe 1
         }
-        // its Prog8 caller and everything above it keep their stack frames
+        // its Prog8 caller passes both parameters in registers and has no locals, so it needs no frame
         asm.contains("; ---- Subroutine: p8b_adpcm.p8s_decode_block_stereo ----") shouldBe true
-        asm.contains("link  a5,#") shouldBe true
+        val stereo = asm.substring(
+            asm.indexOf("p8b_adpcm.p8s_decode_block_stereo:"),
+            asm.indexOf("; End of subroutine: p8b_adpcm.p8s_decode_block_stereo")
+        )
+        stereo.lines().none { it.trim().startsWith("link  a5") } shouldBe true
     }
 
     test("containment check on arrays larger than 255 elements uses word-length counter") {
@@ -952,5 +963,88 @@ main {
 """
         compileText(Amiga500Target(), optimize = false, src, outputDir, writeAssembly = true, assemble = false) shouldNotBe null
         compileText(Amiga500Target(), optimize = true, src, outputDir, writeAssembly = true, assemble = false) shouldNotBe null
+    }
+
+    test("register argument passing uses d0/d1 and a0/a1 with remaining arguments on the stack") {
+        val src = $$"""
+main {
+    sub add2(ubyte a, ubyte b) -> ubyte { return a + b }
+    sub mix4(ubyte a, ubyte b, ubyte c, ubyte d) -> ubyte { return a + b + c + d }
+    sub ptrs(^^ubyte p, ^^ubyte q, ^^ubyte r) -> ubyte { return p[0] + q[0] + r[0] }
+    sub start() {
+        ubyte x = add2(1, 2)
+        ubyte y = mix4(1, 2, 3, 4)
+        ^^ubyte p = $c000
+        ^^ubyte q = $c001
+        ^^ubyte r = $c002
+        ubyte z = ptrs(p, q, r)
+        if x + y + z == 0
+            x = 1
+    }
+}
+"""
+        val result = compileText(Amiga500Target(), optimize = false, src, outputDir, writeAssembly = true, assemble = false)
+        result shouldNotBe null
+        val asm = result!!.compilationOptions.outputDir.resolve("${result.compilerAst.name}.asm").toFile().readText()
+
+        val add2 = subAsm(asm, "p8b_main.p8s_add2")
+        add2.none { it.startsWith("link ") || it.startsWith("unlk") } shouldBe true
+        add2.any { it.startsWith("move") && Regex("""\bd0,""").containsMatchIn(it) } shouldBe true
+        add2.any { it.startsWith("move") && Regex("""\bd1,""").containsMatchIn(it) } shouldBe true
+
+        val mix4 = subAsm(asm, "p8b_main.p8s_mix4")
+        mix4.any { it == "link  a5,#0" } shouldBe true
+        mix4.any { it.contains("10(a5)") } shouldBe true
+        mix4.any { it.contains("8(a5)") } shouldBe true
+        mix4.any { it.startsWith("move") && Regex("""\bd0,""").containsMatchIn(it) } shouldBe true
+        mix4.any { it.startsWith("move") && Regex("""\bd1,""").containsMatchIn(it) } shouldBe true
+
+        val ptrs = subAsm(asm, "p8b_main.p8s_ptrs")
+        ptrs.any { it.startsWith("move") && Regex("""\ba0,""").containsMatchIn(it) } shouldBe true
+        ptrs.any { it.startsWith("move") && Regex("""\ba1,""").containsMatchIn(it) } shouldBe true
+        ptrs.any { it.contains("8(a5)") } shouldBe true
+        ptrs.none { it.contains("10(a5)") || it.contains("12(a5)") } shouldBe true
+
+        val start = subAsm(asm, "p8b_main.p8s_start")
+        start.count { it.contains(",-(sp)") && !it.startsWith("movem") } shouldBe 3   // c/d of mix4 and r of ptrs
+        start.count { it == "addq.l  #4,sp" } shouldBe 2
+        start.any { it == "moveq  #1,d0" } shouldBe true
+        start.any { it == "moveq  #2,d1" } shouldBe true
+        start.any { it.startsWith("movea.l") && it.endsWith(",a0") } shouldBe true
+        start.any { it.startsWith("movea.l") && it.endsWith(",a1") } shouldBe true
+    }
+
+    test("register argument passing uses fp0/fp1 with remaining float arguments on the stack") {
+        val src = """
+%option enable_floats
+main {
+    sub floats(float a, float b, float c) -> float {
+        return a + b + c
+    }
+    sub start() {
+        float a = 1.5
+        float b = 2.5
+        float c = 3.0
+        float r = floats(a, b, c)
+        if r < 0.0
+            r = 0.0
+    }
+}
+"""
+        val result = compileText(Amiga500Target(), optimize = false, src, outputDir, writeAssembly = true, assemble = false)
+        result shouldNotBe null
+        val asm = result!!.compilationOptions.outputDir.resolve("${result.compilerAst.name}.asm").toFile().readText()
+
+        val floats = subAsm(asm, "p8b_main.p8s_floats")
+        floats.any { Regex("""fmove(?:\.s)?\s+fp0,""").containsMatchIn(it) } shouldBe true
+        floats.any { Regex("""fmove(?:\.s)?\s+fp1,""").containsMatchIn(it) } shouldBe true
+        floats.any { it.contains("8(a5)") } shouldBe true
+        floats.none { it.contains("10(a5)") || it.contains("12(a5)") } shouldBe true
+
+        val start = subAsm(asm, "p8b_main.p8s_start")
+        start.any { it.startsWith("fmove") && it.endsWith(",fp0") } shouldBe true
+        start.any { it.startsWith("fmove") && it.endsWith(",fp1") } shouldBe true
+        start.count { it.startsWith("fmove.s") && it.contains(",-(sp)") } shouldBe 1
+        start.any { it == "addq.l  #4,sp" } shouldBe true
     }
 })

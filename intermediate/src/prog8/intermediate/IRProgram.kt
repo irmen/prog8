@@ -248,7 +248,7 @@ class IRProgram(val name: String,
                 is IRLoopChunk -> {
                     chunk.next = next
                     // link body chunks sequentially (internal); last body chunk's next stays null (loop back-edge emitted by backend)
-                    chunk.body.withIndex().forEach { (idx, bodyChunk) ->
+                    chunk.body.withIndex().forEach { [idx, bodyChunk] ->
                         val nextBody = if(idx < chunk.body.size - 1) chunk.body[idx+1] else null
                         linkBaseChunk(bodyChunk, nextBody)
                     }
@@ -276,7 +276,7 @@ class IRProgram(val name: String,
         }
 
         fun linkSubroutineChunks(sub: IRSubroutine) {
-            sub.chunks.withIndex().forEach { (index, chunk) ->
+            sub.chunks.withIndex().forEach { [index, chunk] ->
                 val next = if(index < sub.chunks.size - 1) sub.chunks[index + 1] else null
                 linkBaseChunk(chunk, next)
             }
@@ -358,17 +358,17 @@ class IRProgram(val name: String,
         val regsTypes = mutableMapOf<VirtualRegister, IRDataType>()
 
         fun addUsed(usedRegisters: RegistersUsed, child: IIRBlockElement) {
-            usedRegisters.readRegs.forEach{ (reg, count) -> readRegsCounts[reg] = readRegsCounts.getValue(reg) + count }
-            usedRegisters.writeRegs.forEach{ (reg, count) -> writeRegsCounts[reg] = writeRegsCounts.getValue(reg) + count }
+            usedRegisters.readRegs.forEach{ [reg, count] -> readRegsCounts[reg] = readRegsCounts.getValue(reg) + count }
+            usedRegisters.writeRegs.forEach{ [reg, count] -> writeRegsCounts[reg] = writeRegsCounts.getValue(reg) + count }
         if(permissive) {
             // After register packing, the same slot number may be used with different types
             // in different subroutines (the packer's globalSlotTypes mechanism ensures type
             // consistency within each subroutine). Use putIfAbsent for cross-subroutine types.
-            usedRegisters.regsTypes.forEach{ (reg, type) ->
+            usedRegisters.regsTypes.forEach{ [reg, type] ->
                 regsTypes.putIfAbsent(reg, type)
             }
         } else {
-                usedRegisters.regsTypes.forEach{ (reg, type) ->
+                usedRegisters.regsTypes.forEach{ [reg, type] ->
                     val existingType = regsTypes[reg]
                     if (existingType!=null) {
                         if (existingType != type) {
@@ -430,7 +430,7 @@ class IRProgram(val name: String,
                 if(asmchunk.isIR) chunkReplacementsInBlock += asmchunk to convert(asmchunk)
                 // non-IR asm cannot be converted
             }
-            chunkReplacementsInBlock.reversed().forEach { (old, new) ->
+            chunkReplacementsInBlock.reversed().forEach { [old, new] ->
                 val index = block.children.indexOf(old)
                 block.children.removeAt(index)
                 new.reversed().forEach { block.children.add(index, it) }
@@ -444,7 +444,7 @@ class IRProgram(val name: String,
                     // non-IR asm cannot be converted
                 }
 
-                chunkReplacementsInSub.reversed().forEach { (old, new) ->
+                chunkReplacementsInSub.reversed().forEach { [old, new] ->
                     val index = sub.chunks.indexOf(old)
                     sub.chunks.removeAt(index)
                     new.reversed().forEach { sub.chunks.add(index, it) }
@@ -457,7 +457,7 @@ class IRProgram(val name: String,
                 loop.body.filterIsInstance<IRInlineAsmChunk>().forEach { asmchunk ->
                     if(asmchunk.isIR) replacements += asmchunk to convert(asmchunk)
                 }
-                replacements.reversed().forEach { (old, new) ->
+                replacements.reversed().forEach { [old, new] ->
                     val index = loop.body.indexOf(old)
                     loop.body.removeAt(index)
                     new.reversed().forEach { loop.body.add(index, it) }
@@ -481,7 +481,7 @@ class IRProgram(val name: String,
         fun split(chunk: IRCodeChunk, parent: IRBlock, chunkIndex: Int) {
             if (chunk.isJumpTable)
                 return  // a jump table is ABI structure, not ordinary SSA code
-            chunk.instructions.withIndex().forEach { (index, instr) ->
+            chunk.instructions.withIndex().forEach { [index, instr] ->
                 if(instr.opcode in OpcodesThatEndSSAblock) {
                     if(instr !== chunk.instructions.last()) {
                         // to be a proper SSA basic block, this instruction has to be the last one in the block.
@@ -495,7 +495,7 @@ class IRProgram(val name: String,
         fun split(chunk: IRCodeChunk, parent: IRSubroutine, chunkIndex: Int) {
             if (chunk.isJumpTable)
                 return  // a jump table is ABI structure, not ordinary SSA code
-            chunk.instructions.withIndex().forEach { (index, instr) ->
+            chunk.instructions.withIndex().forEach { [index, instr] ->
                 if(instr.opcode in OpcodesThatEndSSAblock) {
                     if(instr !== chunk.instructions.last()) {
                         // to be a proper SSA basic block, this instruction has to be the last one in the block.
@@ -507,10 +507,10 @@ class IRProgram(val name: String,
         }
 
         this.blocks.forEach { block ->
-            block.children.withIndex().forEach { (index, child) ->
+            block.children.withIndex().forEach { [index, child] ->
                 when(child) {
                     is IRCodeChunk -> split(child, block, index)
-                    is IRSubroutine -> child.chunks.withIndex().forEach { (index2, chunk) ->
+                    is IRSubroutine -> child.chunks.withIndex().forEach { [index2, chunk] ->
                         if(chunk is IRCodeChunk)
                             split(chunk, child, index2)
                     }
@@ -612,10 +612,10 @@ class IRSubroutine(
      *  convention (typically because it manipulates the machine stack itself) and is exempt
      *  from the re-entrancy check */
     val noframe: Boolean = false,
-    /** set by the M68K backend when a frameless subroutine (no locals/spills, stack args only,
-     *  no callee-saved registers, no hand-written A5 references) omits the link/unlk pair and
-     *  addresses its incoming arguments relative to SP instead of A5. Backend-only; never set by
-     *  the IR reader for cross-target use. */
+    /** set by the M68K backend when a frameless subroutine (no locals/spills, stack-passed args
+     *  present, no callee-saved registers, no hand-written A5 references) omits the link/unlk pair
+     *  and addresses its incoming stack arguments relative to SP instead of A5. Backend-only; never
+     *  set by the IR reader for cross-target use. */
     var framePointerOmitted: Boolean = false): IIRBlockElement {
 
     class IRParam(val name: String, val dt: DataType)
@@ -800,9 +800,9 @@ class IRLoopChunk(label: String, val trip: Int, val body: MutableList<IRCodeChun
         val regsTypes = mutableMapOf<VirtualRegister, IRDataType>()
         body.forEach { chunk ->
             val used = chunk.usedRegisters()
-            used.readRegs.forEach { (reg, count) -> readRegsCounts[reg] = readRegsCounts.getValue(reg) + count }
-            used.writeRegs.forEach { (reg, count) -> writeRegsCounts[reg] = writeRegsCounts.getValue(reg) + count }
-            used.regsTypes.forEach { (reg, type) -> regsTypes.putIfAbsent(reg, type) }
+            used.readRegs.forEach { [reg, count] -> readRegsCounts[reg] = readRegsCounts.getValue(reg) + count }
+            used.writeRegs.forEach { [reg, count] -> writeRegsCounts[reg] = writeRegsCounts.getValue(reg) + count }
+            used.regsTypes.forEach { [reg, type] -> regsTypes.putIfAbsent(reg, type) }
         }
         return RegistersUsed(readRegsCounts, writeRegsCounts, regsTypes)
     }
@@ -858,7 +858,7 @@ class RegistersUsed(
     val intRegsTypes: Map<RegisterNum, IRDataType> get() = regsTypes.filterKeys { it is VirtualRegister.IntReg }.mapKeys { it.key.number }
 
     fun validate(allowed: Map<VirtualRegister, IRDataType>, chunk: IRCodeChunkBase?) {
-        for((reg, type) in regsTypes) {
+        for([reg, type] in regsTypes) {
             val allowedType = allowed[reg]
 // can't do this check because %ir {{ .. }} segments may contain registers that the compiler doesn't know about yet.
 //            if(allowedType==null)

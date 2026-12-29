@@ -190,6 +190,23 @@ class TestStackFrameEmission : FunSpec({
         smallLines.any { it == "addq.l  #2,sp" } shouldBe true
     }
 
+    test("hardware-register and stack arguments mix without pushing register arguments") {
+        val calls = listOf(
+            IRInstructions.call(CallSite(
+                target = CallTarget.Direct(CodeReference.Label("test.sub")),
+                arguments = listOf(
+                    Calls.argument(1, IRDataType.WORD, CallLocation.HardwareRegister(CallingConventionSlot(10))),
+                    Calls.argument(2, IRDataType.WORD, CallLocation.FrameSlot(8))
+                )
+            )),
+            IRInstructions.simple(Opcode.RETURN)
+        )
+        val lines = generateAsmWithIncoming(0, calls, incomingSize = 2, subLabel = "test.caller")
+        lines.count { it.contains(",-(sp)") } shouldBe 1
+        lines.any { it.startsWith("move.w") && it.endsWith(",d0") } shouldBe true
+        lines.any { it == "addq.l  #2,sp" } shouldBe true
+    }
+
     test("status-flag results use CCR-preserving cleanup") {
         val calls = listOf(
             IRInstructions.call(CallSite(

@@ -87,6 +87,7 @@ Major breaking changes that require code modifications when upgrading:
 - **v12.2**: ``swap()`` is now a statement (not a function), ``math.crc16()`` and ``math.crc16_start()`` require new parameters, ``private`` is now a reserved keyword
 - **v12.3**: Deterministic module search order, filesystem priority over internal resources
 - **v14.0**: ``list`` module renamed to ``lists``, ``-expericodegen`` option renamed to ``-newcodegen``, virtual target VM switched to 32-bit registers, CX16 ``psg2`` module renamed to ``psg`` (the old deprecated ``psg`` module was removed)
+- **v14.1**: On 32-bit pointer targets (``m68k`` and ``virtual``), implicit pointer-to-``uword`` narrowing and pointer/``uword`` comparisons now require explicit typecasts
 
 
 2019 - Early Development
@@ -288,6 +289,10 @@ Major breaking changes that require code modifications when upgrading:
     - **Signed ``divmod()`` and signed remainder ``%`` on the 6502 targets** - ``byte`` and ``word`` operands were previously rejected by the 6502 backends. Division now truncates toward zero and the remainder takes the sign of the dividend, the same as on the virtual and m68k targets. Covers both the classic and the new 6502 code generator.
     - **Remainder operator ``%`` on ``long`` values on the 6502 targets** - previously rejected by the classic code generator and unsupported by the new one. The ``%=`` operator on ``long`` values also returned the wrong sign for negative dividends (the magnitude of the remainder); that is fixed too.
     - **Endian helpers** - ``sys.bswap16``/``bswap32``, ``sys.read_le_uword``/``read_be_uword``/``read_le_long``/``read_be_long`` and ``sys.bswap16_array``/``bswap32_array`` for file and network code that needs an explicit byte order. The m68k versions are hand-written assembly.
+    - **6502 memory-mapped array improvements** - memory-mapped arrays now support 16-bit indexes and 2D fixed-address regions up to 65535 bytes; word indexes use the fast absolute-indexed path when the index is known to fit in a byte.
+    - **Code generation improvements** - optimized 6502 division/remainder by constants, word multiplication, branch-chain compound conditions and absolute addressing for direct struct-instance field assignments; local common-subexpression elimination, pointer-indexed memory references, pre-decrement pointer load/store operations and redundant repeated-load removal; on M68K, normal subroutine arguments are passed in registers (up to two integer, pointer and float arguments), constant stack arguments are pushed directly, and improved peepholes and allocator copy coalescing make the generated Amiga code smaller and faster.
+    - **New libraries** - ``sysargs`` for parsing BASIC ``SYS`` arguments on CX16 and C64; the Amiga ``izx`` image decoder, ``sockets`` and ``usergroup`` bindings; and a shared pure ``floats.parse()`` for CX16, C64 and PET32 that no longer depends on BASIC's ``VAL_1`` or ``FREADSTR`` or the BASIC string heap.
+    - **Parenthesized indexed pointer dereferences** - explicit indexed dereference bases can be parenthesized for field access and assignment, for example ``(np[2]^^).field = 9999`` and ``(np[2]^^).s[0]``.
 
 
 *This document summarizes major and minor releases. Bugfix releases (e.g., v12.0.1, v12.1.1) are omitted for brevity.*
