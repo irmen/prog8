@@ -770,58 +770,7 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
                         translateInstruction(insn, chunk.instructions.getOrNull(index + 1))
                     }
                 }
-                is IRLoopChunk -> {
-                    // nested loop inside nested sub: emit inline handling via labels and Y
-                    val label = chunk.label!!
-                    val tripVal = if(chunk.trip==256) 0 else chunk.trip
-                    emitRaw("    ldy  #$tripVal")
-                    emitRaw("    $label:")
-                    for(bodyChunk in chunk.body) {
-                        when(bodyChunk) {
-                            is IRCodeChunk -> {
-                                val cl2 = bodyChunk.label
-                                if(cl2!=null && cl2!=label) emitRaw("    $cl2:")
-                                emitRaw("    tya        ; save loop counter Y")
-                                emitRaw("    pha")
-                                for(index in bodyChunk.instructions.indices) {
-                                    val insn = bodyChunk.instructions[index]
-                                    emitRaw("        ; $insn")
-                                    translateInstruction(insn, bodyChunk.instructions.getOrNull(index + 1))
-                                }
-                                emitRaw("    pla")
-                                emitRaw("    tay        ; restore loop counter Y")
-                            }
-                            is IRLoopChunk -> {
-                                // deep nesting: recurse via same handling (simplified)
-                                emitRaw("    ; nested loop ${bodyChunk.label} trip ${bodyChunk.trip}")
-                                val innerLabel = bodyChunk.label!!
-                                val innerTrip = if(bodyChunk.trip==256) 0 else bodyChunk.trip
-                                emitRaw("    tya")
-                                emitRaw("    pha")
-                                emitRaw("    ldy  #$innerTrip")
-                                emitRaw("    $innerLabel:")
-                                for(innerBody in bodyChunk.body) if(innerBody is IRCodeChunk) {
-                                    emitRaw("    tya        ; save outer loop counter Y")
-                                    emitRaw("    pha")
-                                    for(index in innerBody.instructions.indices){
-                                        val insn = innerBody.instructions[index]
-                                        emitRaw("        ; $insn")
-                                        translateInstruction(insn, innerBody.instructions.getOrNull(index + 1))
-                                    }
-                                    emitRaw("    pla")
-                                    emitRaw("    tay        ; restore outer loop counter Y")
-                                }
-                                emitRaw("    dey")
-                                emitRaw("    bne  $innerLabel")
-                                emitRaw("    pla")
-                                emitRaw("    tay")
-                            }
-                            else -> {}
-                        }
-                    }
-                    emitRaw("    dey")
-                    emitRaw("    bne  $label")
-                }
+                is IRLoopChunk -> translateLoopChunk(chunk)
                 is IRInlineAsmChunk -> {
                     val cl = chunk.label
                     if (cl != null && cl != sub.label) emitRaw("    $cl:")
@@ -863,6 +812,10 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
     }
 
     private fun translateLoopChunk(loop: IRLoopChunk) {
+        if(loop.trip > 256) {
+            translateWordLoopChunk(loop)
+            return
+        }
         val label = loop.label!!
         val needsSave = loopNestingDepth > 0
         if(needsSave) {
@@ -870,11 +823,6 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
             emitLine("pha")
         }
         val tripVal = if(loop.trip==256) 0 else loop.trip
-        // trip >256 should not occur on 6502 due to AstChecker; but handle truncated
-        if(loop.trip>256) {
-            // fallback: use WORD counter via p8_regfile? For now emit warning and truncate
-            emitRaw("; WARNING: loop trip ${loop.trip} >256 truncated to byte for 6502")
-        }
         emitLine("ldy  #$tripVal")
         emitLabel(label)
         loopNestingDepth++
@@ -882,6 +830,61 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
         // would otherwise skip a per-chunk restore and leave the loop counter and stack corrupted.
         emitLine("tya", "save loop counter Y")
         emitLine("pha")
+        emitLoopBody(loop, label)
+        emitLine("pla")
+        emitLine("tay", "restore loop counter Y")
+        loopNestingDepth--
+        emitLine("dey")
+        emitLine("bne  $label")
+        if(needsSave) {
+            emitLine("pla")
+            emitLine("tay")
+        }
+    }
+
+    private fun translateWordLoopChunk(loop: IRLoopChunk) {
+        val label = loop.label!!
+        val needsSave = loopNestingDepth > 0
+        if(needsSave) {
+            emitLine("txa")
+            emitLine("pha")
+            emitLine("tya")
+            emitLine("pha")
+        }
+        val tripVal = if(loop.trip==65536) 0 else loop.trip
+        emitLine("ldx  #${tripVal shr 8}")
+        emitLine("ldy  #${tripVal and 0xff}")
+        emitLabel(label)
+        loopNestingDepth++
+        emitLine("txa", "save loop counter X")
+        emitLine("pha")
+        emitLine("tya", "save loop counter Y")
+        emitLine("pha")
+        emitLoopBody(loop, label)
+        emitLine("pla")
+        emitLine("tay", "restore loop counter Y")
+        emitLine("pla")
+        emitLine("tax", "restore loop counter X")
+        loopNestingDepth--
+        val noHiDecLabel = makeLabel("loop_nohi")
+        emitLine("dey")
+        emitLine("cpy  #\$ff")
+        emitLine("bne  $noHiDecLabel")
+        emitLine("dex")
+        emitLabel(noHiDecLabel)
+        emitLine("cpy  #0")
+        emitLine("bne  $label")
+        emitLine("cpx  #0")
+        emitLine("bne  $label")
+        if(needsSave) {
+            emitLine("pla")
+            emitLine("tay")
+            emitLine("pla")
+            emitLine("tax")
+        }
+    }
+
+    private fun emitLoopBody(loop: IRLoopChunk, label: String) {
         for(chunk in loop.body) {
             when(chunk) {
                 is IRCodeChunk -> {
@@ -901,15 +904,6 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
                     emitInlineBinaryData(chunk)
                 }
             }
-        }
-        emitLine("pla")
-        emitLine("tay", "restore loop counter Y")
-        loopNestingDepth--
-        emitLine("dey")
-        emitLine("bne  $label")
-        if(needsSave) {
-            emitLine("pla")
-            emitLine("tay")
         }
     }
 

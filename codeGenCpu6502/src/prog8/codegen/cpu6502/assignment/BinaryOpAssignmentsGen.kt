@@ -489,9 +489,6 @@ internal class BinaryOpAssignmentsGen(
                 else -> return false
             }
         } else {
-            if(!expr.right.type.isFloat && (value==0 || value==1))
-                throw AssemblyError("multiplication by 0 or 1 should not happen ${expr.position}")
-
             when {
                 expr.type.isByte -> {
                     assignmentAsmGen.assignExpressionToRegister(expr.left, RegisterOrPair.A, expr.type.isSigned)

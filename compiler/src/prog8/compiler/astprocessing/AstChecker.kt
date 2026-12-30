@@ -814,9 +814,10 @@ internal class AstChecker(private val program: Program,
         val iterations = repeatLoop.iterations?.constValue(program)
         if (iterations != null) {
             require(floor(iterations.number)==iterations.number)
-            if (iterations.number.toInt() > 65536) 
-                if(!options.compTarget.cpu.is68k)
-                    errors.warn("repeat using a long counter could be very slow", iterations.position)
+            if (iterations.number < 0.0)
+                errors.err("repeat count cannot be negative", iterations.position)
+            else if (iterations.number > 65536.0 && !options.compTarget.cpu.is68k)
+                errors.warn("repeat using a long counter could be very slow", iterations.position)
         }
         
         if(repeatLoop.iterations?.inferType(program)?.isLong==true) {
@@ -1025,6 +1026,22 @@ internal class AstChecker(private val program: Program,
             else
                 checkRomTarget(assignTarget)
         }
+    }
+
+    override fun visit(swap: Swap) {
+        super.visit(swap)
+        val left = swap.t1.inferType(program)
+        val right = swap.t2.inferType(program)
+        if(!left.isKnown || !right.isKnown)
+            return
+        val leftDt = left.getOrUndef()
+        val rightDt = right.getOrUndef()
+        if(leftDt.isString || rightDt.isString)
+            errors.err("cannot swap string values", swap.position)
+        else if(leftDt != rightDt)
+            errors.err("swap operands must have the same type, got $leftDt and $rightDt", swap.position)
+        else if(!(leftDt.isNumericOrBool || leftDt.isPointer || leftDt.isStructInstance))
+            errors.err("cannot swap values of type $leftDt", swap.position)
     }
 
     override fun visit(addressOf: AddressOf) {

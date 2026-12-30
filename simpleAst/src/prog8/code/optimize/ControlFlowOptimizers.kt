@@ -37,7 +37,7 @@ internal object ControlFlowOptimizers {
         }
 
         var changes = 0
-        for ((node, takeTrue, parent) in toOptimize) {
+        for ([node, takeTrue, parent] in toOptimize) {
             val index = parent.children.indexOf(node)
             if (index == -1) continue
 
@@ -73,7 +73,7 @@ internal object ControlFlowOptimizers {
         }
 
         var changes = 0
-        for ((node, selected) in toOptimize) {
+        for ([node, selected] in toOptimize) {
             val parent = node.parent
             val index = parent.children.indexOf(node)
             if (index == -1) continue

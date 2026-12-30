@@ -1275,6 +1275,32 @@ main {
         compileResult!!.simulate()
     }
 
+    test("if_* branch with empty true body and non-empty else body compiles on classic 6502") {
+        val conditions = listOf(
+            "if_cs", "if_cc", "if_vs", "if_vc", "if_eq", "if_z",
+            "if_ne", "if_nz", "if_pl", "if_pos", "if_mi", "if_neg"
+        )
+        for (condition in conditions) {
+            val src = """
+                main {
+                    sub start() {
+                        ubyte @shared x
+                        $condition {
+                        } else {
+                            x = 1
+                        }
+                    }
+                }"""
+            for (target in listOf(C64Target(), Cx16Target())) {
+                for (optimize in listOf(false, true)) {
+                    withClue("$condition target=${target.name} optimize=$optimize") {
+                        compileText(target, optimize, src, outputDir, writeAssembly = true) shouldNotBe null
+                    }
+                }
+            }
+        }
+    }
+
     test("pointer assignment to array element in 6502 backend") {
         val src = """
             %option no_sysinit

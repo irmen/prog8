@@ -2151,6 +2151,115 @@ class TestExecution6502 : FunSpec({
         val machine = result.simulate(maxCycles = 20000000)
         machine.assertMemory(0x0340, 0)
     }
+
+    test("multiplication by constant 0 or 1 with -noopt gives correct results") {
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+            main {
+                &ubyte poweroff = $f203
+                &ubyte byte0 = $02
+                &ubyte byte1 = $03
+                &uword word0 = $04
+                &uword word1 = $06
+                &long long0 = $08
+                &long long1 = $0c
+                ubyte @shared y = 7
+                uword @shared wy = 1000
+                long @shared ly = 100000
+
+                sub start() {
+                    ubyte b
+                    uword w
+                    long l
+                    b = y * 0
+                    byte0 = b
+                    b = y * 1
+                    byte1 = b
+                    w = wy * 0
+                    word0 = w
+                    w = wy * 1
+                    word1 = w
+                    l = ly * 0
+                    long0 = l
+                    l = ly * 1
+                    long1 = l
+                    poweroff = 1
+                }
+            }
+        """.trimIndent()
+
+        for (target in listOf(C64Target(), Cx16Target())) {
+            val compileResult = compileText(target, false, src, outputDir)!!
+            val machine = compileResult.simulate()
+            machine.assertMemory(0x02, 0)
+            machine.assertMemory(0x03, 7)
+            machine.assertMemory(0x04, 0)
+            machine.assertMemory(0x05, 0)
+            machine.assertMemory(0x06, 1000 and 0xff)
+            machine.assertMemory(0x07, 1000 shr 8)
+            repeat(4) { i -> machine.assertMemory(0x08 + i, 0) }
+            machine.assertMemory(0x0c, 0xa0)
+            machine.assertMemory(0x0d, 0x86)
+            machine.assertMemory(0x0e, 0x01)
+            machine.assertMemory(0x0f, 0x00)
+        }
+    }
+
+    test("long first return value does not overlap following byte and word return registers") {
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+            main {
+                &ubyte poweroff = $f203
+                &long resultL = $02
+                &ubyte resultB = $06
+                &uword resultW = $08
+                long @shared gin_l = 300
+                ubyte @shared gin_b = 7
+                uword @shared gin_w = 1000
+                ubyte @shared side
+
+                sub returnLongByte(ubyte k) -> long, ubyte {
+                    side = k
+                    return gin_l, gin_b
+                }
+                sub returnLongWord(ubyte k) -> long, uword {
+                    side = k
+                    return gin_l, gin_w
+                }
+
+                sub start() {
+                    long l
+                    ubyte b
+                    uword w
+                    l, b = returnLongByte(1)
+                    resultL = l
+                    resultB = b
+                    l, w = returnLongWord(2)
+                    resultL = l
+                    resultW = w
+                    poweroff = 1
+                }
+            }
+        """.trimIndent()
+
+        for (newCodegen in listOf(false, true)) {
+            for (optimize in listOf(false, true)) {
+                val compileResult = compileText(Cx16Target(), optimize, src, outputDir, newCodegen = newCodegen)!!
+                val machine = compileResult.simulate()
+                machine.assertMemory(0x02, 0x2c)
+                machine.assertMemory(0x03, 0x01)
+                machine.assertMemory(0x04, 0x00)
+                machine.assertMemory(0x05, 0x00)
+                machine.assertMemory(0x06, 7)
+                machine.assertMemory(0x08, 0xe8)
+                machine.assertMemory(0x09, 0x03)
+            }
+        }
+    }
 })
 
 // signed divmod() and the signed remainder operator (%) on the 6502 targets:

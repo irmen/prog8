@@ -1226,14 +1226,15 @@ class AsmGen6502Internal (
 
         when (stmt.count) {
             is PtNumber -> {
-                val iterations = (stmt.count as PtNumber).number.toInt()
+                val number = (stmt.count as PtNumber).number
+                val iterations = number.toLong()
                 when {
-                    iterations == 0 -> {}
-                    iterations == 1 -> translate(stmt.statements)
-                    iterations > 65536 -> repeatLongCount(iterations.toLong(), stmt)
-                    iterations !in 0..65536 -> throw AssemblyError("invalid number of iterations")
-                    iterations <= 256 -> repeatByteCount(iterations, stmt)
-                    else -> repeatWordCount(iterations, stmt)
+                    number < 0.0 -> {}
+                    iterations == 0L -> {}
+                    iterations == 1L -> translate(stmt.statements)
+                    iterations > 65536L -> repeatLongCount(iterations, stmt)
+                    iterations <= 256L -> repeatByteCount(iterations.toInt(), stmt)
+                    else -> repeatWordCount(iterations.toInt(), stmt)
                 }
             }
             is PtIdentifier -> {
@@ -1989,8 +1990,14 @@ $repeatLabel""")
     }
 
     private fun translate(stmt: PtConditionalBranch) {
-        if(stmt.trueScope.children.isEmpty() && stmt.falseScope.children.isNotEmpty())
-            throw AssemblyError("only else part contains code, shoud have been switched already")
+        if(stmt.trueScope.children.isEmpty() && stmt.falseScope.children.isNotEmpty()) {
+            val instruction = branchInstruction(stmt.condition, false)
+            val endLabel = makeLabel("branch_end")
+            out("  $instruction  $endLabel")
+            translate(stmt.falseScope)
+            out(endLabel)
+            return
+        }
 
         val jump = stmt.trueScope.children.firstOrNull() as? PtJump
         if(jump!=null) {

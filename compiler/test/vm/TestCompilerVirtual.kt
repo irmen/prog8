@@ -714,6 +714,23 @@ main {
         }
     }
 
+    test("repeat counts above 65536 (const)") {
+        val src="""
+main {
+    sub start() {
+        cx16.r0 = 0
+        repeat 65537 {
+            cx16.r0++
+        }
+    }
+}"""
+        val result = compileText(VMTarget(), false, src, outputDir, writeAssembly = true)!!
+        val virtfile = result.compilationOptions.outputDir.resolve(result.compilerAst.name + ".p8ir")
+        VmRunner().runAndTestProgram(virtfile.readText()) { vm ->
+            vm.memory.getUW(0xff0000u) shouldBe 1u      // wraps after 65537 increments
+        }
+    }
+
     test("repeat counts (variable)") {
         val src="""
 main {

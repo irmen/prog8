@@ -1749,18 +1749,24 @@ class IRCodeGen(
 
 
     private fun translate(repeat: PtRepeatLoop): IRCodeChunks {
-        val constRepeats = repeat.count.asConstInteger()
+        val constRepeats = repeat.count.asConstValue()?.toLong()
         if(constRepeats!=null) {
             when(constRepeats) {
-                0 -> return emptyList()
-                1 -> return translateGroup(repeat.children)
+                0L -> return emptyList()
+                1L -> return translateGroup(repeat.children)
+                in 2L..65536L -> {
+                    val repeatLabel = createLabelName()
+                    val bodyChunks = translateNode(repeat.statements).toMutableList()
+                    // Preserve counted trip as IR loop; backend will emit optimal dbra/dey loop
+                    val loop = IRLoopChunk(repeatLabel, constRepeats.toInt(), bodyChunks, null)
+                    return listOf(loop)
+                }
+                else -> {
+                    if(constRepeats < 0L)
+                        return emptyList()      // AstChecker reports negative repeat counts
+                    // > 65536: fall through to the dynamic counter loop below
+                }
             }
-            require(constRepeats in 1..65536) { "repeat count out of range 1..65536: $constRepeats" }
-            val repeatLabel = createLabelName()
-            val bodyChunks = translateNode(repeat.statements).toMutableList()
-            // Preserve counted trip as IR loop; backend will emit optimal dbra/dey loop
-            val loop = IRLoopChunk(repeatLabel, constRepeats, bodyChunks, null)
-            return listOf(loop)
         }
 
         val repeatLabel = createLabelName()

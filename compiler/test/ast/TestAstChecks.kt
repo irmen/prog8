@@ -1316,4 +1316,65 @@ main {
         result shouldBe null
         errors.errors.single() shouldContain "zeropage usage has been disabled by options"
     }
+
+    test("repeat constant count validation is long safe and rejects negative counts") {
+        val negativeSrc = """
+            main {
+                sub start() {
+                    ubyte @shared x
+                    repeat -1 { x++ }
+                }
+            }"""
+        for (target in listOf(C64Target(), Cx16Target(), VMTarget(), Amiga500Target())) {
+            val errors = ErrorReporterForTests()
+            compileText(target, false, negativeSrc, outputDir, writeAssembly = false, errors = errors) shouldBe null
+            errors.errors.single() shouldContain "repeat count cannot be negative"
+        }
+
+        val wrappedLongSrc = """
+            main {
+                sub start() {
+                    ubyte @shared x
+                    repeat 3000000000 { x++ }
+                }
+            }"""
+        for (target in listOf(C64Target(), VMTarget())) {
+            val errors = ErrorReporterForTests()
+            compileText(target, false, wrappedLongSrc, outputDir, writeAssembly = false, errors = errors) shouldBe null
+            errors.errors.single() shouldContain "repeat count cannot be negative"
+        }
+
+        val largeSrc = """
+            main {
+                sub start() {
+                    ubyte @shared x
+                    repeat 70000 { x++ }
+                }
+            }"""
+        for (target in listOf(C64Target(), Cx16Target(), VMTarget())) {
+            compileText(target, false, largeSrc, outputDir, writeAssembly = true) shouldNotBe null
+        }
+        compileText(Amiga500Target(), false, largeSrc, outputDir, writeAssembly = true, assemble = false) shouldNotBe null
+    }
+
+    test("swap operands must have equal non-string types") {
+        val text = """
+            main {
+                sub start() {
+                    str s1 = "a"
+                    str s2 = "b"
+                    ubyte a
+                    uword w
+                    swap(s1, s2)
+                    swap(a, w)
+                    swap(a, s1)
+                }
+            }"""
+        val errors = ErrorReporterForTests()
+        compileText(C64Target(), false, text, outputDir, writeAssembly = false, errors = errors) shouldBe null
+        errors.errors.size shouldBe 3
+        errors.errors[0] shouldContain "cannot swap string values"
+        errors.errors[1] shouldContain "swap operands must have the same type"
+        errors.errors[2] shouldContain "cannot swap string values"
+    }
 })

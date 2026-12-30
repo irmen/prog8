@@ -120,7 +120,7 @@ class PtSubSignature(val returns: List<DataType>, position: Position): PtNode(po
 
     private fun returnsWhatWhereM68k(): List<Pair<RegisterOrStatusflag, DataType>> {
         if (returns.isEmpty()) return emptyList()
-        return m68kReturnRegisters(returns, position.toString()).map { (name, type) ->
+        return m68kReturnRegisters(returns, position.toString()).map { [name, type] ->
             RegisterOrStatusflag(RegisterOrPair.valueOf(name.uppercase()), null) to type
         }
     }
@@ -154,6 +154,10 @@ class PtSubSignature(val returns: List<DataType>, position: Position): PtNode(po
                 val availableLongRegisters = CombinedLongRegisters.toMutableList()
 
                 availableLongRegisters.remove(firstRegister.first.registerOrPair)
+                if(firstRegister.first.registerOrPair == RegisterOrPair.R14R15) {
+                    availableIntegerRegisters.remove(RegisterOrPair.R14)
+                    availableIntegerRegisters.remove(RegisterOrPair.R15)
+                }
 
                 fun getLongRegister(): RegisterOrPair {
                     val reg = availableLongRegisters.removeLastOrNull()
