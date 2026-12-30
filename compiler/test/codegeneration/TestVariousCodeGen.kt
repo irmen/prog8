@@ -1447,4 +1447,57 @@ main {
         val compileResult = compileText(Cx16Target(), false, src, outputDir)
         compileResult shouldNotBe null
     }
+
+    test("swap of array elements with non-array operands and non-simple indices compiles on classic 6502") {
+        val src = """
+            %option no_sysinit
+            %launcher none
+            %address $1000
+            %option enable_floats
+            main {
+                struct Point { ubyte x  uword y }
+                Point @shared p
+                ubyte[8] @shared barr
+                uword[8] @shared warr
+                long[8] @shared larr
+                float[8] @shared farr
+                pointer[2] @shared ptrs
+                ubyte @shared b, i, j
+                uword @shared w
+                long @shared l
+                float @shared f
+                pointer @shared q
+                sub start() {
+                    i = 2
+                    j = 3
+                    swap(barr[0], b)
+                    swap(barr[i], b)
+                    swap(barr[i+1], barr[0])
+                    swap(barr[i+1], b)
+                    swap(warr[0], w)
+                    swap(warr[i], w)
+                    swap(warr[i+1], warr[0])
+                    swap(larr[0], l)
+                    swap(larr[i], l)
+                    swap(larr[i+1], larr[0])
+                    swap(farr[0], f)
+                    swap(farr[i], f)
+                    swap(farr[i+1], farr[0])
+                    swap(ptrs[0], q)
+                    swap(ptrs[0], ptrs[1])
+                    swap(p.x, b)
+                    swap(p.y, w)
+                }
+            }
+        """.trimIndent()
+
+        for (target in listOf(C64Target(), Cx16Target())) {
+            for (optimize in listOf(false, true)) {
+                withClue("target=$target optimize=$optimize") {
+                    compileText(target, optimize, src, outputDir,
+                        writeAssembly = true, assemble = false) shouldNotBe null
+                }
+            }
+        }
+    }
 })

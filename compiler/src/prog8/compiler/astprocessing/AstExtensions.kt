@@ -182,7 +182,7 @@ internal fun List<Expression>.flattenArgs(): List<Expression> {
 }
 
 fun Program.desugaring(errors: IErrorReporter, options: CompilationOptions) {
-    val desugar = CodeDesugarer(this, options.compTarget, errors)
+    val desugar = CodeDesugarer(this, options.compTarget, errors, options.newCodegen)
     desugar.visit(this)
     for(numCycles in 0..2000) {
         if (errors.noErrors() && desugar.applyModifications() > 0)

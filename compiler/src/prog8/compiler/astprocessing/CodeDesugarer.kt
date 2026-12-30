@@ -7,7 +7,7 @@ import prog8.ast.walk.*
 import prog8.code.core.*
 
 
-internal class CodeDesugarer(val program: Program, private val target: ICompilationTarget, private val errors: IErrorReporter) : AstWalker() {
+internal class CodeDesugarer(val program: Program, private val target: ICompilationTarget, private val errors: IErrorReporter, private val newCodegen: Boolean = false) : AstWalker() {
     // Some more code shuffling to simplify the Ast that the codegenerator has to process.
     // Several changes have already been done by the StatementReorderer !
     // But the ones here are simpler and are repeated once again after all optimization steps
@@ -2391,7 +2391,7 @@ _after:
             it.memoryAddress != null || it.pointerDereference != null ||
                 it.arrayIndexedDereference != null || it.dotExpression != null ||
                 it.arrayindexed?.pointerderef != null
-        }
+        } || classic6502SwapNeedsTemp(swap, dt1)
         if(needsTemp && dt1.isKnown && dt2.isKnown && dt1 == dt2) {
             val dt = dt1.getOrUndef()
             if(!(dt.isNumericOrBool || dt.isPointer))
@@ -2414,5 +2414,52 @@ _after:
             return listOf(AstReplaceNode(swap, scope, parent))
         }
         return noModifications
+    }
+
+    // The classic 6502 swap code generator only supports swaps of two identifiers, or of two array elements
+    // when both indices are simple or both are simple offset indexers. Other shapes hit TODO there, so let
+    // the temporary-variable lowering handle them.
+    private fun classic6502SwapNeedsTemp(swap: Swap, dt: InferredTypes.InferredType): Boolean {
+        if(!(target.cpu.is6502 && !newCodegen))
+            return false
+        val t1 = swap.t1
+        val t2 = swap.t2
+        if(t1.identifier != null && t2.identifier != null)
+            return false
+        val a1 = t1.arrayindexed
+        val a2 = t2.arrayindexed
+        if(a1 == null || a2 == null)
+            return true
+        if(a1.pointerderef != null || a2.pointerderef != null)
+            return false
+        if(a1.nestedArray != null || a2.nestedArray != null)
+            return true
+        val decl1 = a1.plainarrayvar?.targetVarDecl()
+        val decl2 = a2.plainarrayvar?.targetVarDecl()
+        if(decl1 == null || decl2 == null)
+            return true
+        if(!decl1.datatype.isArray || !decl2.datatype.isArray)
+            return true
+        if(!(a1.isSimple && a2.isSimple)
+            && (simpleOffsetIndexer(a1) == null || simpleOffsetIndexer(a2) == null))
+            return true
+        if(dt.isKnown) {
+            val swapDt = dt.getOrUndef()
+            if((swapDt.isWord || swapDt.isPointer)
+                && decl1.datatype.isSplitWordArray(target) != decl2.datatype.isSplitWordArray(target))
+                return true
+        }
+        return false
+    }
+
+    private fun simpleOffsetIndexer(indexer: ArrayIndexedExpression): Triple<IdentifierReference, Char, Int>? {
+        val expr = indexer.indexer.indexExpr as? BinaryExpression
+        if(expr != null && (expr.operator == "+" || expr.operator == "-")) {
+            val identifier = expr.left as? IdentifierReference ?: return null
+            val offset = expr.right as? NumericLiteral ?: return null
+            return Triple(identifier, expr.operator.first(), offset.number.toInt())
+        }
+        val identifier = indexer.indexer.indexExpr as? IdentifierReference
+        return if(identifier != null) Triple(identifier, '+', 0) else null
     }
 }

@@ -386,4 +386,38 @@ main {
             compileText(target, true, text, outputDir, writeAssembly = true, assemble = false) shouldNotBe null
         }
     }
+
+    test("struct field array non-byte variable-index read compiles on classic 6502") {
+        val text = """
+            %option enable_floats
+            main {
+                struct S {
+                    ubyte[4] pad
+                    uword[4] warr
+                    long[4] larr
+                    float[4] farr
+                }
+                S @shared s
+                sub start() {
+                    ubyte @shared i
+                    uword @shared w
+                    long @shared l
+                    float @shared f
+                    i = 2
+                    w = s.warr[i]
+                    w = s.warr[i+1]
+                    l = s.larr[i]
+                    l = s.larr[i+1]
+                    f = s.farr[i]
+                    f = s.farr[i+1]
+                }
+            }
+        """.trimIndent()
+        for (target in listOf(C64Target(), Cx16Target())) {
+            for (optimize in listOf(false, true)) {
+                compileText(target, optimize, text, outputDir,
+                    writeAssembly = true, assemble = false) shouldNotBe null
+            }
+        }
+    }
 })

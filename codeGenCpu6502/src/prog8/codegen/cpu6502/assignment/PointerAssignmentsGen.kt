@@ -398,10 +398,13 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
         return !(allocator.isZpVar(pointer.startpointer.name) && !pointer.derefLast)
     }
 
-    internal fun indexedEffectiveAddress(target: IndexedPtrTarget): String {
-        val eltSize = asmgen.program.memsizer.memorySize(target.elementDt, null)
+    internal fun indexedEffectiveAddress(target: IndexedPtrTarget): String =
+        indexedEffectiveAddress(target.pointer, target.index, target.elementDt)
+
+    internal fun indexedEffectiveAddress(pointer: PtPointerDeref, index: PtExpression, elementDt: DataType): String {
+        val eltSize = asmgen.program.memsizer.memorySize(elementDt, null)
         // generic: evaluate index as word, scale by element size, add field-corrected base pointer
-        asmgen.assignExpressionToVariable(target.index, "P8ZP_SCRATCH_W1", DataType.UWORD)
+        asmgen.assignExpressionToVariable(index, "P8ZP_SCRATCH_W1", DataType.UWORD)
         when (eltSize) {
             1 -> {}
             2 -> asmgen.out("  asl  P8ZP_SCRATCH_W1 |  rol  P8ZP_SCRATCH_W1+1")
@@ -423,7 +426,7 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
         }
         // save scaled index to W2, compute base (field-corrected) into P8ZP_SCRATCH_PTR, then add
         asmgen.out("  lda  P8ZP_SCRATCH_W1 |  sta  P8ZP_SCRATCH_W2 |  lda  P8ZP_SCRATCH_W1+1 |  sta  P8ZP_SCRATCH_W2+1")
-        val [basePtr, _] = deref(target.pointer, addOffsetToPointer = true, loadPointerFieldValue = true)
+        val [basePtr, _] = deref(pointer, addOffsetToPointer = true, loadPointerFieldValue = true)
         if(basePtr != "P8ZP_SCRATCH_PTR") {
             // deref returned the original zp pointer variable; copy it so we don't mutate it
             asmgen.out("""
@@ -735,19 +738,29 @@ internal class PointerAssignmentsGen(private val asmgen: AsmGen6502Internal, pri
     }
 
     internal fun assignLongVar(target: IndexedPtrTarget, varName: String) {
+        // save source long on the stack in case the target address computation clobbers the scratch it lives in
+        asmgen.out("""
+            lda  $varName
+            pha
+            lda  $varName+1
+            pha
+            lda  $varName+2
+            pha
+            lda  $varName+3
+            pha""")
         val ptr = indexedEffectiveAddress(target)
         asmgen.out("""
-            ldy  #0
-            lda  $varName
+            ldy  #3
+            pla
             sta  ($ptr),y
-            iny
-            lda  $varName+1
+            dey
+            pla
             sta  ($ptr),y
-            iny
-            lda  $varName+2
+            dey
+            pla
             sta  ($ptr),y
-            iny
-            lda  $varName+3
+            dey
+            pla
             sta  ($ptr),y""")
     }
 

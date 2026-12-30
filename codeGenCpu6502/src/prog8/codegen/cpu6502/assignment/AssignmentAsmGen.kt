@@ -481,49 +481,38 @@ internal class AssignmentAsmGen(
                                 assignRegisterByte(assign.target, CpuRegister.A, elementDt.isSigned, true)
                             }
                             elementDt.isWord -> {
-                                val idx = value.index
-                                if(idx is PtIdentifier) {
-                                    if(eltSize > 1) {
-                                        TODO("non-byte element size $eltSize for pointer array index read with variable index ${value.position}")
-                                    }
-                                    val indexVarName = asmgen.asmVariableName(idx)
-                                    asmgen.out("""
-                                        ldy  $indexVarName
-                                        lda  ($zpPtrVar),y
-                                        tax
-                                        iny
-                                        lda  ($zpPtrVar),y
-                                        tay
-                                        txa""")
-                                } else if(idx.type.isByte) {
-                                    asmgen.pushCpuStack(BaseDataType.UBYTE, idx)
-                                    asmgen.restoreRegisterStack(CpuRegister.Y, false)
-                                    asmgen.out("""
-                                        lda  ($zpPtrVar),y
-                                        tax
-                                        iny
-                                        lda  ($zpPtrVar),y
-                                        tay
-                                        txa""")
-                                } else {
-                                    asmgen.pushCpuStack(BaseDataType.UWORD, idx)
-                                    asmgen.out("  pla |  clc  |  adc  $zpPtrVar+1 |  sta  $zpPtrVar+1")
-                                    if(asmgen.isTargetCpu(CpuType.CPU65C02)) asmgen.out("  ply") else asmgen.out("  pla |  tay")
-                                    asmgen.out("""
-                                        lda  ($zpPtrVar),y
-                                        tax
-                                        iny
-                                        lda  ($zpPtrVar),y
-                                        tay
-                                        txa""")
-                                }
+                                val ptr = pointergen.indexedEffectiveAddress(pointerDeref, value.index, elementDt)
+                                asmgen.out("""
+                                    ldy  #0
+                                    lda  ($ptr),y
+                                    tax
+                                    iny
+                                    lda  ($ptr),y
+                                    tay
+                                    txa""")
                                 assignRegisterpairWord(assign.target, RegisterOrPair.AY)
                             }
                             elementDt.isLong -> {
-                                TODO("variable index pointer array read of long ${value.position}")
+                                val ptr = pointergen.indexedEffectiveAddress(pointerDeref, value.index, elementDt)
+                                asmgen.out("""
+                                    ldy  #0
+                                    lda  ($ptr),y
+                                    sta  P8ZP_SCRATCH_W1
+                                    iny
+                                    lda  ($ptr),y
+                                    sta  P8ZP_SCRATCH_W1+1
+                                    iny
+                                    lda  ($ptr),y
+                                    sta  P8ZP_SCRATCH_W1+2
+                                    iny
+                                    lda  ($ptr),y
+                                    sta  P8ZP_SCRATCH_W1+3""")
+                                assignVariableLong(assign.target, "P8ZP_SCRATCH_W1", DataType.LONG)
                             }
                             elementDt.isFloat -> {
-                                TODO("variable index pointer array read of float ${value.position}")
+                                val ptr = pointergen.indexedEffectiveAddress(pointerDeref, value.index, elementDt)
+                                asmgen.out("  lda  $ptr |  ldy  $ptr+1")
+                                assignFloatFromAY(assign.target)
                             }
                             else ->
                                 throw AssemblyError("weird array element type for pointer indexed read $elementDt")

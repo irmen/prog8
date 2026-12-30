@@ -2370,6 +2370,62 @@ class TestExecution6502 : FunSpec({
         }
     }
 
+    test("struct field array non-byte variable-index read") {
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+            main {
+                struct S {
+                    ubyte[4] pad
+                    uword[4] warr
+                    long[4] larr
+                }
+                S @shared s
+                &uword outW1 = $02
+                &uword outW2 = $04
+                &long outL1 = $06
+                &long outL2 = $0a
+                sub start() {
+                    ubyte @shared i
+                    uword @shared w1, w2
+                    long @shared l1, l2
+                    i = 2
+                    s.warr[0] = 100
+                    s.warr[2] = 300
+                    s.warr[3] = 400
+                    w1 = s.warr[i]
+                    w2 = s.warr[i+1]
+                    s.larr[0] = 10000
+                    s.larr[2] = 123456
+                    s.larr[3] = 654321
+                    l1 = s.larr[i]
+                    l2 = s.larr[i+1]
+                    outW1 = w1
+                    outW2 = w2
+                    outL1 = l1
+                    outL2 = l2
+                }
+            }
+        """.trimIndent()
+        for (target in listOf(C64Target(), Cx16Target())) {
+            val compileResult = compileText(target, true, src, outputDir)!!
+            val machine = compileResult.simulate()
+            machine.assertMemory(0x02, 300 and 0xff)
+            machine.assertMemory(0x03, 300 shr 8)
+            machine.assertMemory(0x04, 400 and 0xff)
+            machine.assertMemory(0x05, 400 shr 8)
+            machine.assertMemory(0x06, 123456 and 0xff)
+            machine.assertMemory(0x07, (123456 shr 8) and 0xff)
+            machine.assertMemory(0x08, (123456 shr 16) and 0xff)
+            machine.assertMemory(0x09, 0)
+            machine.assertMemory(0x0a, 654321 and 0xff)
+            machine.assertMemory(0x0b, (654321 shr 8) and 0xff)
+            machine.assertMemory(0x0c, (654321 shr 16) and 0xff)
+            machine.assertMemory(0x0d, 0)
+        }
+    }
+
     test("indexed struct field store through a pointer over a byte array") {
         val src = $$"""
             %option no_sysinit
@@ -2399,6 +2455,51 @@ class TestExecution6502 : FunSpec({
             machine.assertMemory(0x02, 0x55)
             machine.assertMemory(0x04, 0x34)
             machine.assertMemory(0x05, 0x12)
+        }
+    }
+
+    test("long copy between pointer-indexed struct field arrays with variable indices") {
+        // regression: the source long was clobbered by the target address computation
+        // because both used P8ZP_SCRATCH_W1
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+            main {
+                struct S {
+                    long[4] larr
+                }
+                ^^S @shared sp
+                ^^S @shared sq
+                S @shared sa
+                S @shared sb
+                ubyte @shared i, j
+                &long out1 = $0300
+                &long out2 = $0304
+                sub start() {
+                    sp = &sa as ^^S
+                    sq = &sb as ^^S
+                    i = 1
+                    j = 2
+                    sa.larr[1] = $11223344
+                    sb.larr[0] = sp.larr[i]
+                    sq.larr[j] = sp.larr[i]
+                    out1 = sb.larr[0]
+                    out2 = sb.larr[2]
+                }
+            }
+        """.trimIndent()
+        for (target in listOf(C64Target(), Cx16Target())) {
+            val compileResult = compileText(target, true, src, outputDir)!!
+            val machine = compileResult.simulate()
+            machine.assertMemory(0x0300, 0x44)
+            machine.assertMemory(0x0301, 0x33)
+            machine.assertMemory(0x0302, 0x22)
+            machine.assertMemory(0x0303, 0x11)
+            machine.assertMemory(0x0304, 0x44)
+            machine.assertMemory(0x0305, 0x33)
+            machine.assertMemory(0x0306, 0x22)
+            machine.assertMemory(0x0307, 0x11)
         }
     }
 })
