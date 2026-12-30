@@ -91,6 +91,10 @@ fun optimizeSimplifiedAst(program: PtProgram, options: CompilationOptions, st: S
     runSinglePassOptimizations(program, options)
 }
 
+fun normalizeNegatedConditions(program: PtProgram) {
+    ControlFlowOptimizers.normalizeNegatedConditions(program)
+}
+
 /**
  * Runs optimizations that may create opportunities for each other.
  * These are run in a loop until no more changes occur.

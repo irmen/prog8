@@ -10,6 +10,7 @@ import prog8.code.SymbolTable
 import prog8.code.SymbolTableMaker
 import prog8.code.ast.*
 import prog8.code.core.*
+import prog8.code.optimize.normalizeNegatedConditions
 import prog8.code.optimize.optimizeSimplifiedAst
 import prog8.code.source.ImportFileSystem.expandTilde
 import prog8.code.target.*
@@ -264,6 +265,8 @@ fun compileProgram(args: CompilerArguments): CompilationResult? {
                         args.errors.report()
                         // symbolTable = stMaker.make()        // need an updated ST because the optimization changes stuff
                     }
+
+                    normalizeNegatedConditions(intermediateAst)
 
                     // Remove redundant pointer typecasts - must run AFTER optimization, BEFORE code generation
                     SubtypeResolver.removeRedundantPointerCasts(intermediateAst)
