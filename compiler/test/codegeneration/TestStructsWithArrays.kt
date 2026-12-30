@@ -2,6 +2,9 @@ package prog8tests.codegeneration
 
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
+import prog8.code.target.C64Target
+import prog8.code.target.Cx16Target
 import prog8.code.target.VMTarget
 import prog8.vm.VmRunner
 import prog8tests.helpers.ErrorReporterForTests
@@ -356,6 +359,31 @@ main {
         VmRunner().runAndTestProgram(virtfile.toFile().readText(), false) { vm ->
             vm.memory.getUW(0xff0000u) shouldBe 0x1234u
             vm.memory.getUW(0xff0002u) shouldBe 0x5678u
+        }
+    }
+
+    test("struct field array element store and arithmetic compiles on classic 6502") {
+        // The const-index fast path and the bytearray[y]+bytevalue optimization both assumed a plain
+        // array variable and hit a TODO for arrays that live inside a struct.
+        val text = """
+            main {
+                struct S { ubyte[4] arr }
+                S @shared s
+                sub start() {
+                    ubyte @shared total
+                    ubyte @shared i
+                    ubyte v
+                    s.arr[0] = 10
+                    s.arr[1] = 20
+                    i = 3
+                    v = s.arr[i]
+                    s.arr[2] = v + 5
+                    total = s.arr[2] + s.arr[0]
+                }
+            }
+        """.trimIndent()
+        for (target in listOf(C64Target(), Cx16Target())) {
+            compileText(target, true, text, outputDir, writeAssembly = true, assemble = false) shouldNotBe null
         }
     }
 })

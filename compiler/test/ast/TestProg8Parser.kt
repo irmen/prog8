@@ -1138,7 +1138,7 @@ main {
     ; curly braces without newline
     sub start () { foo() derp() other() }
     sub foo() { cx16.r0++ }
-    asmsub derp() { %ir {{ load.b r0.b,#1.b return }} }
+    asmsub derp() { %ir {{ return }} }
 
     ; curly braces on next line
     sub other()

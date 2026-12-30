@@ -55,7 +55,17 @@ class M68kRegisterAllocator(val program: IRProgram) {
 
     private val dataRegs = ALLOCATABLE_DATA_REGS
     private val addrRegs = ALLOCATABLE_ADDR_REGS.filter { it !in M68kRegisterConvention.reservedRegisters(program.options.compTarget) }
-    private val fpRegs = ALLOCATABLE_FP_REGS
+    // The FPU registers only join the allocatable pool when the program actually uses float
+    // registers: otherwise a conservatively-clobbered unknown callee (extsub) would save them in
+    // every prologue, emitting 68881 instructions that a plain 68000 (amiga500) cannot execute.
+    private val fpRegs: List<String> = run {
+        var usesFloat = false
+        program.forEachInstruction { ins ->
+            if (!usesFloat && ins.registerAccesses.any { it.isFloat })
+                usesFloat = true
+        }
+        if (usesFloat) ALLOCATABLE_FP_REGS else emptyList()
+    }
 
     private val allocatablePool = (dataRegs + addrRegs + fpRegs).toSet()
 

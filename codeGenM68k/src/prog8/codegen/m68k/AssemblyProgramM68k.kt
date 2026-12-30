@@ -46,7 +46,7 @@ fun assemblerCommandM68k(options: CompilationOptions, name: String): List<String
             is Amiga500Target -> mutableListOf(
                 "vasmm68k_mot",
                 "-m$assemblerCpu",
-                *if(options.floats) arrayOf("-m68881") else emptyArray(),
+                "-m68881",  // enable FPU (same as amiga1200; only used when the program has float code)
                 "-Fhunkexe",
                 "-kick1hunks",   // old hunk format compatible with AmigaDOS 1.3
                 "-opt-speed",

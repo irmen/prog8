@@ -1201,6 +1201,16 @@ _after:
     }
 
     override fun after(deref: PtrDereference, parent: Node): Iterable<AstModification> {
+        // (a).(b^^) must be merged into (a.b)^^ before the raw-address rewrite below:
+        // that rewrite would otherwise replace (b^^) with @(b) and leave an invalid '.' expression behind.
+        val derefParent = deref.parent as? BinaryExpression
+        if (derefParent != null && derefParent.operator == "." && derefParent.left is IdentifierReference && derefParent.right === deref) {
+            // replace  (a) . (b^^)  by (a.b)^^
+            val name = (derefParent.left as IdentifierReference).nameInSource + deref.chain
+            val replacement = PtrDereference(name, deref.derefLast, deref.position)
+            return listOf(AstReplaceNode(derefParent, replacement, derefParent.parent))
+        }
+
         val isLHS = parent is AssignTarget
         val varDt = (deref.firstTarget() as? VarDecl)?.datatype
         val isRawAddressHolder = varDt?.isUnsignedWord==true || (target.POINTER_MEM_SIZE > 2u && varDt?.isLong==true)
@@ -1221,23 +1231,16 @@ _after:
         }
 
         val expr = deref.parent as? BinaryExpression
-        if (expr != null && expr.operator == ".") {
-            if (expr.left is IdentifierReference && expr.right === deref) {
-                // replace  (a) . (b^^)  by (a.b)^^
-                val name = (expr.left as IdentifierReference).nameInSource + deref.chain
-                val replacement = PtrDereference(name, deref.derefLast, deref.position)
-                return listOf(AstReplaceNode(expr, replacement, expr.parent))
-            } else if(expr.left===deref && expr.right is ArrayIndexedExpression) {
-                // replace  (a^^) . ( s[b] )  by  (a^^.s^^)[b]
-                val idx = expr.right as ArrayIndexedExpression
-                if(idx.plainarrayvar!=null) {
-                    val name = deref.chain + idx.plainarrayvar!!.nameInSource
-                    val ptrDeref = PtrDereference(name, false, deref.position)
-                    val indexer = ArrayIndexedExpression(null, null, ptrDeref, idx.indexer, idx.position)
-                    return listOf(AstReplaceNode(expr, indexer, expr.parent))
-                } else {
-                    TODO("convert ptr.p[idx]  ${idx.position}")
-                }
+        if (expr != null && expr.operator == "." && expr.left===deref && expr.right is ArrayIndexedExpression) {
+            // replace  (a^^) . ( s[b] )  by  (a^^.s^^)[b]
+            val idx = expr.right as ArrayIndexedExpression
+            if(idx.plainarrayvar!=null) {
+                val name = deref.chain + idx.plainarrayvar!!.nameInSource
+                val ptrDeref = PtrDereference(name, false, deref.position)
+                val indexer = ArrayIndexedExpression(null, null, ptrDeref, idx.indexer, idx.position)
+                return listOf(AstReplaceNode(expr, indexer, expr.parent))
+            } else {
+                TODO("convert ptr.p[idx]  ${idx.position}")
             }
         }
 

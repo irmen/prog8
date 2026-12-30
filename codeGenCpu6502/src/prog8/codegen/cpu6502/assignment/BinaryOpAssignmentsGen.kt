@@ -835,7 +835,7 @@ internal class BinaryOpAssignmentsGen(
                         // special optimization for  bytearray[y] + bytevalue :  no need to use a tempvar, just use adc array,y
                         val leftArrayVar = leftArrayIndexer.variable
                         if(leftArrayVar==null) {
-                            TODO("optimized plusmin pointer ${leftArrayIndexer.position}")
+                            return false    // struct field arrays have no plain variable; use the generic path
                         } else {
                             assignmentAsmGen.assignExpressionToRegister(right, RegisterOrPair.A, right.type.isSigned)
                             if (!leftArrayIndexer.index.isSimple()) asmgen.out("  pha")
@@ -849,7 +849,7 @@ internal class BinaryOpAssignmentsGen(
                         // special optimization for  bytevalue +/- bytearray[y] :  no need to use a tempvar, just use adc array,y or sbc array,y
                         val rightArrayVar = rightArrayIndexer.variable
                         if(rightArrayVar==null) {
-                            TODO("optimized plusmin pointer ${rightArrayIndexer.position}")
+                            return false    // struct field arrays have no plain variable; use the generic path
                         } else {
                             assignmentAsmGen.assignExpressionToRegister(left, RegisterOrPair.A, left.type.isSigned)
                             if (!rightArrayIndexer.index.isSimple()) asmgen.out("  pha")

@@ -185,15 +185,15 @@ internal fun AsmGen.translateControl(insn: IRInstruction, forwardedImmediateCall
 
         Opcode.PUSHST -> {
             // Save CCR to the stack; the 68010+ memory form is register-neutral and word-aligned.
-            if(program.options.compTarget.cpu == CpuType.M68000)
-                error("the 68000 cpu cannot save/restore the status bits using a nonprivileged instruction. This is required to implement the 'PUSHST/POPST' IR opcodes. Compile for 68010 or higher cpu or change the code such that PUSHST/POPST are no longer used (sometimes complicated rol/ror operations need it)")
+            if(statusFlagsUnsupportedOn68000("PUSHST"))
+                return
             emitLine("move  ccr, -(sp)")
         }
 
         Opcode.POPST -> {
             // Restore CCR from the stack (register-neutral on 68010+).
-            if(program.options.compTarget.cpu == CpuType.M68000)
-                error("the 68000 cpu cannot save/restore the status bits using a nonprivileged instruction. This is required to implement the 'PUSHST/POPST' IR opcodes. Compile for 68010 or higher cpu or change the code such that PUSHST/POPST are no longer used (sometimes complicated rol/ror operations need it)")
+            if(statusFlagsUnsupportedOn68000("POPST"))
+                return
             emitLine("move  (sp)+, ccr")
         }
 
@@ -847,6 +847,23 @@ internal fun AsmGen.translateControl(insn: IRInstruction, forwardedImmediateCall
 
         else -> error("Unknown control opcode: ${insn.opcode}")
     }
+}
+
+/**
+ * The 68000 has no nonprivileged instruction that reads or writes the CCR, so PUSHST/POPST cannot
+ * be implemented on it. Reports a clean compile error (or throws without an error reporter) and
+ * returns true when the instruction must be skipped.
+ */
+private fun AsmGen.statusFlagsUnsupportedOn68000(op: String): Boolean {
+    if(program.options.compTarget.cpu != CpuType.M68000)
+        return false
+    val msg = "the 68000 cpu cannot save/restore the status bits with a nonprivileged instruction, " +
+        "which the '$op' IR instruction needs (status flag values or carry-dependent expressions). " +
+        "Compile for 68010 or higher (amiga1200, qemu68k) or change the code so that the status flags don't have to be preserved"
+    if(errors == null)
+        error(msg)
+    errors.err(msg, currentSubPosition)
+    return true
 }
 
 // === CALL translation with argument handling ===

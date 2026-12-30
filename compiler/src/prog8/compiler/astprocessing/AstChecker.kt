@@ -7,6 +7,8 @@ import prog8.ast.walk.IAstVisitor
 import prog8.code.core.*
 import prog8.code.target.*
 import prog8.compiler.builtinFunctionReturnTypes
+import prog8.intermediate.IRParseException
+import prog8.intermediate.parseIRCodeLine
 import java.io.CharConversionException
 import java.io.File
 import kotlin.io.path.Path
@@ -2858,8 +2860,22 @@ internal class AstChecker(private val program: Program,
         if(inlineAssembly.isIR) {
             if(options.compTarget.name != VMTarget.NAME)
                 errors.err("%asm containing IR code cannot be translated to 6502 assembly", inlineAssembly.position)
+            else
+                checkInlineIrCode(inlineAssembly)
         } else if(options.compTarget.name == VMTarget.NAME && !inlineAssembly.definingBlock.isInLibrary) {
             errors.err("%asm blocks with native assembly code cannot be executed by the virtual machine, use %ir {{ ... }} instead", inlineAssembly.position)
+        }
+    }
+
+    // The IR text of a %ir block is only parsed during code generation, where an IRParseException
+    // would escape as an internal error, so validate it here with the block's source position.
+    private fun checkInlineIrCode(inlineAssembly: InlineAssembly) {
+        inlineAssembly.assembly.lineSequence().filter { it.isNotBlank() }.forEach { line ->
+            try {
+                parseIRCodeLine(line.trim())
+            } catch (ex: IRParseException) {
+                errors.err("invalid IR code in %ir block: ${ex.message}", inlineAssembly.position)
+            }
         }
     }
 

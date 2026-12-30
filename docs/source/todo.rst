@@ -65,7 +65,7 @@ Won't do's or deferred
 ^^^^^^^^^^^^^^^^^^^^^^
 - Deferred: support arrays-of-struct-instances as struct fields (e.g. ``struct Outer { Inner[4] inners }``). Currently rejected with an error.
 - Deferred: support ``&array[i].field`` syntax to take the address of a struct field in an array. Currently only ``&array[i] + offsetof(Struct.field)`` works; ``&array[i].field`` is parsed as a field access on the resulting pointer and rejected by the checker.
-- Deferred: support typed pointer arrays as struct fields, curretly requires untyped pointers arrays.
+- Deferred: support arrays of typed pointers to structs as struct fields (e.g. ``^^Enemy[4]``); ``AstChecker.validFieldType`` rejects them and struct fields must use untyped ``pointer`` arrays when pointing at structs. Arrays of typed pointers to non-struct types (e.g. ``^^uword[4]``) already work.
 - Deferred: make a form of "manual generics" possible, see ``ideas/parked/polymorphism.md``
 - Won't do unless a concrete need appears: variadic subroutines with compile-time rest parameters, see ``ideas/parked/variadic-subroutines.md``. The M68K calling-convention motivation disappears once calls are lowered to ordinary fixed-arity calls; a typed ``print(...)`` intrinsic gives the useful printf-style ergonomics, and homogeneous lists are already expressible as array plus length.
 - Deferred: when implementing unsigned longs: remove the unsigned-long constant "hack" that lets unsigned long constants be used as values for signed longs without needing a cast (the ``Antlr2KotlinVisitor.kt:508``/``:548`` "TODO hack" comments, ``AstExpressions.kt:145`` "TODO should be ULONG, but we don't have that type yet", and ``AsmAssignment.kt:129`` ``TODO("unsigned long $pos")``)

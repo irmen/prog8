@@ -372,6 +372,20 @@ main {
         VmRunner().runProgram(irSrc, false)
     }
 
+    test("invalid IR code in an %ir block reports a clean error instead of crashing") {
+        val src = """
+main {
+  sub start() {
+    %ir {{
+        ld x, 1
+    }}
+  }
+}"""
+        val errors = ErrorReporterForTests()
+        compileText(VMTarget(), false, src, outputDir, errors = errors, writeAssembly = true) shouldBe null
+        errors.errors.single() shouldContain "invalid IR code in %ir block: invalid IR instruction: ld"
+    }
+
     test("addresses from labels/subroutines are loaded as artificial label addresses") {
         val src = """
 main {

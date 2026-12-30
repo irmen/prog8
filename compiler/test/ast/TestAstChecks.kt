@@ -1493,4 +1493,24 @@ main {
             errors.errors.any { it.contains("cannot have more than 8 non-float return values") } shouldBe true
         }
     }
+
+    test("deref of a struct pointer field inside a not-condition when a local shadows the field name") {
+        // The (a).(b^^) -> (a.b)^^ merge in CodeDesugarer must run before the raw-address memread
+        // rewrite, otherwise an invalid '.' expression survives into AstChecker.
+        val text = """
+            main {
+              struct S { bool flag  ^^ubyte p }
+              S @shared s
+              sub start() {
+                bool @shared b
+                ubyte @shared arr
+                ^^ubyte @shared p
+                if not s.p^^ { b = true } else { b = false }
+              }
+            }
+        """
+        for (target in listOf(VMTarget(), C64Target(), Amiga500Target())) {
+            compileText(target, false, text, outputDir, writeAssembly = false) shouldNotBe null
+        }
+    }
 })

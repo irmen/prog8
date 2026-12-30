@@ -5,6 +5,9 @@ import io.kotest.engine.spec.tempdir
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
+import prog8.code.target.Amiga1200Target
 import prog8.code.target.Amiga500Target
 import prog8.code.target.Qemu68kTarget
 import prog8tests.helpers.ErrorReporterForTests
@@ -1102,5 +1105,64 @@ main {
             (nameIdx >= 0) shouldBe true
             lines[nameIdx + 1].startsWith("dc.b  32,") shouldBe true
         }
+    }
+
+    test("status flag save/restore is a clean compile error on the 68000 instead of a crash") {
+        val src = """
+main {
+  extsub 5000 = carryflag() -> bool @Pc, bool @Pn, bool @Pv, bool @Pz
+  sub start() {
+    bool @shared a, b, c, d
+    a, b, c, d = carryflag()
+  }
+}
+"""
+        val errors = ErrorReporterForTests()
+        compileText(Amiga500Target(), true, src, outputDir, errors = errors, assemble = false) shouldBe null
+        errors.errors.any { it.contains("68000 cpu cannot save/restore the status bits") } shouldBe true
+
+        for (target in listOf(Amiga1200Target(), Qemu68kTarget())) {
+            compileText(target, true, src, outputDir, assemble = false) shouldNotBe null
+        }
+    }
+
+    test("amiga500 subroutine calling an unknown extsub does not save FPU registers") {
+        // The conservative callee-save for an unknown extsub must not include fp2-fp7 when the
+        // program has no float code: that would emit 68881 instructions a plain 68000 can't run.
+        val src = """
+main {
+  extsub 5000 = carryflag() -> bool @Pc
+  sub start() {
+    bool @shared b
+    b = carryflag() == false
+    if carryflag() == false {
+      b = true
+    }
+  }
+}
+"""
+        val result = compileText(Amiga500Target(), true, src, outputDir, writeAssembly = true, assemble = false)
+        result shouldNotBe null
+        val asm = result!!.compilationOptions.outputDir.resolve("${result.compilerAst.name}.asm").toFile().readText()
+        asm shouldNotContain "fmovem"
+        asm shouldNotContain "fmove"
+    }
+
+    test("amiga500 program with float code is assembled with the FPU enabled") {
+        val src = """
+main {
+  struct S { bool b  float f }
+  sub start() {
+    S @shared inst
+    inst.b = true
+    inst.f = 1.5
+  }
+}
+"""
+        val result = compileText(Amiga500Target(), true, src, outputDir, writeAssembly = true, assemble = false)
+        result shouldNotBe null
+        val asm = result!!.compilationOptions.outputDir.resolve("${result.compilerAst.name}.asm").toFile().readText()
+        asm shouldContain "-m68881"
+        asm shouldContain "fmove"
     }
 })

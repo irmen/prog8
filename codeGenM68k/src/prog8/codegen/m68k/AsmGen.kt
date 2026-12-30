@@ -189,6 +189,8 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
     internal var callSiteEffects: Map<IRSubroutine, Map<Int, M68kRegisterAllocator.CallSiteRegisterEffects>> = emptyMap()
     // callee-saved registers used by the subroutine currently being emitted (for its epilogue)
     internal var currentSubCalleeSaved: Set<String> = emptySet()
+    // source position of the subroutine currently being emitted, for codegen diagnostics
+    internal var currentSubPosition: Position = Position.DUMMY
 
     // Scratch and reserved registers must never hold an allocated vreg: SCRATCH_* are permanent
     // translator scratch, d7 is the repeat-loop counter, a5 the frame pointer, a6 the AmigaOS
@@ -1229,6 +1231,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         framePointerOmitted = sub.framePointerOmitted
         frameVregSlots = sub.frameVregSlots
         currentSubCalleeSaved = calleeSavedBySub[sub] ?: emptySet()
+        currentSubPosition = sub.position
         // Swap in this sub's allocation and type maps: vreg numbers (and the d0 cache) may be reused across subs.
         if (regAllocationBySub.isNotEmpty()) {
             regAllocation.clear()
