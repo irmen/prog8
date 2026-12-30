@@ -798,6 +798,43 @@ internal class AstChecker(private val program: Program,
             if(r.isPointer && r.sub==BaseDataType.STR)
                 err("^^str is not a valid return type, use ^^ubyte?")
         }
+
+        if(!subroutine.isAsmSubroutine)
+            checkReturnValueRegisterBudget(subroutine)
+    }
+
+    private fun checkReturnValueRegisterBudget(subroutine: Subroutine) {
+        val types = subroutine.returntypes
+        if(types.isEmpty()) return
+        if(types.size > 16) {
+            errors.err("cannot have more than 16 return values", subroutine.position)
+            return
+        }
+        if(options.compTarget.cpu.is6502) {
+            if(types.size > 1 && types.count { it.isFloat } > 1)
+                errors.err("can only have a single float value in a multi-value result on 6502 targets", subroutine.position)
+            if(types.size > 1) {
+                var available = 16
+                if(types.first().isLong)
+                    available -= 2
+                for([index, type] in types.drop(1).withIndex()) {
+                    if(type.isFloat) continue
+                    val cost = if(type.isLong) 2 else 1
+                    if(cost > available) {
+                        errors.err("too many return values for the 6502 target: return value #${index+2} of type $type does not fit in the available return registers", subroutine.position)
+                        break
+                    }
+                    available -= cost
+                }
+            }
+        } else {
+            val dataCount = types.count { !it.isFloat && (it.isNumericOrBool || it.isPointer) }
+            val floatCount = types.count { it.isFloat }
+            if(dataCount > 8)
+                errors.err("cannot have more than 8 non-float return values on this target (got $dataCount)", subroutine.position)
+            if(floatCount > 8)
+                errors.err("cannot have more than 8 float return values on this target (got $floatCount)", subroutine.position)
+        }
     }
 
     override fun visit(untilLoop: UntilLoop) {
@@ -2446,19 +2483,21 @@ internal class AstChecker(private val program: Program,
                 }
             }
 
-            if(target.returntypes.size>1) {
-                // Multiple float return values are not supported on 6502 targets because the ROM
-                // float routines use FAC1/FAC2 as operand registers which would clobber earlier return values.
-                // The virtual and m68k targets use the m68k-style hardware-register calling convention
-                // (FP0-FP7), so they have no such limitation.
-                if(options.compTarget.cpu.is6502) {
-                    if(target.returntypes.count { it.isFloat }>1) {
-                        errors.err("can only have a single float value in a multi-value result on 6502 targets", target.position)
+            if(target.isAsmSubroutine) {
+                if(target.returntypes.size>1) {
+                    // Multiple float return values are not supported on 6502 targets because the ROM
+                    // float routines use FAC1/FAC2 as operand registers which would clobber earlier return values.
+                    // The virtual and m68k targets use the m68k-style hardware-register calling convention
+                    // (FP0-FP7), so they have no such limitation.
+                    if(options.compTarget.cpu.is6502) {
+                        if(target.returntypes.count { it.isFloat }>1) {
+                            errors.err("can only have a single float value in a multi-value result on 6502 targets", target.position)
+                        }
                     }
                 }
-            }
-            if(target.returntypes.size>16) {
-                errors.err("cannot have more than 16 return values", target.position)
+                if(target.returntypes.size>16) {
+                    errors.err("cannot have more than 16 return values", target.position)
+                }
             }
             if(!target.isAsmSubroutine && target.returntypes.size>3 && !target.definingModule.isLibrary) {
                 errors.info("a large number of return values incurs a substantial value copying overhead", target.position)

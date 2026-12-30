@@ -226,7 +226,7 @@ internal class StatementReorderer(
             val uwordParam = SubroutineParameter(it.name, replacementForStrDt, it.zp, it.registerOrPair, it.position)
             AstReplaceNode(it, uwordParam, subroutine)
         }
-        subroutine.returntypes.withIndex().forEach { (index, type) ->
+        subroutine.returntypes.withIndex().forEach { [index, type] ->
             if(type.isString || type.isUnsignedByteArray)
                 subroutine.returntypes[index] = replacementForStrDt
         }
@@ -371,8 +371,8 @@ internal class StatementReorderer(
     }
 
     private fun checkCopyArrayValue(assign: Assignment) {
-        val identifier = assign.target.identifier!!
-        val targetVar = identifier.targetVarDecl()!!
+        val identifier = assign.target.identifier ?: return
+        val targetVar = identifier.targetVarDecl() ?: return
 
         if(targetVar.arraysize==null) {
             errors.err("array has no defined size", assign.position)
@@ -387,7 +387,7 @@ internal class StatementReorderer(
         }
 
         val sourceIdent = assign.value as IdentifierReference
-        val sourceVar = sourceIdent.targetVarDecl()!!
+        val sourceVar = sourceIdent.targetVarDecl() ?: return
         if(!sourceVar.isArray) {
             errors.err("value must be an array", sourceIdent.position)
         } else {

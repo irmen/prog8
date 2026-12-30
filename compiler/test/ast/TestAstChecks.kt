@@ -892,6 +892,43 @@ main {
         errors.printedErrors.any { it.contains("2D arrays are not allowed as struct fields") } shouldBe true
     }
 
+    test("struct field array assignment with nested struct reports error instead of crashing") {
+        val src = """
+            main {
+                struct Inner {
+                    ubyte[4] arr
+                }
+                struct Outer {
+                    Inner s
+                }
+                Outer @shared outer
+                sub start() {
+                    outer.s.arr = [[1, 2, 3, 4]]
+                }
+            }
+        """.trimIndent()
+        val errors = ErrorReporterForTests(keepMessagesAfterReporting = true)
+        compileText(C64Target(), false, src, outputDir, errors = errors, writeAssembly = false) shouldBe null
+        errors.errors.any { it.contains("no support for nested structs at 's'") } shouldBe true
+    }
+
+    test("struct field array assignment reports normal array assignment error") {
+        val src = """
+            main {
+                struct S {
+                    ubyte[4] arr
+                }
+                S @shared s
+                sub start() {
+                    s.arr = [[1, 2, 3, 4]]
+                }
+            }
+        """.trimIndent()
+        val errors = ErrorReporterForTests(keepMessagesAfterReporting = true)
+        compileText(C64Target(), false, src, outputDir, errors = errors, writeAssembly = false) shouldBe null
+        errors.errors.any { it.contains("cannot assign arrays directly") } shouldBe true
+    }
+
     test("struct field array size can be const expression") {
         val src = """
             main {
@@ -1325,7 +1362,7 @@ main {
                     repeat -1 { x++ }
                 }
             }"""
-        for (target in listOf(C64Target(), Cx16Target(), VMTarget(), Amiga500Target())) {
+        for (target in listOf(C64Target(), Cx16Target(), VMTarget(), Amiga500Target(), Amiga1200Target())) {
             val errors = ErrorReporterForTests()
             compileText(target, false, negativeSrc, outputDir, writeAssembly = false, errors = errors) shouldBe null
             errors.errors.single() shouldContain "repeat count cannot be negative"
@@ -1338,7 +1375,7 @@ main {
                     repeat 3000000000 { x++ }
                 }
             }"""
-        for (target in listOf(C64Target(), VMTarget())) {
+        for (target in listOf(C64Target(), VMTarget(), Amiga1200Target())) {
             val errors = ErrorReporterForTests()
             compileText(target, false, wrappedLongSrc, outputDir, writeAssembly = false, errors = errors) shouldBe null
             errors.errors.single() shouldContain "repeat count cannot be negative"
@@ -1354,7 +1391,9 @@ main {
         for (target in listOf(C64Target(), Cx16Target(), VMTarget())) {
             compileText(target, false, largeSrc, outputDir, writeAssembly = true) shouldNotBe null
         }
-        compileText(Amiga500Target(), false, largeSrc, outputDir, writeAssembly = true, assemble = false) shouldNotBe null
+        for (target in listOf(Amiga500Target(), Amiga1200Target())) {
+            compileText(target, false, largeSrc, outputDir, writeAssembly = true, assemble = false) shouldNotBe null
+        }
     }
 
     test("swap operands must have equal non-string types") {
@@ -1370,11 +1409,88 @@ main {
                     swap(a, s1)
                 }
             }"""
-        val errors = ErrorReporterForTests()
-        compileText(C64Target(), false, text, outputDir, writeAssembly = false, errors = errors) shouldBe null
-        errors.errors.size shouldBe 3
-        errors.errors[0] shouldContain "cannot swap string values"
-        errors.errors[1] shouldContain "swap operands must have the same type"
-        errors.errors[2] shouldContain "cannot swap string values"
+        for (target in listOf(C64Target(), Amiga1200Target())) {
+            val errors = ErrorReporterForTests()
+            compileText(target, false, text, outputDir, writeAssembly = false, errors = errors) shouldBe null
+            errors.errors.size shouldBe 3
+            errors.errors[0] shouldContain "cannot swap string values"
+            errors.errors[1] shouldContain "swap operands must have the same type"
+            errors.errors[2] shouldContain "cannot swap string values"
+        }
+    }
+    test("for loop variable cannot be a struct field") {
+        val text = """
+            main {
+                struct S { ubyte x }
+                S @shared s
+                sub start() {
+                    for s.x in 0 to 3 {
+                    }
+                }
+            }"""
+        for (target in listOf(C64Target(), Amiga1200Target())) {
+            val errors = ErrorReporterForTests()
+            compileText(target, false, text, outputDir, writeAssembly = false, errors = errors) shouldBe null
+            errors.errors.single() shouldContain "for loop variable must be a variable, not a struct field"
+        }
+    }
+
+    test("multi-value return register budgets are validated per target") {
+        val nineLongs = """
+            main {
+                sub many() -> long, long, long, long, long, long, long, long, long {
+                    return 0, 0, 0, 0, 0, 0, 0, 0, 0
+                }
+                sub start() {
+                    long @shared l1, l2, l3, l4, l5, l6, l7, l8, l9
+                    l1, l2, l3, l4, l5, l6, l7, l8, l9 = many()
+                }
+            }"""
+        for (target in listOf(C64Target(), Cx16Target())) {
+            val errors = ErrorReporterForTests()
+            compileText(target, false, nineLongs, outputDir, writeAssembly = false, errors = errors) shouldBe null
+            errors.errors.any { it.contains("too many return values for the 6502 target") } shouldBe true
+        }
+        for (target in listOf(VMTarget(), Amiga500Target(), Amiga1200Target())) {
+            val errors = ErrorReporterForTests()
+            compileText(target, false, nineLongs, outputDir, writeAssembly = false, errors = errors) shouldBe null
+            errors.errors.any { it.contains("cannot have more than 8 non-float return values") } shouldBe true
+        }
+
+        val mixedTooMany = """
+            main {
+                sub many() -> long, long, long, long, long, long, long, long, ubyte, ubyte {
+                    return 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+                }
+                sub start() {
+                    long @shared l1, l2, l3, l4, l5, l6, l7, l8
+                    ubyte @shared b1, b2
+                    l1, l2, l3, l4, l5, l6, l7, l8, b1, b2 = many()
+                }
+            }"""
+        for (target in listOf(C64Target(), Cx16Target())) {
+            val errors = ErrorReporterForTests()
+            compileText(target, false, mixedTooMany, outputDir, writeAssembly = false, errors = errors) shouldBe null
+            errors.errors.any { it.contains("too many return values for the 6502 target") } shouldBe true
+        }
+
+        val nineBytes = """
+            main {
+                sub many() -> ubyte, ubyte, ubyte, ubyte, ubyte, ubyte, ubyte, ubyte, ubyte {
+                    return 1, 2, 3, 4, 5, 6, 7, 8, 9
+                }
+                sub start() {
+                    ubyte @shared b1, b2, b3, b4, b5, b6, b7, b8, b9
+                    b1, b2, b3, b4, b5, b6, b7, b8, b9 = many()
+                }
+            }"""
+        for (target in listOf(C64Target(), Cx16Target())) {
+            compileText(target, false, nineBytes, outputDir, writeAssembly = false) shouldNotBe null
+        }
+        for (target in listOf(VMTarget(), Amiga500Target(), Amiga1200Target())) {
+            val errors = ErrorReporterForTests()
+            compileText(target, false, nineBytes, outputDir, writeAssembly = false, errors = errors) shouldBe null
+            errors.errors.any { it.contains("cannot have more than 8 non-float return values") } shouldBe true
+        }
     }
 })

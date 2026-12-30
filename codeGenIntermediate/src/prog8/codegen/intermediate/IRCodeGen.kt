@@ -1753,7 +1753,7 @@ class IRCodeGen(
         if(constRepeats!=null) {
             when(constRepeats) {
                 0L -> return emptyList()
-                1L -> return translateGroup(repeat.children)
+                1L -> return translateNode(repeat.statements)
                 in 2L..65536L -> {
                     val repeatLabel = createLabelName()
                     val bodyChunks = translateNode(repeat.statements).toMutableList()

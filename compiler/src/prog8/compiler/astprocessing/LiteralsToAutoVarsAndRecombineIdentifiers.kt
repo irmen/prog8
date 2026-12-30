@@ -36,7 +36,7 @@ internal class LiteralsToAutoVarsAndRecombineIdentifiers(private val program: Pr
             // pointer (inferred form: ^^Struct x = [...]).
             val structFieldInfo = findStructFieldForStringLiteral(string)
             if(structFieldInfo != null) {
-                val (_, field) = structFieldInfo
+                val [_, field] = structFieldInfo
                 val baseDt = when {
                     field.type.isUnsignedByteArray -> BaseDataType.UBYTE
                     field.type.isSignedByteArray -> BaseDataType.BYTE
@@ -211,6 +211,10 @@ internal class LiteralsToAutoVarsAndRecombineIdentifiers(private val program: Pr
         val target = identifier.targetStatement(program.builtinFunctions)
 
         if(target is StructFieldRef) {
+            if(parent is ForLoop && parent.loopVar === identifier) {
+                errors.err("for loop variable must be a variable, not a struct field", identifier.position)
+                return noModifications
+            }
             // replace a.b.c.d   by  a^^.b^^.c^^.d
             // but only if we're not part of an alias or a binary expression with '.' operator (those are handled elsewhere)
             if(parent !is Alias && (parent !is BinaryExpression || parent.operator != ".")) {

@@ -1301,6 +1301,133 @@ main {
         }
     }
 
+    test("amiga1200 compiles fixed 6502-specific crash cases") {
+        val conditionSrc = """
+            main { sub start() {
+                ubyte @shared x
+                if_cs { } else { x = 1 }
+                if_cc { } else { x = 2 }
+                if_vs { } else { x = 3 }
+                if_vc { } else { x = 4 }
+                if_eq { } else { x = 5 }
+                if_z  { } else { x = 6 }
+                if_ne { } else { x = 7 }
+                if_nz { } else { x = 8 }
+                if_pl { } else { x = 9 }
+                if_pos { } else { x = 10 }
+                if_mi { } else { x = 11 }
+                if_neg { } else { x = 12 }
+            }}"""
+        val repeatSrc = """
+            main { sub start() {
+                ubyte @shared x
+                repeat 0 { x++ }
+                repeat 1 { x++ }
+                repeat 256 { x++ }
+                repeat 257 { x++ }
+                repeat 65536 { x++ }
+                repeat 65537 { x++ }
+                repeat 70000 { x++ }
+            }}"""
+        val swapSrc = """
+            main {
+                struct Point { ubyte x  uword y }
+                Point @shared p
+                sub start() {
+                    ubyte @shared a, b
+                    uword @shared w1, w2
+                    ^^ubyte @shared bp
+                    ^^uword @shared wp
+                    a = 17
+                    b = 99
+                    bp = &b
+                    swap(a, bp^^)
+                    swap(bp^^, a)
+                    w1 = 1000
+                    w2 = 2000
+                    wp = &w2
+                    swap(w1, wp^^)
+                    swap(wp^^, w1)
+                    p.x = 5
+                    p.y = 3000
+                    swap(a, p.x)
+                    swap(p.x, a)
+                    swap(w1, p.y)
+                    swap(p.y, w1)
+                }
+            }"""
+        val pointerStructSrc = """
+            main {
+                struct Point { ubyte x  uword y }
+                sub start() {
+                    ^^Point @shared pts
+                    ubyte[16] @shared buf
+                    uword @shared v
+                    pts = &buf as ^^Point
+                    pts[0].x = 5
+                    pts[1].x = 6
+                    pts[1].y = 7
+                    v = pts[1].y
+                }
+            }"""
+        val multiplySrc = """
+            main { sub start() {
+                ubyte @shared x, y
+                uword @shared wx, wy
+                y = 5
+                wy = 1000
+                x = y * 0
+                x = y * 1
+                wx = wy * 0
+                wx = wy * 1
+            }}"""
+        val longReturnSrc = """
+            main {
+                long @shared gin_l = 300
+                ubyte @shared gin_b = 7
+                ubyte @shared side
+                long @shared out_l
+                ubyte @shared out_b
+                sub f() -> long, ubyte {
+                    side = 1
+                    return gin_l, gin_b
+                }
+                sub start() {
+                    out_l, out_b = f()
+                }
+            }"""
+        val eightReturnsSrc = """
+            main {
+                ubyte @shared side
+                sub f(ubyte k) -> long, long, long, long, long, long, long, ubyte {
+                    side = k
+                    return 0, 1, 2, 3, 4, 5, 6, 7
+                }
+                sub start() {
+                    long @shared l1, l2, l3, l4, l5, l6, l7
+                    ubyte @shared b
+                    l1, l2, l3, l4, l5, l6, l7, b = f(1)
+                }
+            }"""
+        val sources = listOf(
+            "if_* empty true branch" to conditionSrc,
+            "repeat bounds" to repeatSrc,
+            "mixed swap" to swapSrc,
+            "pointer to struct array" to pointerStructSrc,
+            "multiply by 0 or 1" to multiplySrc,
+            "long first return" to longReturnSrc,
+            "eight return values" to eightReturnsSrc,
+        )
+        for ([name, src] in sources) {
+            for (optimize in listOf(false, true)) {
+                withClue("$name optimize=$optimize") {
+                    compileText(Amiga1200Target(), optimize, src, outputDir,
+                        writeAssembly = true, assemble = false) shouldNotBe null
+                }
+            }
+        }
+    }
+
     test("pointer assignment to array element in 6502 backend") {
         val src = """
             %option no_sysinit

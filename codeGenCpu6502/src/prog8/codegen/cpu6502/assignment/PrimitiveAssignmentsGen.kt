@@ -2037,7 +2037,7 @@ internal class PrimitiveAssignmentsGen(
                         if(byteValue==null) asmgen.out("  pla") else asmgen.out("  lda  #${byteValue.toHex()}")
                         asmgen.out("  sta  $base,y")
                     } else {
-                        TODO("address-of array element $addressOf")
+                        assignmentAsmGen.storeByteInAToAddressExpression(addressExpr, true, byteValue)
                     }
                 } else if(addressOf.dereference!=null) {
                     throw AssemblyError("write &dereference, makes no sense at ${addressOf.position}")

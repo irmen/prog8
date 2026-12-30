@@ -1303,6 +1303,11 @@ _after:
         }
 
         if(!(isArray || isString)) return noModifications
+        if(isArray && forLoop.iterable !is IdentifierReference && forLoop.iterable is PtrDereference) {
+            val desugared = desugarStructFieldArrayForLoop(forLoop, parent, forLoop.iterable as PtrDereference, isReverse)
+            if(desugared !== noModifications)
+                return desugared
+        }
         if(isReverse) {
             // Keep this in desugaring: backend support would duplicate descending
             // index handling for every array/string kind in every code generator,
@@ -1311,6 +1316,51 @@ _after:
         }
         // forward array/string with step 1 is handled by normal codegen, no desugaring
         return noModifications
+    }
+
+    private fun structFieldArrayLength(deref: PtrDereference): Int? {
+        val chain = deref.chain
+        if(chain.size < 2) return null
+        val first = deref.definingScope.lookup(listOf(chain.first())) as? VarDecl ?: return null
+        var dt = first.datatype
+        for(name in chain.drop(1).dropLast(1)) {
+            val struct = when {
+                dt.isPointer -> dt.subType as? StructDecl
+                dt.isStructInstance -> dt.subType as? StructDecl
+                else -> null
+            } ?: return null
+            val field = struct.fields.find { it.name == name } ?: return null
+            dt = field.type
+        }
+        val struct = when {
+            dt.isPointer -> dt.subType as? StructDecl
+            dt.isStructInstance -> dt.subType as? StructDecl
+            else -> null
+        } ?: return null
+        val field = struct.fields.find { it.name == chain.last() } ?: return null
+        return if(field.isArray) field.constSize() else null
+    }
+
+    private fun desugarStructFieldArrayForLoop(forLoop: ForLoop, parent: Node, iterableDeref: PtrDereference, reverse: Boolean): Iterable<AstModification> {
+        val len = structFieldArrayLength(iterableDeref) ?: return noModifications
+        if(len <= 0) return noModifications
+        val pos = forLoop.position
+        val uniq = "${pos.line}_${pos.startCol}"
+        val idxName = "field_idx_${forLoop.loopVar.nameInSource.last()}_$uniq"
+        val idxType = if(len <= 255) DataType.UBYTE else DataType.UWORD
+        val idxVar = VarDecl(VarDeclType.VAR, VarDeclOrigin.USERCODE, idxType, ZeropageWish.DONTCARE, SplitWish.DONTCARE, null, null, idxName, emptyList(), null, false, 0u, false, null, pos)
+        val idxRef = IdentifierReference(listOf(idxName), pos)
+        val idxTarget = AssignTarget(idxRef.copy(), null, null, null, false, position = pos)
+        val idxInit = Assignment(idxTarget.copy(), NumericLiteral.optimalInteger(if(reverse) len-1 else 0, pos), AssignmentOrigin.OPTIMIZER, pos)
+        val condition = BinaryExpression(idxRef.copy(), "<", NumericLiteral.optimalInteger(len, pos), pos)
+        val elementRead = ArrayIndexedExpression(null, null, iterableDeref.copy(), ArrayIndex(idxRef.copy(), pos), pos)
+        val elementAssign = Assignment(AssignTarget(forLoop.loopVar.copy(), null, null, null, false, position = pos), elementRead, AssignmentOrigin.OPTIMIZER, pos)
+        val idxUpdate = Assignment(idxTarget.copy(), BinaryExpression(idxRef.copy(), if(reverse) "-" else "+", NumericLiteral.optimalInteger(1, pos), pos), AssignmentOrigin.OPTIMIZER, pos)
+        val whileBody = AnonymousScope(mutableListOf<Statement>(elementAssign).apply { addAll(forLoop.body.statements) }.apply { add(idxUpdate) }, pos)
+        val whileLoop = WhileLoop(condition, whileBody, pos)
+        val replacement = AnonymousScope(mutableListOf<Statement>(idxVar, idxInit, whileLoop), pos)
+        replacement.linkParents(parent)
+        return listOf(AstReplaceNode(forLoop, replacement, parent))
     }
 
     private fun desugarLinkedForLoop(forLoop: ForLoop, parent: Node): Iterable<AstModification> {
@@ -2290,50 +2340,76 @@ _after:
         }
         val dt1 = swap.t1.inferType(program)
         val dt2 = swap.t2.inferType(program)
-        if (!dt1.isStructInstance || !dt2.isStructInstance || dt1 != dt2)
-            return noModifications
+        if (dt1.isStructInstance && dt2.isStructInstance && dt1 == dt2) {
+            errors.info("swap() on struct instances copies the whole struct value (including float fields through the floating-point accumulator), which is much larger and slower than swapping pointer entries. Consider using typed pointers (^^T) and swapping those instead.", swap.position)
 
-        errors.info("swap() on struct instances copies the whole struct value (including float fields through the floating-point accumulator), which is much larger and slower than swapping pointer entries. Consider using typed pointers (^^T) and swapping those instead.", swap.position)
+            val structSize = program.target.memorySize(dt1.getOrUndef(), null)
+            val sizeNum = NumericLiteral.optimalInteger(structSize, swap.position)
 
-        val structSize = program.target.memorySize(dt1.getOrUndef(), null)
-        val sizeNum = NumericLiteral.optimalInteger(structSize, swap.position)
-
-        fun addrOf(target: AssignTarget): Expression = when {
-            target.identifier != null ->
-                AddressOf(target.identifier!!.copy(), null, null, false, true, target.position)
-            target.arrayindexed != null ->
-                AddressOf(target.arrayindexed!!.plainarrayvar!!.copy(),
-                    target.arrayindexed!!.indexer.copy(), null, false, true, target.position)
-            else -> {
-                errors.err("cannot take address of swap operand", target.position)
-                AddressOf(IdentifierReference(listOf("_dummy"), target.position), null, null, false, true, target.position)
+            fun addrOf(target: AssignTarget): Expression = when {
+                target.identifier != null ->
+                    AddressOf(target.identifier!!.copy(), null, null, false, true, target.position)
+                target.arrayindexed != null ->
+                    AddressOf(target.arrayindexed!!.plainarrayvar!!.copy(),
+                        target.arrayindexed!!.indexer.copy(), null, false, true, target.position)
+                else -> {
+                    errors.err("cannot take address of swap operand", target.position)
+                    AddressOf(IdentifierReference(listOf("_dummy"), target.position), null, null, false, true, target.position)
+                }
             }
+
+            val addr1 = addrOf(swap.t1)
+            val addr2 = addrOf(swap.t2)
+            val tmpName = "swaptmp${swapTmpCounter++}"
+            val addrTmp = AddressOf(IdentifierReference(listOf(tmpName), swap.position), null, null, false, true, swap.position)
+
+            val tmpDecl = VarDecl(
+                VarDeclType.VAR, VarDeclOrigin.USERCODE, dt1.getOrUndef(), ZeropageWish.DONTCARE, SplitWish.DONTCARE,
+                null, null, tmpName, emptyList(), null, false, 0u, false, null, swap.position)
+
+            val memcopy = { src: Expression, dst: Expression ->
+                FunctionCallStatement(
+                    IdentifierReference(listOf("sys", "memcopy"), swap.position),
+                    mutableListOf(src.copy(), dst.copy(), sizeNum.copy()),
+                    false, swap.position)
+            }
+
+            val scope = AnonymousScope(mutableListOf(
+                tmpDecl,
+                memcopy(addr2, addrTmp),
+                memcopy(addr1, addr2),
+                memcopy(addrTmp, addr1),
+            ), swap.position)
+
+            return listOf(AstReplaceNode(swap, scope, parent))
         }
 
-        val addr1 = addrOf(swap.t1)
-        val addr2 = addrOf(swap.t2)
-        val tmpName = "swaptmp${swapTmpCounter++}"
-        val addrTmp = AddressOf(IdentifierReference(listOf(tmpName), swap.position), null, null, false, true, swap.position)
-
-        val tmpDecl = VarDecl(
-            VarDeclType.VAR, VarDeclOrigin.USERCODE, dt1.getOrUndef(), ZeropageWish.DONTCARE, SplitWish.DONTCARE,
-            null, null, tmpName, emptyList(), null, false, 0u, false, null, swap.position)
-
-        val memcopy = { src: Expression, dst: Expression ->
-            FunctionCallStatement(
-                IdentifierReference(listOf("sys", "memcopy"), swap.position),
-                mutableListOf(src.copy(), dst.copy(), sizeNum.copy()),
-                false, swap.position)
+        val needsTemp = listOf(swap.t1, swap.t2).any {
+            it.memoryAddress != null || it.pointerDereference != null ||
+                it.arrayIndexedDereference != null || it.dotExpression != null ||
+                it.arrayindexed?.pointerderef != null
         }
-
-        val scope = AnonymousScope(mutableListOf(
-            tmpDecl,
-            memcopy(addr2, addrTmp),
-            memcopy(addr1, addr2),
-            memcopy(addrTmp, addr1),
-        ), swap.position)
-
-        return listOf(AstReplaceNode(swap, scope, parent))
+        if(needsTemp && dt1.isKnown && dt2.isKnown && dt1 == dt2) {
+            val dt = dt1.getOrUndef()
+            if(!(dt.isNumericOrBool || dt.isPointer))
+                return noModifications
+            val pos = swap.position
+            val tmpName = "swaptmp${swapTmpCounter++}"
+            val tmpDecl = VarDecl(
+                VarDeclType.VAR, VarDeclOrigin.USERCODE, dt, ZeropageWish.DONTCARE, SplitWish.DONTCARE,
+                null, null, tmpName, emptyList(), null, false, 0u, false, null, pos)
+            val tmpTarget = AssignTarget(IdentifierReference(listOf(tmpName), pos), null, null, null, false, position = pos)
+            val tmpValue = IdentifierReference(listOf(tmpName), pos)
+            val saveFirst = Assignment(tmpTarget, swap.t1.toExpression(), AssignmentOrigin.OPTIMIZER, pos)
+            val moveSecond = Assignment(swap.t1.copy(), swap.t2.toExpression(), AssignmentOrigin.OPTIMIZER, pos)
+            val restoreFirst = Assignment(swap.t2.copy(), tmpValue, AssignmentOrigin.OPTIMIZER, pos)
+            // t1's target is overwritten in moveSecond, so t2's target must not depend on t1's
+            // value being evaluated afterwards (e.g. swap(p.x, parr[p.x]) would re-read p.x
+            // after it changed and store to the wrong element).
+            val scope = AnonymousScope(mutableListOf<Statement>(tmpDecl, saveFirst, moveSecond, restoreFirst), pos)
+            scope.linkParents(parent)
+            return listOf(AstReplaceNode(swap, scope, parent))
+        }
+        return noModifications
     }
-
 }

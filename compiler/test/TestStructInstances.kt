@@ -963,4 +963,31 @@ main {
             vm.memory.getUB(allocations.getValue("main.b")) shouldBe 1u
         }
     }
+    test("for loop over struct field arrays (direct and pointer)") {
+        val src = """
+%option no_sysinit
+main {
+    struct S { ubyte[4] arr }
+    S @shared direct = [[1, 2, 3, 4]]
+    S @shared backing = [[5, 6, 7, 8]]
+    ^^S @shared ptr
+    ubyte @shared totalDirect
+    ubyte @shared totalPtr
+    sub start() {
+        ubyte v
+        ptr = &backing
+        for v in direct.arr {
+            totalDirect += v
+        }
+        for v in ptr.arr {
+            totalPtr += v
+        }
+    }
+}
+"""
+        runVm(src) { vm, allocations ->
+            vm.memory.getUB(allocations.getValue("main.totalDirect")) shouldBe 10u
+            vm.memory.getUB(allocations.getValue("main.totalPtr")) shouldBe 26u
+        }
+    }
 })

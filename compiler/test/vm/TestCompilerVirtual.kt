@@ -671,6 +671,25 @@ main {
         }
     }
 
+    test("repeat 1 executes its body with optimizations disabled") {
+        val src="""
+main {
+    sub start() {
+        cx16.r0 = 0
+        repeat 1 {
+            cx16.r0++
+        }
+    }
+}"""
+        for (optimize in listOf(false, true)) {
+            val result = compileText(VMTarget(), optimize, src, outputDir, writeAssembly = true)!!
+            val virtfile = result.compilationOptions.outputDir.resolve(result.compilerAst.name + ".p8ir")
+            VmRunner().runAndTestProgram(virtfile.readText()) { vm ->
+                vm.memory.getUW(0xff0000u) shouldBe 1u
+            }
+        }
+    }
+
     test("repeat counts (const)") {
         val src="""
 main {

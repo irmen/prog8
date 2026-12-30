@@ -1477,7 +1477,8 @@ import prog8.codegen.cpu6502.assignment.*
             is PtBinaryExpression -> {
                 val result = asmgen.pointerViaIndexRegisterPossible(addrExpr)
                 val pointer = result?.first as? PtIdentifier
-                val addressOfIdentifier = (result?.first as? PtAddressOf)?.identifier
+                val addrOf = result?.first as? PtAddressOf
+                val addressOfIdentifier = addrOf?.identifier
                 if(pointer!=null && asmgen.isZpVar(pointer)) {
                     // can do (ZP),Y indexing
                     val varname = asmgen.asmVariableName(pointer)
@@ -1491,7 +1492,8 @@ import prog8.codegen.cpu6502.assignment.*
                             iny
                             sta  ($varname),y""")
                     return emptyArray()
-                } else if(addressOfIdentifier!=null && (addressOfIdentifier.type.isWord || addressOfIdentifier.type.isPointer || addressOfIdentifier.type.isByteArray)) {
+                } else if(addrOf!=null && !addrOf.isFromArrayElement && addressOfIdentifier!=null &&
+                    (addressOfIdentifier.type.isWord || addressOfIdentifier.type.isPointer || addressOfIdentifier.type.isByteArray)) {
                     var varname = asmgen.asmVariableName(addressOfIdentifier)
                     if(addressOfIdentifier.type.isSplitWordArray(asmgen.options.compTarget)) {
                         val addrOf = result.first as PtAddressOf
@@ -1834,7 +1836,8 @@ import prog8.codegen.cpu6502.assignment.*
             is PtBinaryExpression -> {
                 val result = asmgen.pointerViaIndexRegisterPossible(addrExpr)
                 val pointer = result?.first as? PtIdentifier
-                val addressOfIdentifier = (result?.first as? PtAddressOf)?.identifier
+                val addrOf = result?.first as? PtAddressOf
+                val addressOfIdentifier = addrOf?.identifier
                 if(pointer!=null && asmgen.isZpVar(pointer)) {
                     // can do (ZP),Y indexing
                     val varname = asmgen.asmVariableName(pointer)
@@ -1873,7 +1876,8 @@ import prog8.codegen.cpu6502.assignment.*
                         }
                         else -> throw AssemblyError("invalid register $resultReg for indirect load word $resultReg  ${fcall.position}")
                     }
-                } else if(addressOfIdentifier!=null && (addressOfIdentifier.type.isWord || addressOfIdentifier.type.isPointer || addressOfIdentifier.type.isByteArray)) {
+                } else if(addrOf!=null && !addrOf.isFromArrayElement && addressOfIdentifier!=null &&
+                    (addressOfIdentifier.type.isWord || addressOfIdentifier.type.isPointer || addressOfIdentifier.type.isByteArray)) {
                     var varname = asmgen.asmVariableName(addressOfIdentifier)
                     if(addressOfIdentifier.type.isSplitWordArray(asmgen.options.compTarget)) {
                         val addrOf = result.first as PtAddressOf

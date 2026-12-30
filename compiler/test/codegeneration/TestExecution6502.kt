@@ -2260,6 +2260,147 @@ class TestExecution6502 : FunSpec({
             }
         }
     }
+    test("for loops over struct field arrays run on 6502") {
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+            main {
+                &ubyte poweroff = $f203
+                &ubyte totalDirect = $02
+                &ubyte totalPtr = $03
+                struct S { ubyte[4] arr }
+                S @shared direct = [[1, 2, 3, 4]]
+                S @shared backing = [[5, 6, 7, 8]]
+                ^^S @shared ptr
+
+                sub start() {
+                    ubyte v
+                    ptr = &backing
+                    totalDirect = 0
+                    totalPtr = 0
+                    for v in direct.arr {
+                        totalDirect += v
+                    }
+                    for v in ptr.arr {
+                        totalPtr += v
+                    }
+                    poweroff = 1
+                }
+            }
+        """.trimIndent()
+        for (newCodegen in listOf(false, true)) {
+            val compileResult = compileText(Cx16Target(), true, src, outputDir, newCodegen = newCodegen)!!
+            val machine = compileResult.simulate()
+            machine.assertMemory(0x02, 10)
+            machine.assertMemory(0x03, 26)
+        }
+    }
+
+    test("swap on mixed variable, pointer deref and struct field expressions") {
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+            main {
+                struct Point { ubyte x  uword y }
+                Point @shared p
+                &ubyte poweroff = $f203
+                &ubyte outA = $02
+                &ubyte outB = $03
+                &uword outW1 = $04
+                &uword outW2 = $06
+                &ubyte outA2 = $08
+                &uword outW3 = $0a
+                &ubyte outPX = $0c
+                &uword outPY = $0e
+
+                sub start() {
+                    ubyte @shared a = 17
+                    ubyte @shared b = 99
+                    uword @shared w1 = 1000
+                    uword @shared w2 = 2000
+                    ^^ubyte @shared bp
+                    ^^uword @shared wp
+
+                    bp = &b
+                    swap(a, bp^^)
+                    outA = a
+                    outB = b
+                    swap(bp^^, a)
+                    outA = a
+                    outB = b
+
+                    wp = &w2
+                    swap(w1, wp^^)
+                    outW1 = w1
+                    outW2 = w2
+
+                    p.x = 5
+                    p.y = 3000
+                    a = 7
+                    w1 = 4000
+                    swap(a, p.x)
+                    swap(p.x, a)
+                    outA2 = a
+                    outPX = p.x
+                    swap(w1, p.y)
+                    swap(p.y, w1)
+                    outW3 = w1
+                    outPY = p.y
+                    poweroff = 1
+                }
+            }
+        """.trimIndent()
+        for (target in listOf(C64Target(), Cx16Target())) {
+            val compileResult = compileText(target, true, src, outputDir)!!
+            val machine = compileResult.simulate()
+            machine.assertMemory(0x02, 17)
+            machine.assertMemory(0x03, 99)
+            machine.assertMemory(0x04, 2000 and 0xff)
+            machine.assertMemory(0x05, 2000 shr 8)
+            machine.assertMemory(0x06, 1000 and 0xff)
+            machine.assertMemory(0x07, 1000 shr 8)
+            machine.assertMemory(0x08, 7)
+            machine.assertMemory(0x0a, 4000 and 0xff)
+            machine.assertMemory(0x0b, 4000 shr 8)
+            machine.assertMemory(0x0c, 5)
+            machine.assertMemory(0x0e, 3000 and 0xff)
+            machine.assertMemory(0x0f, 3000 shr 8)
+        }
+    }
+
+    test("indexed struct field store through a pointer over a byte array") {
+        val src = $$"""
+            %option no_sysinit
+            %launcher none
+            %address $1000
+            main {
+                struct Point { ubyte x  uword y }
+                &ubyte poweroff = $f203
+                &ubyte outX = $02
+                &uword outY = $04
+                ^^Point @shared pts
+                ubyte[8] @shared buf
+
+                sub start() {
+                    pts = &buf as ^^Point
+                    pts[1].x = $55
+                    pts[1].y = $1234
+                    outX = pts[1].x
+                    outY = pts[1].y
+                    poweroff = 1
+                }
+            }
+        """.trimIndent()
+        for (target in listOf(C64Target(), Cx16Target())) {
+            val compileResult = compileText(target, true, src, outputDir)!!
+            val machine = compileResult.simulate()
+            machine.assertMemory(0x02, 0x55)
+            machine.assertMemory(0x04, 0x34)
+            machine.assertMemory(0x05, 0x12)
+        }
+    }
 })
 
 // signed divmod() and the signed remainder operator (%) on the 6502 targets:
