@@ -285,7 +285,8 @@ Directives
     This has no impact on variables following this directive! Prog8 reallocates all variables
     using different rules. If you want to align a specific variable (array or string), you should use
     one of the alignment tags for variable declarations instead.
-    Valid intervals are from 2 to 65536.
+    Valid intervals are from 2 to 65536. The interval is a byte count, not a power-of-two exponent
+    (on m68k targets this is emitted as vasm's ``cnop 0,<interval>`` directive).
     **Warning:** if you use this directive in between normal statements, it will disrupt the output
     of the machine code instructions by making gaps between them, this will probably crash the program!
 
@@ -307,6 +308,9 @@ Directives
     .. note::
         On 6502 targets, 64tass syntax is required for the assembly code (mnemonics in lowercase).
         On m68k targets, ``vasm`` Motorola syntax (``vasmm68k_mot``) is required instead.
+        Note that vasm's ``align <bitcount>`` directive takes a power-of-two exponent, not a byte count
+        (``align 4`` aligns to 16 bytes). Use ``cnop 0,<bytes>`` to align to a byte boundary
+        (or ``even`` for 2 bytes).
 
     .. caution::
         Avoid using single-letter symbols in included assembly code, as they could be confused with CPU registers.

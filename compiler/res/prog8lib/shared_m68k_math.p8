@@ -560,7 +560,7 @@ math {
 
     %asm {{
         SECTION .text,code
-        ALIGN 2
+        CNOP 0,2
 math.crc16_table:
         dc.w    $0000, $1021, $2042, $3063, $4084, $50A5, $60C6, $70E7
         dc.w    $8108, $9129, $A14A, $B16B, $C18C, $D1AD, $E1CE, $F1EF
@@ -595,7 +595,7 @@ math.crc16_table:
         dc.w    $EF1F, $FF3E, $CF5D, $DF7C, $AF9B, $BFBA, $8FD9, $9FF8
         dc.w    $6E17, $7E36, $4E55, $5E74, $2E93, $3EB2, $0ED1, $1EF0
 
-        ALIGN 2
+        CNOP 0,4
 math.crc32_table:
         dc.l    $00000000, $77073096, $EE0E612C, $990951BA
         dc.l    $076DC419, $706AF48F, $E963A535, $9E6495A3

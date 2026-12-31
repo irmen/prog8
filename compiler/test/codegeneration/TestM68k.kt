@@ -1093,7 +1093,7 @@ main {
             for((label, dc) in expectedData) {
                 val idx = lines.indexOf(label)
                 (idx >= 1) shouldBe true
-                lines[idx - 1] shouldBe "align  4"
+                lines[idx - 1] shouldBe "cnop  0,4"
                 lines[idx + 1] shouldBe dc
             }
 

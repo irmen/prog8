@@ -14,7 +14,7 @@ internal object M68kSaveRules {
     private val noWrite = setOf("bra", "bsr", "bcc", "bcs", "beq", "bne", "bhi", "bls", "bpl", "bmi",
         "bge", "blt", "bgt", "ble", "bvc", "bvs", "blo", "bhs", "btst", "tst", "nop")
     private val linkUnlk = setOf("link", "unlk")
-    private val directives = setOf("dc", "ds", "even", "align", "section", "include", "alias")
+    private val directives = setOf("dc", "ds", "even", "cnop", "align", "section", "include", "alias")
 
     // returns: result registers (lowercase names) that the body may write without saving.
     fun unsavedWrites(asm: String, returns: Set<String>, isAmiga: Boolean = true): Set<String> {

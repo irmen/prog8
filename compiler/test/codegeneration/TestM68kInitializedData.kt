@@ -116,15 +116,15 @@ class TestM68kInitializedData : FunSpec({
             (labelIndex("label5") < labelIndex("warr")) shouldBe true
             (labelIndex("warr") < labelIndex("filler")) shouldBe true
 
-            directiveBefore("larr") shouldBe "align  4"
-            directiveBefore("label5") shouldBe "align  2"
+            directiveBefore("larr") shouldBe "cnop  0,4"
+            directiveBefore("label5") shouldBe "cnop  0,2"
             // the byte scalar needs no align directive: it packs against the preceding data
             directiveBefore("filler").startsWith("dc.") shouldBe true
 
             // arrays of 4-byte elements need a 4-aligned base even in BSS
             val bssArrIdx = lines.indexOfFirst { it == "p8b_main.p8v_bssArr:" }
             (bssArrIdx >= 0) shouldBe true
-            lines[bssArrIdx - 1] shouldBe "align  4"
+            lines[bssArrIdx - 1] shouldBe "cnop  0,4"
         }
     }
 

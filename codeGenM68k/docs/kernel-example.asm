@@ -407,5 +407,5 @@ str_tty:        dc.b "BI_VIRT_GF_TTY",0
 str_ctrl:       dc.b "BI_VIRT_CTRL",0
 str_virtio:     dc.b "BI_VIRT_VIRTIO",0
 str_welcome:    dc.b "Hello from m68k! (ESC to halt)",10,0
-        align 4
+        cnop 0,4
 ram_top:        dc.l 0

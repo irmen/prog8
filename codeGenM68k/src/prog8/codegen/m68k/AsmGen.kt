@@ -1222,7 +1222,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         if (firstChunk != null)
             emitSourceComment(firstChunk.sourceLinesPositions)
         emitRaw("")
-        emitLine("align  2")
+        emitLine("cnop  0,2")
         emitLabel(subLabel)
         val entrypointNames = setOf("p8b_main.p8s_start", "main.start")
         if(sub.label in entrypointNames)
@@ -1302,7 +1302,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         // asm-peephole boundary marker: the '; Subroutine:' lines delimit code units; do not alter or remove.
         emitRaw("")
         emitRaw("; ---- Subroutine: $asmLabel ----")
-        emitLine("align  2")
+        emitLine("cnop  0,2")
         emitLabel(asmLabel)
         emitRaw(sub.asmChunk.assembly)
         emitRaw("; End of subroutine: $asmLabel")
@@ -1899,7 +1899,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         if (chipramStructs.isNotEmpty()) {
             emitRaw("; struct instances with initial values (amiga chip ram)")
             for (si in chipramStructs) {
-                emitRaw("    align  2")
+                emitRaw("    cnop  0,2")
                 emitLabel(fixNameSymbols(si.name))
                 for (fieldValue in si.values) {
                     val m68kSize = when (fieldValue.dt) {
@@ -1946,7 +1946,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         if (dataFloatConstants.isNotEmpty()) {
             emitRaw("; float constants (single precision, 4 bytes each)")
             for ([label, value] in dataFloatConstants) {
-                emitRaw("    align  4")
+                emitRaw("    cnop  0,4")
                 emitRaw("$label:")
                 emitRaw("    dc.s  $value")
             }
@@ -1957,7 +1957,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         if (normalStructs.isNotEmpty()) {
             emitRaw("; struct instances with initial values")
             for (si in normalStructs) {
-                emitRaw("    align  2")
+                emitRaw("    cnop  0,2")
                 emitLabel(fixNameSymbols(si.name))
                 for (fieldValue in si.values) {
                     val m68kSize = when (fieldValue.dt) {
@@ -2052,13 +2052,13 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
             dt.isString && init is IRVariableInitializer.Str -> {
                 val bytes = program.encoding.encodeString(init.text, init.encoding)
                 val values = bytes.map { it.toString(10) } + "0"
-                emitLine("align  ${max(2, v.align.toInt())}")
+                emitLine("cnop  0,${max(2, v.align.toInt())}")
                 emitRaw("$label:")
                 emitChunkedDc("dc.b", values, v.name)
             }
             dt.isArray && init is IRVariableInitializer.Array -> {
                 if(dt.sub==BaseDataType.STRUCT_INSTANCE) {
-                    emitLine("align  ${max(2, v.align.toInt())}")
+                    emitLine("cnop  0,${max(2, v.align.toInt())}")
                     emitRaw("$label:")
                     for(elt in init.elements) {
                         val sym = (elt as? IRStSymbolicReference.Symbol)?.name ?: error("expected struct instance symbol for ${v.name}")
@@ -2104,7 +2104,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
                             else -> "0.0"
                         }
                     }
-                    emitLine("align  ${max(4, v.align.toInt())}")
+                    emitLine("cnop  0,${max(4, v.align.toInt())}")
                     emitRaw("$label:")
                     emitChunkedDc("dc.s", floatValues, v.name)
                 } else {
@@ -2126,17 +2126,17 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
                     }
                     when (elemSize) {
                         1 -> {
-                            emitLine("align  ${max(2, v.align.toInt())}")
+                            emitLine("cnop  0,${max(2, v.align.toInt())}")
                             emitRaw("$label:")
                             emitChunkedDc("dc.b", values, v.name)
                         }
                         2 -> {
-                            emitLine("align  ${max(2, v.align.toInt())}")
+                            emitLine("cnop  0,${max(2, v.align.toInt())}")
                             emitRaw("$label:")
                             emitChunkedDc("dc.w", values, v.name)
                         }
                         4 -> {
-                            emitLine("align  ${max(elemSize, v.align.toInt())}")
+                            emitLine("cnop  0,${max(elemSize, v.align.toInt())}")
                             emitRaw("$label:")
                             emitChunkedDc("dc.l", values, v.name)
                         }
@@ -2161,17 +2161,17 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
                         emitLine("dc.b  $initValue", v.name)
                     }
                     DataType.WORD, DataType.UWORD -> {
-                        emitLine("align  2")
+                        emitLine("cnop  0,2")
                         emitRaw("$label:")
                         emitLine("dc.w  $initValue", v.name)
                     }
                     DataType.LONG -> {
-                        emitLine("align  4")
+                        emitLine("cnop  0,4")
                         emitRaw("$label:")
                         emitLine("dc.l  $initValue", v.name)
                     }
                     DataType.FLOAT -> {
-                        emitLine("align  4")
+                        emitLine("cnop  0,4")
                         emitRaw("$label:")
                         emitLine("dc.s  $initFloat", v.name)
                     }
@@ -2180,7 +2180,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
             }
             dt.isPointer -> {
                 val initValue = (init as? IRVariableInitializer.Numeric)?.value?.toLong() ?: 0L
-                emitLine("align  4")
+                emitLine("cnop  0,4")
                 emitRaw("$label:")
                 emitLine("dc.l  $initValue", v.name)
             }
@@ -2296,7 +2296,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         fun emitBssVars(vars: List<IRStStaticVariable>) {
             for ([v, size, alignment] in packedLayouts(vars)) {
                 if (alignment >= 2) {
-                    emitRaw("    align  $alignment")
+                    emitRaw("    cnop  0,$alignment")
                 }
                 emitLabel(fixNameSymbols(v.name))
                 val typeComment = if(v.dt.isArray) {
@@ -2312,7 +2312,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
             emitRaw("")
             emitRaw("; struct instances (zeroed)")
             for (si in structs) {
-                emitRaw("    align  2")
+                emitRaw("    cnop  0,2")
                 emitLabel(fixNameSymbols(si.name))
                 emitLine("ds.b  ${si.size}     ; struct ${si.structName}")
             }
@@ -2324,7 +2324,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
             emitRaw("; memory slabs")
             for (slab in slabs) {
                 val alignment = max(2, slab.align.toInt())
-                emitRaw("    align  $alignment")
+                emitRaw("    cnop  0,$alignment")
                 emitLabel(fixNameSymbols(slab.name))
                 emitLine("ds.b  ${slab.size}")
             }
@@ -2333,7 +2333,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         // amiga CHIP ram BSS (variables, structs and slabs belonging to chipram blocks)
         if (chipramBssVars.isNotEmpty() || chipramStructsNoInit.isNotEmpty() || chipramSlabs.isNotEmpty()) {
             emitRaw("    section  bss_c,bss,chip   ; amiga CHIP ram bss")
-            emitRaw("    align  4")
+            emitRaw("    cnop  0,4")
             emitBssVars(chipramBssVars)
             emitStructsNoInit(chipramStructsNoInit)
             emitSlabs(chipramSlabs)
@@ -2341,7 +2341,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
 
         // normal bss section
         emitRaw("    section  .bss,bss    ; bss section")
-        emitRaw("    align  4")
+        emitRaw("    cnop  0,4")
         emitLabel("prog8_bss_section_start")
         emitBssVars(normalBssVars)
         emitStructsNoInit(normalStructsNoInit)
@@ -2349,14 +2349,14 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
 
         // register file (always at the end of BSS variables)
         emitRaw("    ; flat integer virtual register file:")
-        emitRaw("    align  4")
+        emitRaw("    cnop  0,4")
         emitLabel(REGFILE_LABEL)
         emitLine("ds.b  ${regFileLayout.totalSize}")
 
         // float register file
         if (floatRegFileLayout.totalSize > 0) {
             emitRaw("    ; flat float virtual register file:")
-            emitRaw("    align  4")
+            emitRaw("    cnop  0,4")
             emitLabel(FLOAT_REGFILE_LABEL)
             emitLine("ds.b  ${floatRegFileLayout.totalSize}")
         }

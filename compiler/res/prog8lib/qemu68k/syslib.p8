@@ -273,13 +273,13 @@ qemu {
             movem.l (sp)+,d3-d7/a2-a3
             rts
 
-            ALIGN 2
+            CNOP 0,2
 .str_rec:   dc.b "REC ",0
-            ALIGN 2
+            CNOP 0,2
 .str_size:  dc.b " size=",0
-            ALIGN 2
+            CNOP 0,2
 .str_data:  dc.b " data=",0
-            ALIGN 2
+            CNOP 0,2
 .str_end:   dc.b "--- end bootinfo ---",10,0
             ; !notreached!
         }}

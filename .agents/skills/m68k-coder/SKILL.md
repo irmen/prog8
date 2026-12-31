@@ -21,6 +21,9 @@ concise and practical.
 - Data directives are `dc.b`, `dc.w`, `dc.l`; allocation directives are
   `ds.b`, `ds.w`, `ds.l`.
 - Sections use forms such as `SECTION .text,code` and `SECTION .bss,bss`.
+- `align <bitcount>` aligns to `2^bitcount` bytes (`align 4` is 16 bytes), not a
+  byte count. Use `cnop 0,<bytes>` for byte alignment (e.g. `cnop 0,4`), or
+  `even` for 2 bytes.
 
 ```asm
         moveq   #0,d0

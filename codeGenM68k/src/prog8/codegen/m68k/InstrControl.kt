@@ -207,7 +207,8 @@ internal fun AsmGen.translateControl(insn: IRInstruction, forwardedImmediateCall
 
         Opcode.ALIGN -> {
             val alignment = insn.immediate?.integerValue ?: 2
-            emitLine("ALIGN  $alignment")
+            if (alignment > 1)
+                emitLine("cnop  0,$alignment")
         }
 
         // === Byte/word extraction (no Scc needed) ===
