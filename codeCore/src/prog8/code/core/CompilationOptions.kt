@@ -38,7 +38,8 @@ class CompilationOptions(val output: OutputType,
                          var symbolDefs: Map<String, String> = emptyMap(),
                          var privateSymbols: Boolean = false,
                          var outputFile: Path? = null,
-                         var irComments: Boolean = false
+                         var irComments: Boolean = false,
+                         var stripUnused: Boolean = true
 ) {
     init {
         compTarget.initializeMemoryAreas(this)
@@ -81,6 +82,7 @@ class CompilationOptions(val output: OutputType,
             private var symbolDefs: Map<String, String> = emptyMap()
             private var outputFile: Path? = null
             private var irComments: Boolean = false
+            private var stripUnused: Boolean = true
 
             fun output(output: OutputType) = apply { this.output = output }
             fun launcher(launcher: CbmPrgLauncherType) = apply { this.launcher = launcher }
@@ -114,6 +116,7 @@ class CompilationOptions(val output: OutputType,
             fun newCodegen(newCodegen: Boolean) = apply { this.newCodegen = newCodegen }
             fun outputFile(outputFile: Path?) = apply { this.outputFile = outputFile }
             fun irComments(irComments: Boolean) = apply { this.irComments = irComments }
+            fun stripUnused(stripUnused: Boolean) = apply { this.stripUnused = stripUnused }
 
             fun build(): CompilationOptions {
                 return CompilationOptions(
@@ -122,7 +125,7 @@ class CompilationOptions(val output: OutputType,
                     includeSourcelines, dumpVariables, dumpSymbols, newCodegen, varsHighBank, varsGolden,
                     breakpointCpuInstruction, ignoreFootguns, outputDir, quiet,
                     profilingInstrumentation, symbolDefs
-                ).apply { this.outputFile = this@Builder.outputFile; this.irComments = this@Builder.irComments }
+                ).apply { this.outputFile = this@Builder.outputFile; this.irComments = this@Builder.irComments; this.stripUnused = this@Builder.stripUnused }
             }
         }
     }

@@ -40,7 +40,8 @@ class IRUnusedCodeRemover(
     }
 
     fun optimize(): Int {
-        var numRemoved = removeUnusedSubroutines() + removeUnusedAsmSubroutines()
+        val pruningActive = isStripUnusedActive(irprog)
+        var numRemoved = removeUnusedSubroutines(pruningActive) + removeUnusedAsmSubroutines(pruningActive)
 
         // remove empty blocks (but keep blocks with %option force_output,
         // and also blocks that contain labels -- labels are addressable symbols,
@@ -49,6 +50,8 @@ class IRUnusedCodeRemover(
             val hasLabels = block.children.any { it.label != null }
             val hasVariables = irprog.st.allVariables().any { it.name.startsWith(block.label + ".") }
             if(!hasLabels && !hasVariables && block.isEmpty() && !block.options.forceOutput) {
+                if(pruningActive && (block.library || block.options.address != null))
+                    return@forEach
                 irprog.blocks.remove(block)
                 pruneSymboltable(block.label)
                 numRemoved++
@@ -138,7 +141,7 @@ class IRUnusedCodeRemover(
         }
     }
 
-    private fun removeUnusedSubroutines(): Int {
+    private fun removeUnusedSubroutines(pruningActive: Boolean): Int {
         val allLabeledChunks = mutableMapOf<String, IRCodeChunkBase>()
         irprog.foreachCodeChunk { chunk ->
             chunk.label?.let { allLabeledChunks[it] = chunk }
@@ -150,7 +153,8 @@ class IRUnusedCodeRemover(
                 if(sub.isEmpty()) {
                     // Don't remove subroutines with @shared variables
                     val hasVariables = irprog.st.allVariables().any { it.name.startsWith(sub.label + ".") }
-                    if(!hasVariables) {
+                    val keepInPruningMode = pruningActive && (block.library || block.options.forceOutput || block.options.address != null)
+                    if(!hasVariables && !keepInPruningMode) {
                         if(!block.options.ignoreUnused) {
                             errors.info("unused subroutine '${sub.label}'", sub.position)
                         }
@@ -165,7 +169,7 @@ class IRUnusedCodeRemover(
         return numRemoved
     }
 
-    private fun removeUnusedAsmSubroutines(): Int {
+    private fun removeUnusedAsmSubroutines(pruningActive: Boolean): Int {
         val allLabeledAsmsubs = irprog.blocks.asSequence().flatMap { it.children.filterIsInstance<IRAsmSubroutine>() }
             .associateBy { it.label }
 
@@ -173,12 +177,15 @@ class IRUnusedCodeRemover(
         irprog.blocks.forEach { block ->
             block.children.filterIsInstance<IRAsmSubroutine>().reversed().forEach { sub ->
                 if(sub.isEmpty()) {
-                    if(!block.options.ignoreUnused) {
-                        errors.info("unused subroutine '${sub.label}'", sub.position)
+                    val keepInPruningMode = pruningActive && (block.library || block.options.forceOutput || block.options.address != null)
+                    if(!keepInPruningMode) {
+                        if(!block.options.ignoreUnused) {
+                            errors.info("unused subroutine '${sub.label}'", sub.position)
+                        }
+                        block.children.remove(sub)
+                        irprog.st.removeTree(sub.label)
+                        numRemoved++
                     }
-                    block.children.remove(sub)
-                    irprog.st.removeTree(sub.label)
-                    numRemoved++
                 }
             }
         }
@@ -194,7 +201,7 @@ class IRUnusedCodeRemover(
         // check if asmsub is called from another asmsub
         irprog.blocks.asSequence().forEach { block ->
             block.children.filterIsInstance<IRAsmSubroutine>().forEach { sub ->
-                if (block.options.forceOutput || block.library)
+                if (block.options.forceOutput || block.library || (isStripUnusedActive(irprog) && block.options.address != null))
                     linkedAsmSubs += sub
                 if (sub.asmChunk.isNotEmpty()) {
                     allSubs.forEach { (label, asmsub) ->
@@ -229,7 +236,7 @@ class IRUnusedCodeRemover(
     private fun removeUnlinkedAsmsubs(linkedAsmSubs: Set<IRAsmSubroutine>): Int {
         var numRemoved = 0
         irprog.blocks.asSequence().forEach { block ->
-            block.children.withIndex().reversed().forEach { (index, child) ->
+            block.children.withIndex().reversed().forEach { [index, child] ->
                 if(child is IRAsmSubroutine && child !in linkedAsmSubs) {
                     block.children.removeAt(index)
                     numRemoved++
@@ -379,10 +386,10 @@ class IRUnusedCodeRemover(
             // TODO this causes other stuff to end up in the output IR that is not used......
             // note: this wasn't a problem on the virtual target, but it is a problem when using the newcodegen targets (because on the virtual target, the VM simply executes the SQRT instruction directly without needing a library routine)
             val block = irprog.blocks.first { b -> b.children.any { it === sub } }
-            if (block.library || block.options.forceOutput)
+            if (block.library || block.options.forceOutput || (isStripUnusedActive(irprog) && block.options.address != null))
                 return@foreachSub
             
-            sub.chunks.withIndex().reversed().forEach { (index, chunk) ->
+            sub.chunks.withIndex().reversed().forEach { [index, chunk] ->
                 if (chunk !in linkedChunks) {
                     if (chunk === sub.chunks[0]) {
                         when(chunk) {

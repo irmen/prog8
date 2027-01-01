@@ -232,7 +232,8 @@ internal class CompilerDaemon(private val socketPath: Path, private val quiet: B
             cwd = clientCwd,
             errors = errors,
             generateDocumentation = generateDocumentation,
-            irComments = irComments
+            irComments = irComments,
+            stripUnused = stripUnused
         )
     }
 }

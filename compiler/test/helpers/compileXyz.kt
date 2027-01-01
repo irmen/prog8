@@ -22,7 +22,8 @@ internal fun compileFile(
     varsAddress: UInt? = null,
     newCodegen: Boolean = false,
     irComments: Boolean = false,
-    ignoreFootguns: Boolean = false
+    ignoreFootguns: Boolean = false,
+    stripUnused: Boolean = true
 ) : CompilationResult? {
     val filepath = fileDir.resolve(fileName)
     assumeReadableFile(filepath)
@@ -53,7 +54,8 @@ internal fun compileFile(
         outputDir = outputDir,
         errors = errors ?: ErrorReporterForTests(),
         assemble = assemble,
-        irComments = irComments
+        irComments = irComments,
+        stripUnused = stripUnused
     )
     return compileProgram(args)
 }
@@ -75,11 +77,12 @@ internal fun compileText(
     varsAddress: UInt? = null,
     newCodegen: Boolean = false,
     irComments: Boolean = false,
-    ignoreFootguns: Boolean = false
+    ignoreFootguns: Boolean = false,
+    stripUnused: Boolean = true
 ) : CompilationResult? {
     val filePath = outputDir.resolve("on_the_fly_test_${sourceText.hashCode().toUInt().toString(16)}.p8")
     // we don't assumeNotExists(filePath) - should be ok to just overwrite it
     filePath.toFile().writeText(sourceText)
     return compileFile(platform, optimize, filePath.parent, filePath.name, outputDir,
-        errors=errors, writeAssembly=writeAssembly, assemble=assemble, varshigh=varshigh, varsAddress=varsAddress, newCodegen=newCodegen, irComments=irComments, ignoreFootguns=ignoreFootguns)
+        errors=errors, writeAssembly=writeAssembly, assemble=assemble, varshigh=varshigh, varsAddress=varsAddress, newCodegen=newCodegen, irComments=irComments, ignoreFootguns=ignoreFootguns, stripUnused=stripUnused)
 }

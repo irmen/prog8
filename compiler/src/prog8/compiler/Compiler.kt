@@ -74,7 +74,8 @@ class CompilerArguments(val filepath: Path,
                         val errors: IErrorReporter = ErrorReporter(ErrorReporter.AnsiColors),
                         val assemble: Boolean = true,
                         val generateDocumentation: Boolean = false,
-                        val irComments: Boolean = false)
+                        val irComments: Boolean = false,
+                        val stripUnused: Boolean = true)
 
 
 fun compileProgram(args: CompilerArguments): CompilationResult? {
@@ -153,6 +154,7 @@ fun compileProgram(args: CompilerArguments): CompilationResult? {
                 // the .asm and outputDir must move together: 64tass resolves .binary relative to the .asm
                 outputFile = args.outputFile
                 symbolDefs = args.symbolDefs
+                stripUnused = args.stripUnused
             }
             // apply custom target default for vars address now so it participates in the ROMable check
             if(compilationOptions.varsAddress==null && !compilationOptions.varsGolden && compilationOptions.varsHighBank==null) {

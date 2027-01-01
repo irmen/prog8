@@ -41,7 +41,8 @@ class TestDaemonProtocol : FunSpec({
             outputFile = "/out/custom.pgz",
             cwd = "/home/user/project",
             generateDocumentation = false,
-            irComments = true
+            irComments = true,
+            stripUnused = true
         )
 
         val encoded = DaemonProtocol.encodeRequest(request)
@@ -77,6 +78,7 @@ class TestDaemonProtocol : FunSpec({
         decoded.outputFile shouldBe request.outputFile
         decoded.cwd shouldBe request.cwd
         decoded.irComments shouldBe request.irComments
+        decoded.stripUnused shouldBe request.stripUnused
     }
 
     test("DaemonRequest roundtrip with null optional fields") {
@@ -120,6 +122,7 @@ class TestDaemonProtocol : FunSpec({
         decoded.breakpointCpuInstruction shouldBe null
         decoded.newCodegen shouldBe false
         decoded.outputFile shouldBe null
+        decoded.stripUnused shouldBe true
     }
 
     test("Decode fails gracefully with missing field") {

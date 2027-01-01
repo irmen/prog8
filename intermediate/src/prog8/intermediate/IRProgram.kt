@@ -90,6 +90,15 @@ class IRProgram(val name: String,
     val blocks = mutableListOf<IRBlock>()
     var wasPackingApplied = false
 
+    /**
+     * Labels and asm-defined symbols that the unused-code pruner removed (only populated
+     * with -stripunused). The backends check their final assembly against this set: a
+     * reference to a pruned symbol means the backend emits uses of a routine with no
+     * IR-level reference, so it is missing from the hidden-roots table
+     * (StripUnusedRoots.kt).
+     */
+    val prunedSymbols = mutableSetOf<String>()
+
     fun allSubs(): Sequence<IRSubroutine> = blocks.asSequence().flatMap { it.children.filterIsInstance<IRSubroutine>() }
     fun allAsmSubs(): Sequence<IRAsmSubroutine> = blocks.asSequence().flatMap { it.children.filterIsInstance<IRAsmSubroutine>() }
     fun foreachSub(operation: (sub: IRSubroutine) -> Unit) = allSubs().forEach { operation(it) }

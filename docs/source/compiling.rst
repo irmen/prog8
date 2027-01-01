@@ -327,6 +327,18 @@ One or more .p8 module files
     Useful if you have library modules somewhere that you want to re-use,
     or to switch implementations of certain routines (performing a "complete overlay") via a command line switch.
 
+``-nostripunused``
+    Disable the compiler's unused-code removal. By default, for the ``virtual`` and m68k
+    targets (``amiga500``, ``amiga1200``, ``qemu68k``), the compiler removes code that can
+    never be executed from the generated program: subroutines, asmsubroutines and library
+    assembly chunks that are not reachable from the program's entry point (directly, or
+    through the address-taking mechanisms the compiler knows about). This typically
+    shrinks the program by a quarter to a third, since otherwise every program embeds the
+    complete library routines even when it uses only a few of them. Only code is removed;
+    variables, constants and the symbol table are left untouched. The other targets never
+    perform this removal (yet). Use this switch if you suspect something you actually
+    need was removed - and please report such cases as bugs.
+
 ``-target <compilation target>``
     Sets the target output of the compiler. This option is required.
     ``c64`` = Commodore 64, ``c128`` = Commodore 128, ``cx16`` = Commander X16, ``pet32`` - Commodore PET model 4032,

@@ -119,6 +119,8 @@ private fun verifyOutputFileSize(result: CompilationResult, expectedSize: Int) {
 /**
  * Verifies the IR instruction count of the compiled .p8ir file against an expected value.
  * This is a stable metric that doesn't change based on source position comments.
+ * Note: with unused-code pruning on by default, the optimized counts include pruned
+ * library code; the unoptimized (-noopt) counts do not (pruning is skipped there too).
  * A small tolerance of ±5 instructions is allowed for minor non-deterministic variations.
  */
 private fun verifyIrInstructionCount(result: CompilationResult, expectedCount: Int) {
@@ -334,13 +336,13 @@ class TestCompilerOnExamplesVirtual: FunSpec({
 
     val onlyVirtual = cartesianProduct(
         listOf(
-            ExampleSizes("bouncegfx", virtualInstrCountOptimized=197, virtualInstrCountUnoptimized=222, virtualRegCountOptimized=69, virtualRegCountUnoptimized=93),
-            ExampleSizes("bsieve", virtualInstrCountOptimized=262, virtualInstrCountUnoptimized=276, virtualRegCountOptimized=74, virtualRegCountUnoptimized=78),
-            ExampleSizes("fountain", virtualInstrCountOptimized=194, virtualInstrCountUnoptimized=207, virtualRegCountOptimized=80, virtualRegCountUnoptimized=93),
-            ExampleSizes("pixelshader", virtualInstrCountOptimized=84, virtualInstrCountUnoptimized=85, virtualRegCountOptimized=17, virtualRegCountUnoptimized=16),
-            ExampleSizes("sincos", virtualInstrCountOptimized=300, virtualInstrCountUnoptimized=338, virtualRegCountOptimized=115, virtualRegCountUnoptimized=149),
-            ExampleSizes("pointers/fountain-virtual", virtualInstrCountOptimized=229, virtualInstrCountUnoptimized=234, virtualRegCountOptimized=99, virtualRegCountUnoptimized=103),
-            ExampleSizes("pointers/sorting", virtualInstrCountOptimized=452, virtualInstrCountUnoptimized=473, virtualRegCountOptimized=141, virtualRegCountUnoptimized=150)
+            ExampleSizes("bouncegfx", virtualInstrCountOptimized=143, virtualInstrCountUnoptimized=222, virtualRegCountOptimized=61, virtualRegCountUnoptimized=93),
+            ExampleSizes("bsieve", virtualInstrCountOptimized=147, virtualInstrCountUnoptimized=276, virtualRegCountOptimized=60, virtualRegCountUnoptimized=78),
+            ExampleSizes("fountain", virtualInstrCountOptimized=139, virtualInstrCountUnoptimized=207, virtualRegCountOptimized=80, virtualRegCountUnoptimized=93),
+            ExampleSizes("pixelshader", virtualInstrCountOptimized=36, virtualInstrCountUnoptimized=85, virtualRegCountOptimized=17, virtualRegCountUnoptimized=16),
+            ExampleSizes("sincos", virtualInstrCountOptimized=245, virtualInstrCountUnoptimized=338, virtualRegCountOptimized=107, virtualRegCountUnoptimized=149),
+            ExampleSizes("pointers/fountain-virtual", virtualInstrCountOptimized=174, virtualInstrCountUnoptimized=234, virtualRegCountOptimized=91, virtualRegCountUnoptimized=103),
+            ExampleSizes("pointers/sorting", virtualInstrCountOptimized=296, virtualInstrCountUnoptimized=473, virtualRegCountOptimized=129, virtualRegCountUnoptimized=150)
         ),
         listOf(false, true)
     )

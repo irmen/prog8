@@ -42,6 +42,7 @@ private fun CallSite.resultRegister(index: Int): RegisterOperand =
 // Compare two strings by delegating to the library routine prog8_lib.strcmp,
 // which already implements an efficient case-sensitive comparison that
 // correctly handles 32 bits pointers (the pointer type on M68k targets).
+// Hidden pruning root: prog8_lib.strcmp, see StripUnusedRoots.kt.
 private fun AsmGen.translateSyscallStringCompare(site: CallSite) {
     val arg1 = site.argument(0)
     val arg2 = site.argument(1)

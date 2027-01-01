@@ -92,6 +92,7 @@ internal fun AsmGen.translateControl(insn: IRInstruction, forwardedImmediateCall
                     emitLine("move.l  4.w,a6")
                 } else {
                     val library = Amiga500Target.LibraryNumbers.getValue(bank)
+                    // Hidden root (variables are not pruned in v1): sys.<lib>Base, see StripUnusedRoots.kt.
                     val baseVar = "sys.${library}Base"
                     emitLine("move.l  $baseVar,a6")
                 }

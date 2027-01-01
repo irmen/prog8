@@ -11,9 +11,12 @@ class IRPeepholeOptimizer(private val irprog: IRProgram, private val retainSSA: 
     //   indexRegType for LOADX/STOREX. It is now enabled with a conservative single-chunk
     //   scope, side-effect barrier (OpcodesThatBranch + OpcodesWithSideEffects), and live-out check.
     fun optimize(optimizationsEnabled: Boolean, errors: IErrorReporter) {
+        // -noopt also disables unused-code pruning: it is an optimization pass, and -noopt
+        // must be the "no transformations" baseline used to isolate optimization problems
         if(!optimizationsEnabled)
             return optimizeOnlyJoinChunks(retainSSA)
 
+        val pruningActive = isStripUnusedActive(irprog)
         peepholeOptimize(retainSSA)
         val remover = IRUnusedCodeRemover(irprog, errors)
         var totalRemovals = 0
@@ -22,6 +25,10 @@ class IRPeepholeOptimizer(private val irprog: IRProgram, private val retainSSA: 
             totalRemovals += numRemoved
         } while(numRemoved>0 && errors.noErrors())
         errors.report()
+
+        if(pruningActive && errors.noErrors()) {
+            totalRemovals += IRGlobalPruner(irprog, errors).optimize()
+        }
 
         if(totalRemovals>0) {
             irprog.linkChunks()  // re-link again.

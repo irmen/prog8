@@ -4,16 +4,12 @@
 
 main {
     sub start() {
-        bool ok = hwinfo.gather()
+        if not hwinfo.gather() {
+            txt.print("can't gather hardware info\n")
+            sys.exit(1)
+        }
 
         txt.print("hwinfo configuration\n")
-        txt.print("ready: ")
-        txt.print_bool(hwinfo.ready)
-        txt.spc()
-        txt.print("init: ")
-        txt.print_bool(ok)
-        txt.nl()
-
         txt.print("cpu: ")
         ;;txt.print_ub(hwinfo.cpu)
         txt.spc()

@@ -58,7 +58,7 @@ internal fun AsmGen.translateArithmetic(insn: IRInstruction) {
         Opcode.ADDR -> {
             val dstReg = insn.requireIntDest().intNumber
             val srcReg = insn.requireIntSourceA().intNumber
-            directDataPair(dstReg, srcReg, type)?.let { (d, s) ->
+            directDataPair(dstReg, srcReg, type)?.let { [d, s] ->
                 emitLine("add${dtSuffix(type)}  $s, $d")
                 invalidateD0CacheForSlot(dstReg)
                 return@translateArithmetic
@@ -129,7 +129,7 @@ internal fun AsmGen.translateArithmetic(insn: IRInstruction) {
         Opcode.SUBR -> {
             val dstReg = insn.requireIntDest().intNumber
             val srcReg = insn.requireIntSourceA().intNumber
-            directDataPair(dstReg, srcReg, type)?.let { (d, s) ->
+            directDataPair(dstReg, srcReg, type)?.let { [d, s] ->
                 emitLine("sub${dtSuffix(type)}  $s, $d")
                 invalidateD0CacheForSlot(dstReg)
                 return@translateArithmetic
@@ -227,6 +227,7 @@ internal fun AsmGen.translateArithmetic(insn: IRInstruction) {
         Opcode.SDIVMOD -> emitDivModOp(insn.requireIntDest().intNumber, insn.requireDestB().intNumber, type, unsigned=false, imm=insn.requireImmediateInt())
 
         // --- Integer sqrt/square ---
+        // Hidden pruning roots: math._sqrt_*, see StripUnusedRoots.kt.
 
         Opcode.SQRT -> {
             val dstReg = insn.requireIntDest().intNumber
@@ -265,7 +266,7 @@ internal fun AsmGen.translateArithmetic(insn: IRInstruction) {
                     emitStoreD0(dstReg, IRDataType.BYTE)
                 }
                 IRDataType.WORD -> {
-                    directDataPair(dstReg, srcReg, IRDataType.WORD)?.let { (d, s) ->
+                    directDataPair(dstReg, srcReg, IRDataType.WORD)?.let { [d, s] ->
                         if (s != d) emitLine("move.w  $s, $d")
                         emitLine("mulu.w  $d, $d")
                         invalidateD0Cache()
@@ -279,6 +280,7 @@ internal fun AsmGen.translateArithmetic(insn: IRInstruction) {
                 IRDataType.LONG, IRDataType.POINTER -> {
                     if (program.options.compTarget.cpu < CpuType.M68020) {
                         // 68000: no mulu.l; square via the software helper (d0 = value, d1 = value).
+                        // Hidden pruning root: p8_umult32, see StripUnusedRoots.kt.
                         emitLoadD0(srcReg, IRDataType.LONG)
                         emitLine("move.l  $SCRATCH_D0, $SCRATCH_D1")
                         invalidateD0Cache()
@@ -287,7 +289,7 @@ internal fun AsmGen.translateArithmetic(insn: IRInstruction) {
                         emitLine("movem.l  (sp)+,d2-d7")
                         emitStoreD0(dstReg, IRDataType.LONG)
                     } else {
-                        directDataPair(dstReg, srcReg, IRDataType.LONG)?.let { (d, s) ->
+                        directDataPair(dstReg, srcReg, IRDataType.LONG)?.let { [d, s] ->
                             if (s != d) emitLine("move.l  $s, $d")
                             emitLine("mulu.l  $d, $d")
                             invalidateD0Cache()
@@ -367,7 +369,7 @@ private fun AsmGen.emitMulOp(dstReg: Int, srcReg: Int?, type: IRDataType, unsign
             // No .b multiply on M68k: zero-extend to word, mulu.w/muls.w, store low byte
             when {
                 srcReg != null -> {
-                    directDataPair(dstReg, srcReg, IRDataType.BYTE)?.let { (d, s) ->
+                    directDataPair(dstReg, srcReg, IRDataType.BYTE)?.let { [d, s] ->
                         emitLine("move.b  $s, $SCRATCH_D1")
                         if (unsigned) emitLine("and.l  #\$ff, $SCRATCH_D1") else emitSignExtendByteToLong(SCRATCH_D1)
                         if (unsigned) emitLine("and.l  #\$ff, $d") else emitSignExtendByteToLong(d)
@@ -421,7 +423,7 @@ private fun AsmGen.emitMulOp(dstReg: Int, srcReg: Int?, type: IRDataType, unsign
             // mulu.w/muls.w is native (16x16→32, lower 16 are result); destination must be a data register.
             when {
                 srcReg != null -> {
-                    directDataPair(dstReg, srcReg, IRDataType.WORD)?.let { (d, s) ->
+                    directDataPair(dstReg, srcReg, IRDataType.WORD)?.let { [d, s] ->
                         emitLine("$op.w  $s, $d")
                         invalidateD0Cache()
                         return
@@ -458,13 +460,14 @@ private fun AsmGen.emitMulOp(dstReg: Int, srcReg: Int?, type: IRDataType, unsign
         IRDataType.LONG -> {
             if(program.options.compTarget.cpu < CpuType.M68020) {
                 // 68000: no mulu.l/muls.l; use a helper routine (utility.library or software fallback)
+                // Hidden pruning roots: p8_umult32, p8_smult32, see StripUnusedRoots.kt.
                 val routine = if (unsigned) "p8_umult32" else "p8_smult32"
                 emitLongMathCall(dstReg, srcReg, imm, target, routine, SCRATCH_D0)
             } else {
                 // 68020+ mulu.l/muls.l (32x32→64, lower 32 are result); destination must be a data register.
                 when {
                     srcReg != null -> {
-                        directDataPair(dstReg, srcReg, IRDataType.LONG)?.let { (d, s) ->
+                        directDataPair(dstReg, srcReg, IRDataType.LONG)?.let { [d, s] ->
                             emitLine("$op.l  $s, $d")
                             invalidateD0Cache()
                             return
@@ -510,7 +513,7 @@ private fun AsmGen.emitDivOp(dstReg: Int, srcReg: Int?, type: IRDataType, unsign
             // No .b divide on M68k: extend to word, divu.w/divs.w, take quotient from low byte
             when {
                 srcReg != null -> {
-                    directDataPair(dstReg, srcReg, IRDataType.BYTE)?.let { (d, s) ->
+                    directDataPair(dstReg, srcReg, IRDataType.BYTE)?.let { [d, s] ->
                         emitLine("move.b  $s, $SCRATCH_D1")
                         if (unsigned) emitLine("and.l  #\$ff, $SCRATCH_D1") else emitSignExtendByteToLong(SCRATCH_D1)
                         if (unsigned) emitLine("and.l  #\$ff, $d") else emitSignExtendByteToLong(d)
@@ -568,7 +571,7 @@ private fun AsmGen.emitDivOp(dstReg: Int, srcReg: Int?, type: IRDataType, unsign
             }
             when {
                 srcReg != null -> {
-                    directDataPair(dstReg, srcReg, IRDataType.WORD)?.let { (d, s) ->
+                    directDataPair(dstReg, srcReg, IRDataType.WORD)?.let { [d, s] ->
                         check(s != d) { "divisor and dividend share $d" }  // divisor is read after the dividend is extended
                         if (unsigned) {
                             emitLine("and.l  #\$ffff, $d", "zero-extend upper word for divu.w")
@@ -619,13 +622,14 @@ private fun AsmGen.emitDivOp(dstReg: Int, srcReg: Int?, type: IRDataType, unsign
         IRDataType.LONG -> {
             if(program.options.compTarget.cpu < CpuType.M68020) {
                 // 68000: no divu.l/divs.l; use a helper routine (utility.library or software fallback)
+                // Hidden pruning roots: p8_udivmod32, p8_sdivmod32, see StripUnusedRoots.kt.
                 val routine = if (unsigned) "p8_udivmod32" else "p8_sdivmod32"
                 emitLongMathCall(dstReg, srcReg, imm, target, routine, SCRATCH_D0)
             } else {
                 // 68020+ divu.l/divs.l (32/32→32)
                 when {
                     srcReg != null -> {
-                        directDataPair(dstReg, srcReg, IRDataType.LONG)?.let { (d, s) ->
+                        directDataPair(dstReg, srcReg, IRDataType.LONG)?.let { [d, s] ->
                             emitLine("$op.l  $s, $d")
                             invalidateD0Cache()
                             return
@@ -667,7 +671,7 @@ private fun AsmGen.emitModOp(dstReg: Int, srcReg: Int?, type: IRDataType, unsign
             // divu.w/divs.w gives quotient low word, remainder high word. Swap to get remainder.
             when {
                 srcReg != null -> {
-                    directDataPair(dstReg, srcReg, IRDataType.BYTE)?.let { (d, s) ->
+                    directDataPair(dstReg, srcReg, IRDataType.BYTE)?.let { [d, s] ->
                         emitLine("move.b  $s, $SCRATCH_D1")
                         if (unsigned) emitLine("and.l  #\$ff, $SCRATCH_D1") else emitSignExtendByteToLong(SCRATCH_D1)
                         if (unsigned) emitLine("and.l  #\$ff, $d") else emitSignExtendByteToLong(d)
@@ -719,7 +723,7 @@ private fun AsmGen.emitModOp(dstReg: Int, srcReg: Int?, type: IRDataType, unsign
             }
             when {
                 srcReg != null -> {
-                    directDataPair(dstReg, srcReg, IRDataType.WORD)?.let { (d, s) ->
+                    directDataPair(dstReg, srcReg, IRDataType.WORD)?.let { [d, s] ->
                         check(s != d) { "divisor and dividend share $d" }  // divisor is read after the dividend is extended
                         if (unsigned) {
                             emitLine("and.l  #\$ffff, $d", "zero-extend upper word for divu.w")
@@ -760,6 +764,7 @@ private fun AsmGen.emitModOp(dstReg: Int, srcReg: Int?, type: IRDataType, unsign
         IRDataType.LONG -> {
             if(program.options.compTarget.cpu < CpuType.M68020) {
                 // 68000: no divul.l/divsl.l; use a helper routine (utility.library or software fallback)
+                // Hidden pruning roots: p8_udivmod32, p8_sdivmod32, see StripUnusedRoots.kt.
                 val routine = if (unsigned) "p8_udivmod32" else "p8_sdivmod32"
                 emitLongMathCall(dstReg, srcReg, imm, null, routine, SCRATCH_D1)
             } else {
@@ -840,6 +845,7 @@ private fun AsmGen.emitDivModOp(dstReg: Int, remainderReg: Int, type: IRDataType
         IRDataType.LONG -> {
             if(program.options.compTarget.cpu < CpuType.M68020) {
                 // 68000: no divul.l/divsl.l; use a helper routine (utility.library or software fallback)
+                // Hidden pruning roots: p8_udivmod32, p8_sdivmod32, see StripUnusedRoots.kt.
                 val routine = if (unsigned) "p8_udivmod32" else "p8_sdivmod32"
                 emitLoadD0(dstReg, IRDataType.LONG)
                 if(imm!=null) {

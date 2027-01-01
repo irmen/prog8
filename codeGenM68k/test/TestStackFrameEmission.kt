@@ -1,5 +1,6 @@
 package prog8tests.codegen.m68k
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
 import io.kotest.matchers.shouldBe
@@ -96,6 +97,28 @@ class TestStackFrameEmission : FunSpec({
         tempRoot.toFile().mkdirs()
         AsmGen(program, Qemu68kTarget(), null).generate()
         return tempRoot.resolve("test.asm").readText().lines().map { it.trim() }
+    }
+
+    test("pruned backend references report the offending symbols") {
+        val options = CompilationOptions.builder(Qemu68kTarget())
+            .output(OutputType.RAW)
+            .zeropage(ZeropageType.DONTUSE)
+            .compilerVersion("test")
+            .stripUnused(true)
+            .build()
+        options.outputDir = tempRoot
+        options.symbolDefs = mapOf("ENTRY" to "hidden_helper")
+        val program = IRProgram("test", IRSymbolTable(), options, DummyStringEncoder)
+        program.prunedSymbols += "hidden_helper"
+        val errors = ErrorReporterForTests(keepMessagesAfterReporting = true)
+
+        tempRoot.toFile().deleteRecursively()
+        tempRoot.toFile().mkdirs()
+        shouldThrow<ErrorsReportedException> {
+            AsmGen(program, Qemu68kTarget(), errors).generate()
+        }
+
+        errors.errors.any { it.contains("hidden_helper") } shouldBe true
     }
 
     test("frameless subroutine emits no frame setup") {

@@ -88,6 +88,7 @@ private class CompilerCli : CliktCommand(name = "prog8c") {
     val profilingInstrumentation by option("-profiling", "--profiling", help = "add subroutine profiling instrumentation (cx16 only)").flag()
     val dontWriteAssembly by option("-noasm", "--noasm", help = "don't create assembly code").flag()
     val dontOptimize by option("-noopt", "--noopt", help = "don't perform code optimizations").flag()
+    val noStripUnused by option("-nostripunused", "--no-stripunused", help = "don't remove unused subroutines and assembly chunks from the generated IR program (on by default for the virtual and m68k targets)").flag()
     val outputFile by option("-o", "--output", help = "name of the output program file (and directory for the other output files)")
     val outputDir by option("-out", "--out", help = "directory for output files instead of current directory")
         .transformAll(defaultForHelp = ".") { ValueWithDefault(it.lastOrNull(), ".") }
@@ -285,6 +286,7 @@ private fun compileMain(args: Array<String>): Boolean {
                     assemble = true,
                     generateDocumentation = generateDocumentation,
                     irComments = irComments,
+                    stripUnused = !noStripUnused,
                 )
                 val compilationResult = compileProgram(compilerArgs)
 
@@ -376,6 +378,7 @@ private fun compileMain(args: Array<String>): Boolean {
                 assemble = true,
                 generateDocumentation = generateDocumentation,
                 irComments = irComments,
+                stripUnused = !noStripUnused,
             )
             val response = compileViaDaemon(compilerArgs, plainText)
             if (response == null || !response.ok)
@@ -445,6 +448,7 @@ private fun compileMain(args: Array<String>): Boolean {
                     assemble = true,
                     generateDocumentation = generateDocumentation,
                     irComments = irComments,
+                    stripUnused = !noStripUnused,
                 )
                 val result = compileProgram(compilerArgs)
 
@@ -595,8 +599,8 @@ private fun compareIrFiles(newFile: Path, baselineFile: Path, presenter: Present
         if (differences.isNotEmpty()) {
             presenter.printlnLine("")
             presenter.printlnLine("First differences:")
-            differences.take(10).forEach { (index, baselineIns, newIns) ->
-                presenter.printlnLine("  [$index] $baselineIns  →  $newIns")
+            differences.take(10).forEach { (index, baseline, new) ->
+                presenter.printlnLine("  [$index] $baseline  →  $new")
             }
             if (differences.size > 10) {
                 presenter.printlnLine("  ... and ${differences.size - 10} more differences")
@@ -931,6 +935,7 @@ private fun communicateWithDaemon(channel: SocketChannel, compilerArgs: Compiler
             printAst2 = compilerArgs.printAst2,
             ignoreFootguns = compilerArgs.ignoreFootguns,
             irComments = compilerArgs.irComments,
+            stripUnused = compilerArgs.stripUnused,
             profilingInstrumentation = compilerArgs.profilingInstrumentation,
             traceImports = compilerArgs.traceImports,
             symbolDefs = compilerArgs.symbolDefs,

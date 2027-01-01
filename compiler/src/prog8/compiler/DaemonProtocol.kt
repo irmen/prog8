@@ -33,7 +33,8 @@ internal data class DaemonRequest(
     val outputFile: String? = null,
     val cwd: String,
     val generateDocumentation: Boolean = false,
-    val irComments: Boolean = false
+    val irComments: Boolean = false,
+    val stripUnused: Boolean = true
 )
 
 internal data class DaemonResponse(
@@ -84,6 +85,7 @@ internal object DaemonProtocol {
         append(prop("cwd", req.cwd))
         append(prop("generateDocumentation", req.generateDocumentation))
         append(prop("irComments", req.irComments))
+        append(prop("stripUnused", req.stripUnused))
         append("null")  // placeholder, gets overwritten by trimEnd
         setLength(length - 5)
         append('}')
@@ -152,7 +154,8 @@ internal object DaemonProtocol {
             outputFile = map["outputFile"] as? String,
             cwd = map["cwd"] as String,
             generateDocumentation = map["generateDocumentation"] as? Boolean ?: false,
-            irComments = map["irComments"] as? Boolean ?: false
+            irComments = map["irComments"] as? Boolean ?: false,
+            stripUnused = map["stripUnused"] as? Boolean ?: true
         )
     }
 
@@ -215,7 +218,7 @@ internal object DaemonProtocol {
             pos++
             skipWhitespace(s, pos).let { pos = it }
             // value
-            val (value, newPos) = parseValue(s, pos)
+            val [value, newPos] = parseValue(s, pos)
             result[key] = value
             pos = newPos
             skipWhitespace(s, pos).let { pos = it }
@@ -288,7 +291,7 @@ internal object DaemonProtocol {
         while (pos < s.length) {
             skipWhitespace(s, pos).let { pos = it }
             if (s[pos] == ']') return items to (pos + 1)
-            val (value, newPos) = parseValue(s, pos)
+            val [value, newPos] = parseValue(s, pos)
             items.add(value)
             pos = newPos
             skipWhitespace(s, pos).let { pos = it }

@@ -45,6 +45,8 @@ class IRSymbolTable {
 
     fun lookup(name: String): IRStNode? = table[name]
 
+    fun allNames(): Set<String> = table.keys
+
     fun add(node: IRStNode) {
         table[node.name] = node
     }

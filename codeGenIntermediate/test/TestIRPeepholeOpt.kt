@@ -22,6 +22,7 @@ class TestIRPeepholeOpt: FunSpec({
             .zeropage(ZeropageType.DONTUSE)
             .noSysInit(true)
             .compilerVersion("99.99")
+            .stripUnused(false)
             .build()
         val prog = IRProgram("test", IRSymbolTable(), options, target)
         prog.addBlock(block)

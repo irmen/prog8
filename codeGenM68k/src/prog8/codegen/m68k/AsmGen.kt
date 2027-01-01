@@ -5,6 +5,8 @@ import prog8.code.core.*
 import prog8.code.sanitize
 import prog8.code.target.Amiga1200Target
 import prog8.code.target.Amiga500Target
+import prog8.codegen.intermediate.findPrunedReferencesInBackendAsm
+import prog8.codegen.intermediate.isStripUnusedActive
 import prog8.intermediate.*
 import kotlin.math.max
 
@@ -1084,17 +1086,39 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
 
         val options = program.options
         val asmFile = OutputFiles.of(options, program.name).asm()
+        val finalAsm: String
         try {
-            if (options.optimize) {
+            finalAsm = if (options.optimize) {
+                val asmLines = output.toString().lines().toMutableList()
                 CompilationTimings.measure("asm optimize") {
-                    val asmLines = output.toString().lines().toMutableList()
                     optimizeAssembly(asmLines, program.options.compTarget.cpu)
-                    asmFile.toFile().writeText(asmLines.joinToString("\n") + "\n")
                 }
+                asmLines.joinToString("\n") + "\n"
             } else {
                 // write the unmodified code
-                asmFile.toFile().writeText(output.toString())
+                output.toString()
             }
+        } catch (e: Exception) {
+            System.err.println("Failed to write assembly file: ${e.message}")
+            return false
+        }
+
+        if(isStripUnusedActive(program)) {
+            val prunedRefs = findPrunedReferencesInBackendAsm(finalAsm, program)
+            if(prunedRefs.isNotEmpty()) {
+                val message = "internal error: backend-emitted code still references pruned symbol(s): ${prunedRefs.joinToString(", ")}; add them as hidden root(s) in StripUnusedRoots.kt"
+                if(errors != null) {
+                    errors.err(message, Position.DUMMY)
+                    errors.report()
+                } else {
+                    System.err.println(message)
+                }
+                return false
+            }
+        }
+
+        try {
+            asmFile.toFile().writeText(finalAsm)
         } catch (e: Exception) {
             System.err.println("Failed to write assembly file: ${e.message}")
             return false
@@ -1146,6 +1170,7 @@ internal class AsmGen(val program: IRProgram, internal val target: ICompilationT
         // NOTE: the executable loader already zero-fills the BSS section (LoadSeg on Amiga HUNK, ELF loader on qemu68k); manual clear_bss_section call not needed here.
         
         // Startup calls are invisible to the register allocator, which relies on startup keeping no register values live across them.
+        // Hidden pruning roots: see StripUnusedRoots.kt.
         if (!options.noSysInit)
             emitLine("bsr  ${fixNameSymbols("p8_sys_startup.init_system")}")
         emitLine("bsr  ${fixNameSymbols("p8_sys_startup.init_system_phase2")}")
