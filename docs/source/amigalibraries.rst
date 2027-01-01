@@ -53,6 +53,26 @@ modules. Import them the same way as any other library::
     Memory allocation, message ports, interrupts, device and resource management. Also the
     base for everything else: ``exec.OpenLibrary()`` is what opens the optional libraries.
     The ``exec`` module is always available, ``sys.SysBase`` is the ExecBase at 4.w.
+    Use ``exec.AllocMem(size, requirements)`` with flags such as ``exec.MEMF_CHIP``,
+    ``exec.MEMF_FAST``, ``exec.MEMF_PUBLIC`` and ``exec.MEMF_CLEAR`` to request
+    memory properties. ``exec.FreeMem(pointer, size)`` releases an ``AllocMem``
+    block; ``exec.AllocVec``/``exec.FreeVec`` are the corresponding vector
+    routines that do not require the caller to pass the size when freeing.
+    Allocation can fail and returns a null pointer. These are AmigaOS APIs, not
+    a portable language-level heap; the caller chooses the requirements and
+    must release each block with its matching free routine. For example::
+
+        %import exec
+
+        sub process_chip_buffer() {
+            long size = 1024
+            pointer buffer = exec.AllocMem(size, exec.MEMF_CHIP | exec.MEMF_CLEAR)
+            if buffer == 0
+                return
+            defer exec.FreeMem(buffer, size)
+            ; use the CHIP-memory buffer
+        }
+
     In addition to the library bindings it provides ``exec.NewList(list)`` to initialize
     an Exec list header in place. The portable ``lists`` module's ``init()`` calls this
     on the Amiga targets; see the :ref:`linked-list-iteration` section for the header

@@ -572,14 +572,17 @@ Dynamic allocation of structs
 =============================
 .. index:: pair: Structs; Dynamic allocation
 
-There is no real 'dynamic' memory allocation in Prog8. Everything is statically allocated. This doesn't change with struct types.
-However, it is possible to write a dynamic memory handling library yourself (it has to track memory blocks manually).
-If you ask such a library to give you a pointer to a piece of memory with size ``sizeof(Enemy)`` you can use that as
-a dynamic pointer to an Enemy struct.
+Prog8 has no compiler-managed general heap. Declared variables and struct
+instances still have statically determined storage. Libraries can allocate
+memory dynamically and return pointers; for example, a block of
+``sizeof(Enemy)`` bytes can be used as a dynamic pointer to an ``Enemy`` struct.
 
-For this pattern, use the standard ``arena`` library module. Create a static
-memory slab and allocate from it. On 6502 targets the module keeps one global
-slab::
+For portable allocation from a caller-provided static slab, use the standard
+``arena`` library module. On Amiga targets, the ``exec`` module also exposes
+AmigaOS allocation routines that can request CHIP, FAST, or other memory
+requirements. See :ref:`amigaos-libraries` for details.
+
+On 6502 targets, the ``arena`` module keeps one global slab::
 
     %import arena
 

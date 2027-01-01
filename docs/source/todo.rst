@@ -3,12 +3,11 @@ TODO
 
 Future Things and Ideas
 ^^^^^^^^^^^^^^^^^^^^^^^
-- maybe add language level dynamic memory allocation support like new/delete keywords.
 - extend the ``-gendoc`` command to generate user reference documentation from Markdown docstrings; see ``ideas/markdown-docstrings-and-reference-docs.md`` for the plan.
 - add float support to the configurable compiler targets. Restrictions: just have "cbm-style floats" as an option (to that it can slot into the current float codegen), where "all" you have to specify is the addresses of AYINT and GIVAYF and FADDT and all their friends.
 - Change scoping rules for qualified symbols so that they don't always start from the root but behave like other programming languages (look in local scope first), maybe only when qualified symbol starts with '.' such as: .local.value = 33, or the other way around? i.e. require new syntax to explicitly look up from global scope. That would give a backwards compatible solution. See ideas/scoping-qualified-symbols.md for a brevity-focused exploration (opt-in `.a.b` local-first, `a.b` stays global; `::a.b` reserved for future flip).
 - add automated validation for m68k ``asmsub`` clobber declarations, including user and third-party assembly bodies (declared asmsubs use precise per-call forbidding; bodies without usable metadata conservatively destroy the whole allocatable pool).
-- the c64 sprite multiplexer still needs adjustments to make it smooth, it lacks a proper raster event scheduler.
+- investigate language-level dynamic allocation with explicit memory requirements, especially for Amiga targets.
 
 
 Romable (%option romable)

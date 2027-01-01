@@ -14,8 +14,12 @@ Variables
 
 Variables are named values that can be modified during the execution of the program.
 The compiler allocates the required memory for them.
-There is *no dynamic memory allocation*. The storage size of all variables
-is fixed and is determined at compile time.
+Variable declarations use statically allocated storage: their size is fixed
+and determined at compile time. Prog8 has no compiler-managed general heap,
+but libraries can provide allocation APIs. The ``arena`` module allocates
+from caller-provided slabs; on Amiga targets, the ``exec`` module also exposes
+AmigaOS memory allocation routines. See :ref:`pointers` and
+:ref:`amigaos-libraries`.
 Variable declarations tend to appear at the top of the code block that uses them, but this is not mandatory.
 They define the name and type of the variable, and its initial value.
 Prog8 supports a small list of data types, including special memory-mapped types
