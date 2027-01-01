@@ -510,14 +510,16 @@ Related existing entries:
 
 - `todo.rst`: `callfar`/`@bank` ROMable support in both 6502 backends, source
   line tracking in the new backends, new6502 peephole/optimization work, and
-  m68k dead-code elimination via better IR reachability.
+  m68k/virtual dead-code pruning v1 (implemented), with variable/symbol pruning
+  and new6502 support deferred to v2.
 
 ---
 
 ## Appendix A: measurements this document is based on
 
-Environment: Prog8 14.0-BETA3 (git b9fae182) at measurement time, 64tass
-1.60.3270M, PAL C64 under `x64sc` with the binary monitor.
+Historical baseline, not re-measured against the current compiler: Prog8
+14.0-BETA3 (git b9fae182), 64tass 1.60.3270M, PAL C64 under `x64sc` with the
+binary monitor.
 
 Workload: a roughly 5 KB C64 program using the general `@(BASE + offset)` shape
 for all screen writes. Screen construction for one full screen build costs about

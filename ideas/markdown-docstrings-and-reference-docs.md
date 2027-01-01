@@ -34,17 +34,6 @@ Documentation content is Markdown. The generator strips the opening and closing 
 
 For library modules, the documentation comment attached to the first `Block` node is used as the module introduction. It is emitted as module-level documentation and not repeated as documentation for that block. Later blocks retain their own documentation comments.
 
-## Compiler Responsibilities
-
-- Preserve hidden-channel block comments during lexing (the lexer already puts `BLOCK_COMMENT` on a hidden channel; verify the visitor reads them).
-- Attach leading documentation comments to `Block`, `VarDecl`, and `Subroutine` AST nodes (`blockComment` fields already exist on these classes; `Antlr2KotlinVisitor.kt` in `compilerAst/src/prog8/ast/antlr` already populates them at lines 315, 643, and 706).
-- ~~Fix parser support for doc comments on nested declarations.~~ Done: the grammar/visitor accept doc comments before nested declarations (verified Oct 2026 for subroutines, variables, and structs inside a block).
-- Keep ordinary block comments available to the AST printer but exclude them from generated documentation.
-- `-gendoc` already exists; ensure it inspects the compiler AST before optimization and code generation.
-- Decide whether `-gendoc` should continue printing to stdout or write generated Markdown files directly.
-- Print only nodes with a non-blank comment body beginning with `/**`.
-- Include the node kind, name, source position, and normalized Markdown body in the temporary diagnostic output.
-
 ## Documentation Generator
 
 Replace or extend the temporary `-gendoc` output with generated Markdown files. The generator should:

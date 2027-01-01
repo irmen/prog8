@@ -15,7 +15,9 @@ Shorter references inside nested `sub`s/blocks without changing the global-quali
 ## Current model
 
 * Unscoped `x` = look in current `sub` -> enclosing `sub`s -> `block` -> error (`docs/source/programming.rst:176`).
-* Scoped `a.b.c` = **always** from root (`programming.rst:116` - dotted names are global). `main.foo` inside `main.foo` still means `main.foo` (global), not local.
+* Namespace-qualified names such as `main.foo` start from the root (`programming.rst:116`). Dotted struct/pointer field access such as `local.field` instead follows the local base variable; this proposal concerns scope lookup, not field access.
+
+`main.foo` inside `main.foo` still refers to the root-qualified `main.foo`, not the local `foo`.
 
 No local-first exists.
 

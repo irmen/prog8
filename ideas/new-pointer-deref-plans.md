@@ -15,7 +15,8 @@ unsupported and surface as errors or compiler `TODO`s:
   (`parse error: no viable alternative at input`).
 - Multiple array-indexed dereferences in one `derefchain` (e.g. `p[i]^^.q[j]^^`)
   hit `TODO("support multiple array indexed dereferencings")` in `CodeDesugarer`
-  (`CodeDesugarer.kt:1860`), for reads and for assignment targets. The compiler
+  (`compiler/src/prog8/compiler/astprocessing/CodeDesugarer.kt:1913`), for reads and
+  assignment targets. The compiler
   reports `internal error: missing feature/code` and throws
   `kotlin.NotImplementedError` with a stack trace.
 - Non-numeric (e.g. struct-valued) `ArrayIndexedPtrDereference` assignment targets
@@ -27,7 +28,7 @@ unsupported and surface as errors or compiler `TODO`s:
   like this yet. Split the expression by using an intermediate variable."), for
   example `n2 = nodes[2]^^` in the `various miscellaneous pointer syntax tests` test.
 - The `pointerdereference` grammar rule itself is still awkward (inline TODO in
-  `Prog8ANTLR.g4` line 416).
+  `parser/src/main/antlr/Prog8ANTLR.g4:416`).
 
 ## Comprehensive redesign (Option B)
 
