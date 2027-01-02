@@ -6,7 +6,7 @@
 ; sleeps in dos.library's Delay (via sys.wait) rather than spinning, so the OS
 ; yields the CPU and services the interrupt properly.
 ;
-; lowlevel.library only exists on Kickstart 2.0+, so on a 1.8 machine this
+; lowlevel.library only exists on Kickstart 3.1+ (V40), so on an older machine this
 ; prints a message and exits rather than crashing.
 ;
 ; Note on units. Three different clocks are in play here and none of them is a
@@ -50,11 +50,13 @@ main {
     ; (It must NOT end in rte: that would pop a status register which was never
     ; pushed, leaving the stack 2 bytes short and crashing on the first
     ; interrupt.)
+    ; lowlevel requires D0 to be 0 on exit, so return a zero value.
     ; Keep the body this short regardless - it runs in interrupt context. If you
     ; add real work here, remember that anything which can block (disk, DOS,
     ; allocation) or waits on VBlank does not belong in here.
-    sub timer_irq() {
+    sub timer_irq() -> long {
         ticks++
+        return 0
     }
 
     ; milliseconds since boot, read from timer.device

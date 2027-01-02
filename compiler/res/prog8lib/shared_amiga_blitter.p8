@@ -47,13 +47,14 @@ blitter {
     const uword MINTERM_IDENTITY = $AA  ; C - no-op (used with BLTCDAT for fills)
     const uword MINTERM_CLEAR = $00     ; 0 - clear destination (all zeros)
     const uword MINTERM_SET = $FF       ; set destination to all ones
-    const uword MINTERM_AND = $3C       ; (A AND B) AND C - keep where all three set
-    const uword MINTERM_COND = $AC      ; (A AND C) OR (B AND NOT C) - conditional replace
+    const uword MINTERM_AND = $80       ; (A AND B) AND C - keep where all three set
+    const uword MINTERM_COND = $E4      ; (A AND C) OR (B AND NOT C) - conditional replace
 
     asmsub wait() {
         ; Wait until the blitter is idle.
         ; Call before reading modified memory or swapping buffers.
         %asm {{
+            btst.b  #6,custom.DMACONR    ; dummy read
 .busy:
             btst.b  #6,custom.DMACONR
             bne.s   .busy
@@ -113,6 +114,7 @@ blitter {
         add.l   d0,d1
         add.l   d1,a1
 .no_desc:
+        btst.b  #6,custom.DMACONR    ; dummy read
 .wait_blt:
         btst.b  #6,custom.DMACONR
         bne.s   .wait_blt
@@ -145,13 +147,14 @@ blitter {
     ; Waits for the blitter to become idle, then returns after starting the blit.
     asmsub fill_rect(pointer dst @A0, uword width_words @D0, uword height @D1, uword pattern @D2, uword modulo @D3) {
         %asm {{
+        btst.b  #6,custom.DMACONR    ; dummy read
 .wait_blt:
         btst.b  #6,custom.DMACONR
         bne.s   .wait_blt
         move.w  d3,custom.BLTDMOD
-        move.w  d2,custom.BLTCDAT
         move.l  a0,custom.BLTDPT
-        move.l  #(((custom.BC0F_DEST|blitter.MINTERM_IDENTITY)<<16)|$0800),custom.BLTCON0
+        move.l  #((custom.BC0F_DEST|blitter.MINTERM_IDENTITY)<<16),custom.BLTCON0
+        move.w  d2,custom.BLTCDAT
         lsl.w   #6,d1
         or.w    d0,d1
         move.w  d1,custom.BLTSIZE
@@ -166,6 +169,7 @@ blitter {
     ; Waits for the blitter to become idle, then returns after setup.
     asmsub line_init(uword mask @D0, uword pixel @D1, uword pattern @D2, uword screen_mod @D4) {
         %asm {{
+        btst.b  #6,custom.DMACONR    ; dummy read
 .wait_blt:
         btst.b  #6,custom.DMACONR
         bne.s   .wait_blt
@@ -321,6 +325,7 @@ blitter {
         add.w   #66,d3               ; d3 = BLTSIZE
 
         ; --- blit ---
+        btst.b  #6,custom.DMACONR    ; dummy read
 .wait_blt:
         btst.b  #6,custom.DMACONR
         bne.s   .wait_blt
@@ -329,8 +334,10 @@ blitter {
         move.w  a3,d0
         bchg    d0,(a2)
 .no_fill_start:
-        move.w  #$8000,custom.BLTADAT    ; reset: A-channel blits such as area_fill leave stale data here
         move.l  d6,custom.BLTCON0    ; shift, minterm, octant bits
+        move.w  #$8000,custom.BLTADAT    ; reset: A-channel blits such as area_fill leave stale data here
+        move.w  blitter.line_pattern,d0
+        move.w  d0,custom.BLTBDAT
         move.w  d5,custom.BLTAPTL    ; 2*SDelta - LDelta
         move.l  d2,custom.BLTBMOD    ; 2*SDelta | 2*SDelta - 2*LDelta
         move.l  d1,custom.BLTCPT     ; source
@@ -430,6 +437,7 @@ OctTbl:
         or.w    #custom.BC0F_SRCA|custom.BC0F_SRCC|custom.BC0F_DEST|blitter.MINTERM_ERASE,d0
         move.w  #$ffff,custom.BLTAFWM
         move.w  #$ffff,custom.BLTALWM
+        btst.b  #6,custom.DMACONR    ; dummy read
 .wait_blt:
         btst.b  #6,custom.DMACONR
         bne.s   .wait_blt
@@ -571,6 +579,7 @@ OctTbl:
         subq.l  #1,d4                ; minus one = last fetched word index
         add.l   d4,d4                ; total bytes
         add.l   d4,a0                ; a0 = last word of region
+        btst.b  #6,custom.DMACONR    ; dummy read
 .wait_blt:
         btst.b  #6,custom.DMACONR
         bne.s   .wait_blt
@@ -631,6 +640,7 @@ OctTbl:
         lea     (a1,d1.l),a3     ; dst base
         move.w  d3,d4            ; pattern (screen_mod is dead now)
         ; wait for any in-flight blit before touching chip RAM
+        btst.b  #6,custom.DMACONR    ; dummy read
 .h_wait:
         btst.b  #6,custom.DMACONR
         bne.s   .h_wait
@@ -761,6 +771,7 @@ OctTbl:
         andi.w  #$003f,d0            ; hardware encodes width 64 as zero
         or.w    d0,d1                ; d1 = BLTSIZE
         ror.w   #4,d6                ; ASHIFT = shift << 12
+        btst.b  #6,custom.DMACONR    ; dummy read
 .wait_blt:
         btst.b  #6,custom.DMACONR
         bne.s   .wait_blt
@@ -781,6 +792,7 @@ OctTbl:
         andi.w  #$003f,d0
         or.w    d0,d1
         moveq   #0,d6                 ; shift 0, keep masks full
+        btst.b  #6,custom.DMACONR    ; dummy read
 .wait_blt2:
         btst.b  #6,custom.DMACONR
         bne.s   .wait_blt2
@@ -804,6 +816,7 @@ OctTbl:
     ; blitter advances it while drawing each plane.
     private asmsub masked_blit_start(pointer src @A0, pointer dst @A1, pointer mask @A2, uword bltsize @D0) {
         %asm {{
+        btst.b  #6,custom.DMACONR    ; dummy read
 .wait_blt:
         btst.b  #6,custom.DMACONR
         bne.s   .wait_blt

@@ -173,10 +173,10 @@ sys {
         }}
     }
 
-    sub die(uword code, str message) {
+    asmsub die(uword code @D0, str message @A0) {
         %asm {{
-            moveq   #0,d0
-            move.w  12(a5),d0
+            and.l   #$0000ffff,d0
+            move.l  d0,-(sp)
             lea      .alert(pc),a1
             lea      .alert_limit(pc),a3
             move.w   #20,(a1)+
@@ -188,7 +188,7 @@ sys {
             move.b   d1,(a1)+
             bra.s    .copy_prefix
 .copy_code:
-            move.w  12(a5),d2
+            move.w  d0,d2
             moveq    #3,d4
 .copy_code_digit:
             move.w   d2,d3
@@ -210,7 +210,6 @@ sys {
             move.w   #20,(a1)+
             move.b   #32,(a1)+
 .copy_message:
-            move.l   8(a5),a0
 .copy_message_loop:
             cmpa.l   a3,a1
             bhi.s    .message_full
@@ -228,8 +227,7 @@ sys {
             movea.l  sys.IntuitionBase,a6
             lea      .alert(pc),a0
             jsr      -90(a6)
-            moveq   #0,d0
-            move.w  12(a5),d0
+            move.l   (sp)+,d0
             jmp      sys.exit
 
             even

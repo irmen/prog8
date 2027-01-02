@@ -35,19 +35,33 @@ icon {
 
     ; ---- struct definitions ----
 
-    struct DiskObject {  ; total size: 38
+    struct DiskObject {  ; total size: 78
         uword Magic  ; 0
         uword Version  ; 2
-        ubyte[4] emb_do_Gadget  ; 4
-        ubyte Type  ; 8
-        ubyte Pad_byte  ; 9
-        pointer DefaultTool  ; 10
-        pointer ToolTypes  ; 14
-        long CurrentX  ; 18
-        long CurrentY  ; 22
-        pointer DrawerData  ; 26
-        pointer ToolWindow  ; 30
-        long StackSize  ; 34
+        ^^intuition.Gadget NextGadget  ; 4
+        word LeftEdge  ; 8
+        word TopEdge  ; 10
+        word Width  ; 12
+        word Height  ; 14
+        uword Flags  ; 16
+        uword Activation  ; 18
+        uword GadgetType  ; 20
+        pointer GadgetRender  ; 22
+        pointer SelectRender  ; 26
+        ^^intuition.IntuiText GadgetText  ; 30
+        long MutualExclude  ; 34
+        pointer SpecialInfo  ; 38
+        uword GadgetID  ; 42
+        pointer UserData  ; 44
+        ubyte Type  ; 48
+        ubyte _pad_31  ; 49
+        str DefaultTool  ; 50
+        pointer ToolTypes  ; 54
+        long CurrentX  ; 58
+        long CurrentY  ; 62
+        pointer DrawerData  ; 66
+        str ToolWindow  ; 70
+        long StackSize  ; 74
     }
 
     ; ---- constants ----

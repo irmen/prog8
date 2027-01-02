@@ -32,6 +32,10 @@ modules. Import them the same way as any other library::
     Many AmigaOS library calls take structures that Prog8
     does not have a type for; those appear as ``pointer``. See the
     :source:`library source code <compiler/res/prog8lib>` for the exact signatures.
+    Generated bindings do not filter by library version: they include all
+    routines from the NDK SFD, including calls introduced in later releases
+    than the module's minimum Kickstart version. Check the NDK autodoc version
+    marker before calling such a routine on an older Kickstart.
 
 **AmigaOS libraries**
 
@@ -110,7 +114,7 @@ modules. Import them the same way as any other library::
     Parsing IFF files. Requires Kickstart 2.0 or newer. Opened on demand.
 
 ``lowlevel`` (``lowlevel.library``)
-    Cache control, interrupt and timer related calls. Requires Kickstart 2.0 or newer.
+    Keyboard, joystick, interrupt and timer related calls. Requires Kickstart 3.1 (V40) or newer.
     Opened on demand.
 
 ``arexx`` (``rexxsyslib.library``)
@@ -247,6 +251,9 @@ modules. Import them the same way as any other library::
     respective button is pressed. ``joystick_state(port)`` combines directions
     and both fire buttons into bit flags such as ``custom.JOY_UP`` and
     ``custom.JOY_FIRE2``; combine these flags with bitwise OR.
+    On emulators, connect the controller as a gamepad rather than a plain
+    joystick, or map a second button manually, so that ``joystick_fire2``
+    reports the second fire button correctly.
     ``get_button_states()`` samples the input registers once each and returns a
     ``uword`` mask with set bits for pressed buttons. Test a button with
     bitwise AND, for example

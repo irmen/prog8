@@ -74,7 +74,10 @@ audio {
     private ^^exec.MsgPort msgport1 = []
     private ^^exec.MsgPort msgport2 = []
     private ^^exec.MsgPort msgport3 = []
+    private ^^exec.MsgPort ctrlport = []
     private bool[4] active_channels
+    private pointer alloc_units
+    private bool device_open
 
     ; Separate control-request structures for the ADCMD_* control commands.
     ; An IORequest carrying an in-flight CMD_WRITE is queued inside audio.device
@@ -131,6 +134,12 @@ audio {
         ; -- Play a sample asynchronously on the given channel (0-3), with the given parameters.
         ; If chunks were queued earlier with play_queued, those are waited for first,
         ; so this never reuses an IOAudio block that still has a write in flight.
+        if channel>3
+            return
+        if (num_samples & 1) != 0
+            num_samples = num_samples-1
+        if num_samples<2 or num_samples>131072
+            return
         while queued[channel]>0
             wait_queued(channel)
         ^^IOAudio io = get_io(channel)
@@ -156,10 +165,12 @@ audio {
         ; Each channel has two request slots; if both are full this waits for the
         ; oldest chunk to finish first (which returns instantly in a healthy stream).
         ; NOTE: the NDK requires ioa_Length to be even (2..131072), so an odd
-        ; length is rounded down by one sample and lengths below 2 are ignored.
+        ; length is rounded down by one sample and out-of-range lengths are ignored.
+        if channel>3
+            return
         if (num_samples & 1) != 0
             num_samples = num_samples-1
-        if num_samples<2
+        if num_samples<2 or num_samples>131072
             return
         if queued[channel]==2
             wait_queued(channel)
@@ -180,12 +191,16 @@ audio {
 
     sub wait_channel(ubyte channel) {
         ; wait for the current sound(s) on this channel to finish playing.
+        if channel>3
+            return
         while queued[channel]>0
             wait_queued(channel)
     }
 
     sub wait_queued(ubyte channel) {
         ; -- Wait for the oldest outstanding queued chunk on this channel.
+        if channel>3
+            return
         if queued[channel]==0
             return
         reap_oldest(channel, false)
@@ -230,13 +245,14 @@ audio {
         ; -- Abort the sound currently playing on this channel (ADCMD_FINISH).
         ; Aborts immediately and reaps every outstanding write, oldest first,
         ; so no queued chunk can play out afterwards.
+        if channel>3
+            return
         if not active_channels[channel]
             return
         ^^IOAudio ctrl = get_ctrl(channel)
         ctrl.Command = ADCMD_FINISH
         ctrl.Flags = 0
-        BeginIO(ctrl)
-        void exec.WaitIO(ctrl)                ; reap the control request
+        void exec.DoIO(ctrl)
         while queued[channel]>0
             reap_oldest(channel, true)
     }
@@ -277,6 +293,8 @@ audio {
     sub set_freqvol(ubyte channel, uword samplerate, ubyte volume) {
         ; -- Change the playback rate and volume of the sound currently playing on this channel (ADCMD_PERVOL).
         ; Takes effect immediately. Both are always set together: ADCMD_PERVOL has no way to change just one.
+        if channel>3
+            return
         if not active_channels[channel]
             return
         ^^IOAudio ctrl = get_ctrl(channel)
@@ -284,12 +302,14 @@ audio {
         ctrl.Flags = 0
         ctrl.Period = period(samplerate)
         ctrl.Volume = volume
-        BeginIO(ctrl)
+        void exec.DoIO(ctrl)
     }
 
     inline sub is_playing(ubyte channel) -> bool {
         ; -- Returns true while a sound is playing on this channel,
         ; i.e. between play() and wait_channel()/wait_all()/stop().
+        if channel>3
+            return false
         return active_channels[channel]
     }
 
@@ -298,15 +318,18 @@ audio {
 
     sub opendevice(pointer channelPrefs, ubyte prefsLen, byte precedence) -> bool {
         ; Set channel allocation preferences before opening
+        device_open = false
         AudioIO0.Pri = precedence
         AudioIO0.AllocKey = 0
         AudioIO0.Data = channelPrefs
         AudioIO0.IOAudio_Length = prefsLen
+        AudioIO0.ReplyPort = init_msgport(msgport0)
 
         if exec.OpenDevice("audio.device", 0, AudioIO0, 0)!=0 {
-            AudioIO0.Type = 0
+            exec.FreeSignal(msgport0.SigBit as byte)
             return false
         }
+        alloc_units = AudioIO0.Unit
 
         ; Clone the other 3 IOAudio instances via CopyMem
         ; This preserves AllocKey and channel binding from OpenDevice
@@ -319,7 +342,6 @@ audio {
         AudioIO3.Unit = 8  ; channel 4
 
         ; Allocate separate MsgPorts for each cloned IOAudio
-        AudioIO0.ReplyPort = init_msgport(msgport0)
         AudioIO1.ReplyPort = init_msgport(msgport1)
         AudioIO2.ReplyPort = init_msgport(msgport2)
         AudioIO3.ReplyPort = init_msgport(msgport3)
@@ -329,6 +351,10 @@ audio {
         CtrlIO1^^ = AudioIO1^^
         CtrlIO2^^ = AudioIO2^^
         CtrlIO3^^ = AudioIO3^^
+        CtrlIO0.ReplyPort = init_msgport(ctrlport)
+        CtrlIO1.ReplyPort = ctrlport
+        CtrlIO2.ReplyPort = ctrlport
+        CtrlIO3.ReplyPort = ctrlport
 
         ; Clone the alternate streaming request blocks (with their own reply ports)
         StreamIO0^^ = AudioIO0^^
@@ -340,6 +366,7 @@ audio {
         StreamIO2.ReplyPort = init_msgport(sport2)
         StreamIO3.ReplyPort = init_msgport(sport3)
 
+        device_open = true
         return true
 
         private sub init_msgport(^^exec.MsgPort port) -> ^^exec.MsgPort {
@@ -353,9 +380,10 @@ audio {
     }
 
     sub closedevice() {
-        if AudioIO0.Type == 0
+        if not device_open
             return
 
+        AudioIO0.Unit = alloc_units
         exec.CloseDevice(AudioIO0)
         ^^exec.MsgPort port = AudioIO0.ReplyPort
         exec.FreeSignal(port.SigBit as byte)
@@ -373,10 +401,9 @@ audio {
         exec.FreeSignal(port.SigBit as byte)
         port = StreamIO3.ReplyPort
         exec.FreeSignal(port.SigBit as byte)
-        AudioIO0.Type = 0
-        AudioIO1.Type = 0
-        AudioIO2.Type = 0
-        AudioIO3.Type = 0
+        port = CtrlIO0.ReplyPort
+        exec.FreeSignal(port.SigBit as byte)
+        device_open = false
     }
 
     sub get_io(ubyte channel) -> ^^IOAudio {

@@ -1,6 +1,11 @@
 ; Single 320x256 lores bitplane display, following the setup in 3d.p8.
 ; The plane is filled with an alternating-bit test pattern.
 ; Press ESC to restore the system and exit.
+;
+; On emulators (FS-UAE, WinUAE), set the host controller's joystick_port mode
+; to 'gamepad' (or configure a second mapped button) instead of plain 'joystick'
+; mode, otherwise the second fire button (custom.joystick_fire2) may not be
+; reported correctly.
 
 %import custom
 %import exec

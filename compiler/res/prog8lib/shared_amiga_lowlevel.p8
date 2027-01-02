@@ -9,7 +9,7 @@ lowlevel {
     %option merge, no_symbol_prefixing
 
     sub openlib() -> bool {
-        ; not opened at startup: lowlevel.library only exists on kickstart 2.0+,
+        ; not opened at startup: lowlevel.library only exists on kickstart 3.1+ (V40),
         ; so it must be opened on demand and may legitimately fail
         sys.LowLevelBase = exec.OpenLibrary("lowlevel.library", 0)
         return sys.LowLevelBase!=0

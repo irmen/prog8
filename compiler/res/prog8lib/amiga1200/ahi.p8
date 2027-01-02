@@ -82,7 +82,7 @@ ahi {
     ; ---- low-level tag constants ----
     ; AHIC_* go to ahi.ControlAudioA(), AHIDB_* to ahi.GetAudioAttrsA(),
     ; AHIB_* to ahi.BestAudioIDA().
-    ; Boolean AHIDB_* tags return 0/1; the R-bit string tags (driver, name,
+    ; Boolean AHIDB_* tags return 0/1; the string tags (driver, name,
     ; author, copyright, version, annotation) are OUT parameters: the device
     ; writes a string into the buffer you pass (size it via AHIDB_BufferLen).
     ; Tag base is utility.TAG_USER.
@@ -116,10 +116,10 @@ ahi {
     const long AHIDB_Frequencies = $80000073
     const long AHIDB_FrequencyArg = $80000074
     const long AHIDB_Frequency = $80000075
-    const long AHIDB_Author = $80008076      ; R
-    const long AHIDB_Copyright = $80008077   ; R
-    const long AHIDB_Version = $80008078     ; R
-    const long AHIDB_Annotation = $80008079  ; R
+    const long AHIDB_Author = $80000076
+    const long AHIDB_Copyright = $80000077
+    const long AHIDB_Version = $80000078
+    const long AHIDB_Annotation = $80000079
     const long AHIDB_BufferLen = $8000007a
     const long AHIDB_IndexArg = $8000007b
     const long AHIDB_Index = $8000007c

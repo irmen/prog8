@@ -820,12 +820,57 @@ _KNOWN_SYMBOLS = {
     'TAG_USER+33': 0x80000021,
 }
 
+def _strip_outer_parens(s: str) -> str:
+    s = s.strip()
+    while s.startswith('(') and s.endswith(')'):
+        depth = 0
+        quote = None
+        closed_at = -1
+        for i, ch in enumerate(s):
+            if quote:
+                if ch == quote:
+                    quote = None
+                continue
+            if ch in "'\"":
+                quote = ch
+            elif ch == '(':
+                depth += 1
+            elif ch == ')':
+                depth -= 1
+                if depth == 0:
+                    closed_at = i
+                    break
+        if closed_at != len(s) - 1:
+            break
+        s = s[1:-1].strip()
+    return s
+
+
+def _split_top_level(raw: str, op: str):
+    depth = 0
+    quote = None
+    i = 0
+    while i < len(raw):
+        ch = raw[i]
+        if quote:
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in "'\"":
+            quote = ch
+        elif ch == '(':
+            depth += 1
+        elif ch == ')':
+            depth -= 1
+        elif depth == 0 and raw.startswith(op, i):
+            return raw[:i], raw[i + len(op):]
+        i += 1
+    return None
+
+
 def _eval_const(raw: str, symbols: dict | None = None) -> int | None:
-    raw = raw.strip()
-    # Handle parentheses (must be before symbol lookups, as in:
-    #   SELECTDOWN EQU (IECODE_LBUTTON)  -> strip to IECODE_LBUTTON)
-    while raw.startswith('(') and raw.endswith(')'):
-        raw = raw[1:-1].strip()
+    raw = _strip_outer_parens(raw)
     # Check known symbols
     if raw in _KNOWN_SYMBOLS:
         return _KNOWN_SYMBOLS[raw]
@@ -833,25 +878,21 @@ def _eval_const(raw: str, symbols: dict | None = None) -> int | None:
     if symbols is not None and raw in symbols:
         return symbols[raw]
     # Handle simple binary expressions: X + Y, X - Y
-    for op in ('+', '-'):
-        parts = raw.split(op, 1)
-        if len(parts) == 2:
-            a = _eval_const(parts[0].strip(), symbols)
-            b = _eval_const(parts[1].strip(), symbols)
+    for op in ('+', '-', '!', '&', '<<'):
+        parts = _split_top_level(raw, op)
+        if parts:
+            a = _eval_const(parts[0], symbols)
+            b = _eval_const(parts[1], symbols)
             if a is not None and b is not None:
-                return a + b if op == '+' else a - b
-    # Handle bitwise OR/AND ('!' is the m68k assembler OR operator)
-    for op in ('!', '&'):
-        parts = raw.split(op, 1)
-        if len(parts) == 2:
-            a = _eval_const(parts[0].strip(), symbols)
-            b = _eval_const(parts[1].strip(), symbols)
-            if a is not None and b is not None:
-                return a | b if op == '!' else a & b
-    # Handle bit shift with optional type suffix
-    m = re.match(r'(\d+)(?:UL|L|U)?\s*<<\s*(\d+)', raw)
-    if m:
-        return int(m.group(1)) << int(m.group(2))
+                if op == '+':
+                    return a + b
+                if op == '-':
+                    return a - b
+                if op == '!':
+                    return a | b
+                if op == '&':
+                    return a & b
+                return a << b
     # Handle multi-char constants: 'FORM' -> 0x464F524D (big-endian)
     m = re.match(r"'(.+?)'", raw)
     if m and len(m.group(1)) <= 4:
@@ -891,7 +932,7 @@ def _display_value(rawv, v: int) -> str:
 
 
 # Constant prefixes that should always be 'long' (LONG flags fields in Amiga structs)
-_LONG_CONST_PREFIXES = ('IDCMP_', 'WFLG_', 'GFLG_', 'GACT_', 'GTYP_', 'GMORE_')
+_LONG_CONST_PREFIXES = ('IDCMP_', 'WFLG_', 'GFLG_', 'GACT_', 'GTYP_', 'GMORE_', 'ID_')
 # Constant prefixes that should always be 'uword' (UWORD fields like IntuiMessage.Code/Qualifier)
 _UWORD_CONST_PREFIXES = ('IECODE_', 'IECODEB_', 'IECLASS_', 'IESUBCLASS_',
                           'IEQUALIFIER_', 'IEQUALIFIERB_')
@@ -1321,11 +1362,10 @@ LIBRARY_HELPERS = {
     asmsub NewList(^^List list @A0) {
         ; manually added utility routine to initialize new exec linked lists
         %asm {{
-            addq.l  #4, a0              ; Point to lh_Tail
-            move.l  a0, -4(a0)          ; lh_Head = &lh_Tail
-            clr.l   (a0)                ; lh_Tail = NULL
-            subq.l  #4, a0              ; Point back to &lh_Head
-            move.l  a0, 8(a0)           ; lh_TailPred = &lh_Head
+            lea     exec.List.p8v_Tail(a0),a1           ; a1 = &lh_Tail
+            move.l  a1, exec.List.p8v_Head(a0)          ; lh_Head = &lh_Tail
+            clr.l   exec.List.p8v_Tail(a0)              ; lh_Tail = NULL
+            move.l  a0, exec.List.p8v_TailPred(a0)      ; lh_TailPred = &lh_Head
             rts
         }}
     }
@@ -1358,7 +1398,7 @@ LIBRARY_HELPERS = {
 ''',
     'lowlevel': '''
     sub openlib() -> bool {
-        ; not opened at startup: lowlevel.library only exists on kickstart 2.0+,
+        ; not opened at startup: lowlevel.library only exists on kickstart 3.1+ (V40),
         ; so it must be opened on demand and may legitimately fail
         sys.LowLevelBase = exec.OpenLibrary("lowlevel.library", 0)
         return sys.LowLevelBase!=0
@@ -2071,6 +2111,7 @@ LIB_HEADERS = {
                   'graphics/clip.h', 'graphics/text.h', 'graphics/layers.h'],
     'utility': ['utility/tagitem.h', 'utility/hooks.h', 'utility/date.h'],
     'arexx': ['rexx/storage.h', 'rexx/rexxio.h', 'dos/dos.h'],
+    'icon': ['workbench/workbench.h'],
     'iffparse': ['libraries/iffparse.h'],
     'lowlevel': ['libraries/lowlevel.h', 'devices/timer.h', 'utility/tagitem.h'],
     'asl': ['libraries/asl.h', 'utility/tagitem.h', 'graphics/text.h', 'graphics/displayinfo.h'],
@@ -2540,6 +2581,7 @@ def main():
             needed_imports.add('graphics')
         if helper_code and 'custom.' in helper_code:
             needed_imports.add('custom')
+        needed_imports.discard(lib)
 
         # Build output string
         out_lines = []

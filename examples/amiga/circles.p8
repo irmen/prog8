@@ -65,7 +65,7 @@ main {
     }
 
     sub drawDiscs(^^graphics.BitMap bitmap) {
-        blitter.line_init(0, 0, $ffff, BYTES_PER_ROW)
+        blitter.line_init($ffff, $8000, $ffff, BYTES_PER_ROW)   ; set up persistent blitter registers
         for index in 0 to 20 {
             uword x = DISC_RADIUS + math.rndw() % CENTER_RANGE_X
             uword y = DISC_RADIUS + math.rndw() % CENTER_RANGE_Y

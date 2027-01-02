@@ -1,6 +1,6 @@
 
 Prog8 compiler v14.1-SNAPSHOT by Irmen de Jong (irmen@razorvine.net)
-Prerelease version from git commit 5c5cee39 in branch master
+Prerelease version from git commit 703867f0 in branch master
 This software is licensed under the GNU GPL 3.0, see https://www.gnu.org/licenses/gpl.html
 
 Compiling program import-all-amiga1200.p8
@@ -2122,23 +2122,23 @@ dos  {
     const uword  HUNK_RELRELOC8
     const uword  HUNK_SYMBOL
     const uword  HUNK_UNIT
-    const ubyte  ID_COMPLONG_FFS_DISK
-    const ubyte  ID_DOS_DISK
-    const ubyte  ID_FASTDIR_DOS_DISK
-    const ubyte  ID_FASTDIR_FFS_DISK
-    const ubyte  ID_FFS_DISK
-    const ubyte  ID_INTER_DOS_DISK
-    const ubyte  ID_INTER_FFS_DISK
-    const ubyte  ID_KICKSTART_DISK
-    const ubyte  ID_LONG_DOS_DISK
-    const ubyte  ID_LONG_FFS_DISK
-    const ubyte  ID_MSDOS_DISK
-    const ubyte  ID_NOT_REALLY_DOS
+    const long  ID_COMPLONG_FFS_DISK
+    const long  ID_DOS_DISK
+    const long  ID_FASTDIR_DOS_DISK
+    const long  ID_FASTDIR_FFS_DISK
+    const long  ID_FFS_DISK
+    const long  ID_INTER_DOS_DISK
+    const long  ID_INTER_FFS_DISK
+    const long  ID_KICKSTART_DISK
+    const long  ID_LONG_DOS_DISK
+    const long  ID_LONG_FFS_DISK
+    const long  ID_MSDOS_DISK
+    const long  ID_NOT_REALLY_DOS
     const long  ID_NO_DISK_PRESENT
-    const ubyte  ID_UNREADABLE_DISK
-    const ubyte  ID_VALIDATED
-    const ubyte  ID_VALIDATING
-    const ubyte  ID_WRITE_PROTECTED
+    const long  ID_UNREADABLE_DISK
+    const long  ID_VALIDATED
+    const long  ID_VALIDATING
+    const long  ID_WRITE_PROTECTED
     const long  ITEM_EQUAL
     const long  ITEM_ERROR
     const ubyte  ITEM_NOTHING
@@ -5942,6 +5942,7 @@ sockets  {
     bpf_set_interrupt_mask  (long channel @D0, long signal_mask @D1) -> long @D0@bank 102 = -$015c
     bpf_set_notify_mask  (long channel @D1, long signal_mask @D0) -> long @D0@bank 102 = -$0156
     bpf_write  (long channel @D0, long buffer @A0, long len @D1) -> long @D0@bank 102 = -$0150
+    closelib  ()
     connect  (long sock @D0, ^^sockets.sockaddr name @A0, long namelen @D1) -> long @D0@bank 102 = -$36
     endnetent  ()@bank 102 = -$0222
     endprotoent  ()@bank 102 = -$0234
@@ -5993,6 +5994,7 @@ sockets  {
     mbuf_gethdr  () -> long @D0@bank 102 = -$0294
     mbuf_prepend  (long m @A0, long len @D0) -> long @D0@bank 102 = -$029a
     mbuf_pullup  (long m @A0, long len @D0) -> long @D0@bank 102 = -$02ac
+    openlib  () -> bool
     recv  (long sock @D0, long buf @A0, long len @D1, long flags @D2) -> long @D0@bank 102 = -$4e
     recvfrom  (long sock @D0, long buf @A0, long len @D1, long flags @D2, ^^sockets.sockaddr addr @A1, long addrlen @A2) -> long @D0@bank 102 = -$48
     recvmsg  (long sock @D0, long msg @A0, long flags @D1) -> long @D0@bank 102 = -$011a
@@ -6029,7 +6031,6 @@ LIBRARY MODULE NAME: sound
 --------------------------
 
 sound  {
-    const uword  ADKF_LEDFILTER_OFF
     const long  CLOCK_PAL
     const ubyte  Channel::C0
     const ubyte  Channel::C1
@@ -6200,7 +6201,7 @@ sys  {
     bswap32_array  (long addr @A0, uword count @D1)
     clear_carry  ()
     cpuAtLeast68020  () -> bool @Pz
-    die  (uword code, str message)
+    die  (uword code @D0, str message @A0)
     exec_version  () -> uword @D0
     exit  (word returnvalue @D0)
     memclear  (long mem @D0, uword numbytes @D1)
@@ -6366,6 +6367,7 @@ LIBRARY MODULE NAME: usergroup
 ------------------------------
 
 usergroup  {
+    closelib  ()
     crypt  (long key @A0, long set @A1) -> long @D0@bank 103 = -$b4
     endgrent  ()@bank 103 = -$ae
     endpwent  ()@bank 103 = -$90
@@ -6389,6 +6391,7 @@ usergroup  {
     getumask  () -> long @D0@bank 103 = -$cc
     getutent  () -> long @D0@bank 103 = -$f0
     initgroups  (str name @A1, long basegid @D0) -> long @D0@bank 103 = -$72
+    openlib  () -> bool
     setgid  (long gid @D0) -> long @D0@bank 103 = -$60
     setgrent  ()@bank 103 = -$a2
     setgroups  (long gidsetlen @D0, long gidset @A1) -> long @D0@bank 103 = -$6c

@@ -179,6 +179,7 @@ IRQ7 = $7C
             move.l  gfx_LOFlist(a6),custom.COP2LC    ; Restore coplist pointer 2
             clr.w   custom.COPJMP1       ; Make Copper use restored pointer
 
+            move.w  #$7fff,custom.ADKCON                ; Clear all audio, disk and UART bits
             move.w  custom.savedADKCON,custom.ADKCON    ; Restore audio, disk and UART
             move.w  custom.savedINTENA,custom.INTENA    ; Restore original interrupts
             move.w  custom.savedDMACON,custom.DMACON    ; Restore original DMA
@@ -593,6 +594,8 @@ ExecVBlankFrequency = $212
             diw_word_step = 8
             ddf_word_step = 4
         }
+        if view_width > nominal_width
+            return 0
         word centered_words = (nominal_width - view_width) / 32
         word diw_offset = centered_words * diw_word_step
         word ddf_offset = centered_words * ddf_word_step
@@ -654,12 +657,11 @@ ExecVBlankFrequency = $212
             regs.diwhigh |= $0020
 
         ; Bitplane control. BPU holds the depth; BPU3 (bit 4, AGA) extends
-        ; it past 6 planes. HIRES, EHB and HAM are bits 15, 7 and 11.
+        ; it past 6 planes. HIRES and HAM are bits 15 and 11; EHB uses
+        ; BPU=6 with HOMOD off and DBLPF off.
         uword con0 = ((depth & 7) as uword) << 12
         if hires
             con0 |= $8000
-        if ehb
-            con0 |= $0080
         if ham
             con0 |= $0800
         if depth == 8
@@ -738,8 +740,7 @@ ExecVBlankFrequency = $212
             ori.w   #$0200,d4
             move.w  d4,custom.BPLCON3
             move.w  d3,(a0)
-            andi.w  #$fdff,d4
-            move.w  d4,custom.BPLCON3
+            move.w  #0,custom.BPLCON3       ; back to bank 0, LOCT 0
             movem.l (sp)+,d2-d4
             rts
         }}
@@ -870,7 +871,7 @@ ExecVBlankFrequency = $212
     ; ========== audio filter =======
 
     asmsub filter_on() {
-        ; ENABLE Audio Filter (Muffled audio / Dimmed Power LED)
+        ; ENABLE Audio Filter (Muffled audio / Bright Power LED)
         %asm {{
             bclr    #1,custom.CIAA_PRA       ; Set Bit 1 to LOW -> Filter ON
             rts
@@ -878,7 +879,7 @@ ExecVBlankFrequency = $212
     }
 
     asmsub filter_off() {
-        ; DISABLE Audio Filter (Clear, crisp audio / Bright Power LED)
+        ; DISABLE Audio Filter (Clear, crisp audio / Dimmed Power LED)
         %asm {{
             bset    #1,custom.CIAA_PRA       ; Set Bit 1 to HIGH -> Filter OFF
             rts
@@ -915,7 +916,8 @@ ExecVBlankFrequency = $212
         ; Return screen axes in -1..1: x right, y down.
         if port>1
             return 0, 0
-        uword state = ~read_joydat(port) ; JOYxDAT direction signals are active low.
+        uword state = ~read_joydat(port) ; the switch bits are active-high in JOYxDAT (left = bit9, right = bit1 when held);
+                                         ; after ~ an idle pair reads both-set, so opposite directions cancel.
         byte x = 0
         byte y = 0
         if (state & $0002)!=0
@@ -953,6 +955,8 @@ ExecVBlankFrequency = $212
 
     asmsub joystick_fire2(ubyte port @D0) -> bool @Pz {
         ; Second fire is active low on pin 9: POTGOR bit 10 or 14.
+        ; On emulators connect the controller as gamepad (or map a second
+        ; button manually) so this input is reported.
         ; Z flag carries the result: set = pressed, clear = released or invalid port.
         %asm {{
             tst.b   d0
@@ -1281,7 +1285,7 @@ ExecVBlankFrequency = $212
             move.b  (a1),d1                 ; control: keep bit 7 only
                                             ; (ciacrb ALARM, unused on ciacra)
             andi.b  #$80,d1                 ; INMODE, PBON, OUTMODE off
-            moveq   #1,d1                   ; START, counting ø2 pulses
+            ori.b   #1,d1                   ; START, counting ø2 pulses
             tst.b   d3
             bne.s   .go                     ; continuous: RUNMODE stays 0
             ori.b   #%00001000,d1           ; one-shot stops at underflow
@@ -1351,9 +1355,9 @@ ExecVBlankFrequency = $212
             bne.s   .timer
             lea     custom.CIAB_PRA,a0
 .timer:
-            move.b  d1,d0                   ; timer number
+            moveq   #1,d0
+            lsl.b   d1,d0                   ; 1 bit left: the timer's flag
             move.b  $d00(a0),d1             ; read ciaicr: acknowledges
-            add.b   d0,d0                   ; 1 bit left: the timer's flag
             and.b   d0,d1
             beq.s   .absent
             moveq   #0,d1                   ; raised: Z set
@@ -1684,18 +1688,18 @@ ExecVBlankFrequency = $212
     const uword ANBC   = $20    ; A and not B and C
     const uword ANBNC  = $10    ; A and not B and not C
     const uword NABC   = $8     ; not A and B and C
-    const uword NABNC  = $4     ; not A and not B and C
-    const uword NANBC  = $2     ; not A and B and not C
+    const uword NABNC  = $4     ; not A and B and not C
+    const uword NANBC  = $2     ; not A and not B and C
     const uword NANBNC = $1     ; not A and not B and not C
 
     ; Common blitter minterms
-    const uword MINTERM_COPY     = ABC | ABNC | ANBC | NABC          ; A (straight copy)
-    const uword MINTERM_OR       = ABC | ABNC | ANBC | NABC | ANBNC | NANBC   ; A or B
-    const uword MINTERM_AND      = ABC                                   ; A and B
-    const uword MINTERM_XOR      = ANBC | NABC                          ; A xor B
-    const uword MINTERM_NOT      = ANBNC | NANBNC                       ; not A
-    const uword MINTERM_CLEAR    = 0                                    ; clear all
-    const uword MINTERM_NOP      = ABNC | ANBNC                         ; no operation
+    const uword MINTERM_COPY     = ABC | ABNC | ANBC | ANBNC         ; A (straight copy)
+    const uword MINTERM_OR       = ABC | ABNC | ANBC | ANBNC | NABC | NABNC   ; A or B
+    const uword MINTERM_AND      = ABC | ABNC                        ; A and B
+    const uword MINTERM_XOR      = ANBC | ANBNC | NABC | NABNC       ; A xor B
+    const uword MINTERM_NOT      = NABC | NABNC | NANBC | NANBNC     ; not A
+    const uword MINTERM_CLEAR    = 0                                 ; clear all
+    const uword MINTERM_NOP      = $aa                               ; C (preserve destination, no operation)
 
     ; ========== DMA control bits (dmacon) ==========
 

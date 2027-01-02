@@ -108,9 +108,14 @@ main {
         show_endpoints(id, inputs, ahi.AHIDB_InputArg, ahi.AHIDB_Input)
         txt.print(".\n")
 
-        if minmon==maxmon {
+        if minmon==0 and maxmon==0 {
             txt.spc()
             txt.print("No input monitor.\n")
+        } else if minmon==maxmon {
+            txt.spc()
+            txt.print("Input monitor fixed at ")
+            print_percent(minmon)
+            txt.print(".\n")
         } else {
             txt.spc()
             txt.print("Input monitor volume range: ")

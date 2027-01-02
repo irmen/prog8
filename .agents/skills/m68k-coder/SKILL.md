@@ -102,22 +102,27 @@ defaults to `.x` (12 bytes). Register-to-register operations need no suffix.
 - For a `S[N]` array, element `k` is at `base + k * sizeof(S)`. Keep `sizeof(S)` even (and the array base even) so every element and every member in it stays word-aligned; `sizeof` reflects the packed size, not any hidden padding.
 - vasm is run with `-warnunaligned` and emits `warning 2075` (a warning, not an error); nothing fails the build. Run on a 68000 emulator to confirm. `memory(name, size, alignment)` / `%align` can align slabs and data; they do not add intra-struct padding.
 
-### Prog8 M68K stack ABI
+### Prog8 M68K calling convention
 
 - Normal framed subroutines use `link a5,#-N` and `unlk a5`; locals are at
-  negative `A5` offsets and incoming parameters are at positive offsets.
-- Arguments use natural-width, word-aligned slots: byte/bool/word/uword take 2
-  bytes; long/pointer/float take 4. The caller pushes left-to-right and cleans
-  the full area; offsets start at `8(a5)` from the rightmost argument.
+  negative `A5` offsets and stack-passed parameters are at positive offsets.
+- Normal calls pass eligible arguments in scratch registers and the rest in
+  word-packed stack slots; the caller cleans only the stack-passed area. Which
+  parameters are eligible depends on the callee's body, not just its parameter
+  types. Do not call a normal subroutine directly from hand-written assembly;
+  use `asmsub` or `extsub` for a stable explicit register contract.
+- Push stack-passed byte arguments with `move.b` into a 2-byte A7 slot (A7
+  advances by 2), words with `move.w`, and 4-byte arguments with
+  `move.l`/`fmove.s`. Never mismatch argument and slot widths. Use
+  `lea N(sp),sp` for cleanup when `addq` would clobber return flags.
 - A normal call preserves the caller's frame. A `goto` or conditional branch
   leaving the current subroutine must execute `unlk a5` on the taken path before
   transferring control.
 - `call(address)` is a zero-argument indirect call; it does not marshal arguments.
-  `asmsub` and `extsub` use their explicit register-annotated ABI.
-- Push byte arguments with `move.b` into a 2-byte A7 slot (A7 advances by 2),
-  words with `move.w`, and 4-byte arguments with `move.l`/`fmove.s`. Never
-  mismatch argument and slot widths. Use `lea N(sp),sp` for cleanup when `addq`
-  would clobber return flags.
+- The complete convention (register classes and limits, slot widths and
+  offsets, callee-saved registers) is in the M68K calling-convention section of
+  `docs/source/technical.rst` in the prog8 repo; follow it exactly when writing
+  against it.
 
 ## Prog8 Integration
 

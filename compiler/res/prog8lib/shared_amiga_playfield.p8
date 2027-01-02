@@ -190,6 +190,7 @@ playfield {
         ; Flip buffers and re-patch the copper list's plane slots. Waits for
         ; the blitter first; call once per frame after waitvsync.
         %asm {{
+            btst.b  #6,custom.DMACONR    ; dummy read
 .waitblt_flipcopper:
             btst.b  #6,custom.DMACONR
             bne.s   .waitblt_flipcopper

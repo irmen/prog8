@@ -38,8 +38,8 @@ sound {
     const long CLOCK_PAL = 3546895
     const uword PERIOD_MIN = 124
 
-    ; ADKCON bit 9: set = LED lowpass filter off (bright power LED)
-    const uword ADKF_LEDFILTER_OFF = $0200
+    ; The LED lowpass filter is controlled by CIA-A PRA bit 1 via
+    ; custom.filter_on() / custom.filter_off().
 
     ; per channel state
     const ubyte MODE_FREE = 0
@@ -76,7 +76,7 @@ sound {
         custom.DMACON = custom.DMAF_AUDIO    ; no audio DMA before a channel is started
         clear_audio_flags()
         custom.ADKCON = $00ff                                       ; no channel modulation, no period attach
-        custom.ADKCON = custom.ADKF_SETCLR | ADKF_LEDFILTER_OFF     ; lowpass filter off
+        custom.filter_off()                                         ; bypass the LED lowpass filter
         stream_channel = $ff
         stream_playing = 0
         stream_first = 0

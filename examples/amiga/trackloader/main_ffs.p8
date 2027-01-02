@@ -1,5 +1,8 @@
 ; FFS trackloader example for amiga1200 (68020+).
 ; Compile with: prog8c -target amiga1200 main_ffs.p8
+; Compile-only API demo: start() passes placeholder arguments (1 as load address,
+; 2000 as MFM buffer, "abc" as filename). Replace them with real word-aligned
+; buffers ($3200 bytes of CHIP RAM for the MFM buffer) before running this.
 
 main {
     sub start() {
