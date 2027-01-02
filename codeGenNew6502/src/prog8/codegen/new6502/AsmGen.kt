@@ -689,6 +689,27 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
     private fun isNestedChild(childLabel: String, parentSub: IRSubroutine): Boolean =
         childLabel.startsWith(parentSub.label + ".")
 
+    private fun isDirectNestedChild(childLabel: String, parentLabel: String): Boolean {
+        if (!childLabel.startsWith("$parentLabel.")) return false
+        return '.' !in childLabel.substring(parentLabel.length + 1)
+    }
+
+    private fun emitNestedChildren(parentLabel: String) {
+        for (block in program.blocks) {
+            for (element in block.children) {
+                if (element is IRSubroutine && isDirectNestedChild(element.label, parentLabel)) {
+                    emitNestedSubroutine(element)
+                } else if (element is IRAsmSubroutine && isDirectNestedChild(element.label, parentLabel)) {
+                    emitRaw("")
+                    emitRaw("    ; source: ${element.position}")
+                    emitRaw("    ${unscopedName(element.label)}  .proc")
+                    emitRaw(element.asmChunk.assembly)
+                    emitRaw("    .pend")
+                }
+            }
+        }
+    }
+
     private fun emitSubroutine(sub: IRSubroutine) {
         // asm-peephole boundary marker — the '; Subroutine:' and '; End of subroutine:'
         // lines emitted here are parsed by the asm peephole optimizer to delimit code
@@ -730,20 +751,7 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
                 }
             }
         }
-        // Emit nested SUBs and ASMSUBs (those whose name starts with this subroutine's label + ".")
-        for (block in program.blocks) {
-            for (element in block.children) {
-                if (element is IRSubroutine && isNestedChild(element.label, sub)) {
-                    emitNestedSubroutine(element)
-                } else if (element is IRAsmSubroutine && isNestedChild(element.label, sub)) {
-                    emitRaw("")
-                    emitRaw("    ; source: ${element.position}")
-                    emitRaw("    ${unscopedName(element.label)}  .proc")
-                    emitRaw(element.asmChunk.assembly)
-                    emitRaw("    .pend")
-                }
-            }
-        }
+        emitNestedChildren(sub.label)
         // Nested subroutines (.proc/.pend) are emitted inside the parent scope above.
         // They don't need their own '; Subroutine:' markers — they're bounded by the
         // parent's markers and the .pend here.
@@ -785,6 +793,7 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
                 }
             }
         }
+        emitNestedChildren(sub.label)
         emitRaw("    .pend")
         emitRaw("    ; End of subroutine: ${sub.label}")
     }
@@ -909,6 +918,17 @@ internal class AsmGen(val program: IRProgram, private val target: ICompilationTa
 
     private fun translateChunk(chunk: IRCodeChunk) {
         emitSourceComment(chunk.sourceLinesPositions)
+        if (chunk.isJumpTable) {
+            // Jump table entries are fixed-width ABI stubs, always 3-byte jmp even on 65C02.
+            for (instruction in chunk.instructions) {
+                emitRaw("        ; $instruction")
+                if (instruction.opcode == Opcode.JUMP)
+                    emitLine("jmp  ${targetLabel(instruction)}")
+                else
+                    error("jump table contains non-jump instruction: $instruction")
+            }
+            return
+        }
         for (index in chunk.instructions.indices) {
             translateInstruction(chunk.instructions[index], chunk.instructions.getOrNull(index + 1))
         }

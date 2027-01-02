@@ -39,15 +39,11 @@ Suggested order of implementation
 1. A/X/Y register cache (biggest win, no real allocation)
 2. Peephole optimizer expansion on the emitted assembly
 3. Byte BGT/BLE via operand swap
-4. `addImmediate`/`subImmediate` value==1 to `inc`/`dec` memory
-5. 65C02-only instruction audit (FTOSL uses `stz`/`bra` on all targets) [BUG]
-6. TSB/TRB for BITSET/BITCLR on 65C02
-7. ZP placement of hot virtual registers
-8. Float FAC1 caching and DEC via FADD -1.0
-9. Inline asmsub handling [BUG]
-10. STOREZX LONG zeroing incomplete [BUG]
-11. JMP (abs) page-wrap on plain 6502 [BUG]
-12. Unroll remaining multi-byte loops for speed
+4. TSB/TRB for BITSET/BITCLR on 65C02
+5. ZP placement of hot virtual registers
+6. Float FAC1 caching and DEC via FADD -1.0
+7. Unroll remaining multi-byte loops for speed
+8. JMP (abs) page-wrap on plain 6502 [BUG]
 
 
 1. A/X/Y register cache (biggest win, still no full allocation)
@@ -123,35 +119,7 @@ bcc  label
 3 instructions, no label. Same for `a <= imm` (`bcs` instead of `bcc`).
 This also removes the `jmp` that breaks the short-branch range.
 
-4. `addImmediate`/`subImmediate` value==1 -> `inc`/`dec` memory
-----------------------------------------------------------------
-
-On plain 6502 (c64/pet32/c128), BYTE ADDIM/SUBIM with value 1 emits:
-```
-lda  slot
-clc
-adc  #1
-sta  slot
-```
-(4 instructions) even though the target is a memory slot. `inc slot` /
-`dec slot` do the whole thing in one instruction. The 65C02 path already
-handles value==1 with `ina`/`dea`; extend the plain-6502 path to use the
-memory `inc`/`dec` form (only for BYTE type, and only when the value is
-exactly 1, never for signed -1 which would need a different form).
-
-5. 65C02-only instruction audit [BUG]
----------------------------------------
-
-`translateFloatToSignedLong` (InstrControl.kt, FTOSL) emits `stz` and `bra`
-unconditionally. Both are 65C02-only instructions. A program using floats on
-a c64/pet32/c128 target (plain 6502) will therefore fail to assemble or
-produce garbage. It must use `lda #0; sta` and `jmp` on non-65C02 targets.
-
-Audit the whole codegen for other ungated 65C02 instructions (`stz`, `bra`,
-`tsb`, `trb`, `ina`, `dea`, `phx`, `phy`, `plx`, `ply`, `stx zp,y`, etc.)
-and gate them on `is65C02()`.
-
-6. TSB/TRB for BITSET/BITCLR on 65C02
+4. TSB/TRB for BITSET/BITCLR on 65C02
 --------------------------------------
 
 BITSET/BITCLR/BITTOG currently emit:
@@ -165,7 +133,7 @@ memory (zeropage and absolute), collapsing BITSET and BITCLR to a single
 instruction. BITTOG has no TSB/TRB equivalent, keep it as-is. Apply only
 when `is65C02()`, keeping the current form on plain 6502.
 
-7. ZP placement of hot virtual registers
+5. ZP placement of hot virtual registers
 -----------------------------------------
 
 Every register-file access uses absolute addressing (3 bytes). Moving the
@@ -181,7 +149,7 @@ Combined with the IR-level RegisterPacker (currently disabled because it
 "doesn't work well", commit b0cf649c2), this is the closest step to real
 register allocation and the biggest structural win available.
 
-8. Float FAC1 caching and DEC via FADD -1.0
+6. Float FAC1 caching and DEC via FADD -1.0
 ---------------------------------------------
 
 Every float op loads the operand from the fp regfile into FAC1 and stores
@@ -201,27 +169,15 @@ jsr  floats.MOVMF
 dropping the push/pop and the FSUBT, and removing the register-clobbering
 stack round trip.
 
-9. Inline asmsub handling [BUG]
----------------------------------
+7. Unroll remaining multi-byte loops for speed
+-------------------------------------------------
 
-The header of AsmGen.kt documents that `inline asmsub` bodies are emitted as
-regular subroutines, which is wrong: inline asmsubs must be inserted directly
-at the call site (no jsr, no .proc/.pend, no rts). Currently they are emitted
-as standalone routines lacking an rts, so calling them returns garbage.
-The IR does not preserve the `inline` flag, so either add an INLINE attribute
-to the ASMSUB IR instruction, or ensure the optimizer inlines them before IR
-generation.
+LONG AND/OR/XOR use a `ldy #3` byte loop; LONG add/sub are unrolled. The
+loop is smaller, the unroll is faster. Pick one policy (unroll everything
+for speed, loop everything for size) rather than the current mix, or gate on
+an optimization-level switch. Also `copyRegister` for LONG could be unrolled.
 
-10. STOREZX LONG zeroing incomplete [BUG]
--------------------------------------------
-
-`zeroMemoryIndexed` (InstrLoadStore.kt) handles BYTE and WORD, but the LONG
-case emits only the low byte with the comment "STOREZX LONG not fully
-implemented". Zeroing a long array element via STOREZX therefore leaves the
-upper 3 bytes untouched. The WORD pattern (reload X with the high byte and
-`sta base+1,x`) extends naturally to LONG by repeating for each byte.
-
-11. JMP (abs) page-wrap on plain 6502 [BUG]
+8. JMP (abs) page-wrap on plain 6502 [BUG]
 ---------------------------------------------
 
 JUMPI and CALLI emit `jmp (p8_regfile+N)`. On the original 6502, `JMP (abs)`
@@ -232,16 +188,17 @@ Mitigations: guarantee the regfile never holds a vector with low byte $FF
 (not under the compiler's control in general), or emit the classic
 workaround (push low, load high, push high, rts) on non-65C02 targets.
 
-12. Unroll remaining multi-byte loops for speed
--------------------------------------------------
-
-LONG AND/OR/XOR use a `ldy #3` byte loop; LONG add/sub are unrolled. The
-loop is smaller, the unroll is faster. Pick one policy (unroll everything
-for speed, loop everything for size) rather than the current mix, or gate on
-an optimization-level switch. Also `copyRegister` for LONG could be unrolled.
-
 Future register allocation
 ----------------------------
+
+Because every virtual register is currently spilled to `p8_regfile` and
+`-stripunused` is disabled for new6502
+(`codeCore/src/prog8/code/target/StripUnusedRoots.kt`), `-newcodegen` emits
+substantially larger code than the classic AST backend. Tight banked
+`%output library` builds can therefore exceed their `%memtop` even though the
+generated program is correct; this is an intrinsic limitation of the current
+prototype rather than a correctness bug. It improves with items 1, 2 and 5
+above, safe unused-code pruning, and ultimately the allocator work below.
 
 The real fix for all of this is a proper register allocator that assigns
 frequently-used virtual registers to physical resources: A, X, Y, the

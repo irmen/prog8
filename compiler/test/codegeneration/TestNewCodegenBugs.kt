@@ -343,36 +343,101 @@ class TestNewCodegenBugs : FunSpec({
         lines.count { it.contains("p8b_main.p8s_foo") } shouldBeGreaterThan 1
     }
 
+    test("nested subroutines at depth 3 and 4 keep their real scope") {
+        // regression: emitSubroutine emitted every descendant flat inside the outermost parent,
+        // so grandchildren at depth >=3 were one scope level too high for 64tass
+        val src = $$"""
+            %zeropage basicsafe
+            %option no_sysinit
+            %launcher none
+            main {
+                &ubyte result = $0340
+                sub start() {
+                    result = 0
+                    outer()
+                    result += 2
+                }
+                sub outer() {
+                    middle()
+                    return
+                    sub middle() {
+                        inner()
+                        return
+                        sub inner() {
+                            deepest()
+                            asmhelper()
+                            return
+                            sub deepest() {
+                                result += 40
+                            }
+                            asmsub asmhelper() clobbers(A) {
+                                %asm {{
+                                    nop
+                                    rts
+                                }}
+                            }
+                        }
+                    }
+                }
+            }
+        """.trimIndent()
+        for (newCodegen in listOf(false, true)) {
+            val result = compileText(Cx16Target(), false, src, outputDir,
+                newCodegen = newCodegen, writeAssembly = true)!!
+            val lines = result.compilationOptions.outputDir.resolve(result.compilerAst.name + ".asm").readText()
+                .lines().map { it.trim().replace(Regex("\\s+"), " ") }
+            val middleIdx = lines.indexOfFirst { it == "p8s_middle .proc" }
+            val innerIdx = lines.indexOfFirst { it == "p8s_inner .proc" }
+            val deepestIdx = lines.indexOfFirst { it == "p8s_deepest .proc" }
+            val asmhelperIdx = lines.indexOfFirst { it == "p8s_asmhelper .proc" }
+            (middleIdx < innerIdx && innerIdx < deepestIdx && innerIdx < asmhelperIdx) shouldBe true
+            result.simulate().assertMemory(0x340, 42)
+        }
+    }
+
     test("jump table has fixed 3-byte jmp stubs at +3+3n") {
         // regression: the SSA chunk splitter split the table at each jmp and the
-        // peephole then deleted entries 2..N, so the table had a single stub
+        // peephole then deleted entries 2..N, so the table had a single stub;
+        // on 65C02 emitUnconditionalBranch used to emit 2-byte bra instead
         val src = $$"""
             %output library
             %address $A000
             main {
-                %jmptable (foo, bar, baz, qux)
-                sub start() { }
+                %jmptable (foo, bar, baz, qux, far)
+                sub start() { filler() }
                 sub foo() { }
                 sub bar() { }
                 sub baz() { }
                 sub qux() { }
+                sub filler() {
+                    %asm {{
+                        .fill 200, $ea
+                    }}
+                }
+                sub far() { }
             }
         """.trimIndent()
-        val result = compileText(C64Target(), false, src, outputDir, newCodegen = true, writeAssembly = true)!!
-        val binary = result.compilationOptions.outputDir.resolve(result.compilerAst.name + ".bin").toFile().readBytes()
-        binary.size shouldBeGreaterThan 17
-        val bin = binary.drop(2)     // cbm-prg 2-byte load address header
-        // jmp start at +0, then one jmp stub per entry: fixed 3-byte slots
-        (0..12 step 3).forEach { offset -> bin[offset].toInt() and 0xff shouldBe 0x4c }
-        val targets = (0..12 step 3).map { offset ->
-            ((bin[offset + 1].toInt() and 0xff) shl 8) or (bin[offset + 2].toInt() and 0xff)
-        }
-        targets.distinct().size shouldBe 5
-        // and the targets are kept in the output even though nothing else calls them
-        val asm = result.compilationOptions.outputDir.resolve(result.compilerAst.name + ".asm").readText()
-        val lines = asm.lines().map { it.trim() }
-        listOf("foo", "bar", "baz", "qux").forEach { name ->
-            lines.any { it == "p8b_main.p8s_$name  .proc" } shouldBe true
+        for (target in listOf(C64Target(), Cx16Target())) {
+            val result = compileText(target, false, src, outputDir, newCodegen = true, writeAssembly = true)!!
+            val binary = result.compilationOptions.outputDir.resolve(result.compilerAst.name + ".bin").toFile().readBytes()
+            binary.size shouldBeGreaterThan 20
+            // c64 library output carries the 2-byte load address prefix, cx16 library output does not
+            val bin = if (binary[0] == 0x00.toByte() && binary[1] == 0xa0.toByte())
+                binary.drop(2)
+            else
+                binary.asList()
+            // jmp start at +0, then one 3-byte jmp stub per entry (including a far target)
+            (0..15 step 3).forEach { offset -> bin[offset].toInt() and 0xff shouldBe 0x4c }
+            val targets = (0..15 step 3).map { offset ->
+                ((bin[offset + 1].toInt() and 0xff) shl 8) or (bin[offset + 2].toInt() and 0xff)
+            }
+            targets.distinct().size shouldBe 6
+            // and the targets are kept in the output even though nothing else calls them
+            val asm = result.compilationOptions.outputDir.resolve(result.compilerAst.name + ".asm").readText()
+            val lines = asm.lines().map { it.trim() }
+            listOf("foo", "bar", "baz", "qux", "far").forEach { name ->
+                lines.any { it == "p8b_main.p8s_$name  .proc" } shouldBe true
+            }
         }
     }
 
