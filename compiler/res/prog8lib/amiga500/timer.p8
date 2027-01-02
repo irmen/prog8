@@ -85,6 +85,7 @@ timer {
             exec.FreeSignal(sigbit)
             exec.FreeMem(TimerIO, sizeof(timer.TimeRequest))
             exec.FreeMem(timerPort, sizeof(exec.MsgPort))
+            sys.TimerBase = 0
             TimerIO = 0
         }
     }

@@ -74,6 +74,7 @@ timer {
             exec.CloseDevice(TimerIO)
             exec.DeleteIORequest(TimerIO)
             exec.DeleteMsgPort(timerPort)
+            sys.TimerBase = 0
             TimerIO = 0
         }
     }

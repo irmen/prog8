@@ -1,15 +1,14 @@
 ; Example: DNS lookup + ICMP ping using bsdsocket.library
 %import sockets
-%import exec
 %import textio
 
 main {
     sub start() {
-        sys.SocketBase = exec.OpenLibrary("bsdsocket.library", 0)
-        if sys.SocketBase == 0 {
+        if not sockets.openlib() {
             txt.print("bsdsocket.library not available\n")
             return
         }
+        defer sockets.closelib()
 
         ; --- DNS lookup of www.google.com ---
         txt.print("Resolving www.google.com...\n")
@@ -94,7 +93,5 @@ main {
             }
             void sockets.CloseSocket(sock)
         }
-
-        exec.CloseLibrary(sys.SocketBase)
     }
 }

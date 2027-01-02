@@ -132,9 +132,10 @@ proc_CLI = 172
 
         ; close all the possible opened libraries
         ; Order of the entries should be preserved (matches the open order in init_system).
+        ; TimerBase is a device base handled by timer.closedevice(), not a library.
         pointer[] bases = [
             &sys.RexxSysBase, &sys.IFFParseBase, &sys.AsyncIOBase, &sys.LowLevelBase,
-            &sys.AslBase, &sys.DiskfontBase, &sys.TimerBase, &sys.UtilityBase,
+            &sys.AslBase, &sys.DiskfontBase, &sys.UtilityBase,
             &sys.SocketBase, &sys.UserGroupBase,
             &sys.IconBase, &sys.IntuitionBase, &sys.GfxBase, &sys.DOSBase
         ]

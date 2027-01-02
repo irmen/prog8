@@ -9,6 +9,19 @@
 
 sockets {
     %option merge, no_symbol_prefixing
+
+    sub openlib() -> bool {
+        sys.SocketBase = exec.OpenLibrary("bsdsocket.library", 0)
+        return sys.SocketBase!=0
+    }
+
+    sub closelib() {
+        if sys.SocketBase!=0 {
+            exec.CloseLibrary(sys.SocketBase)
+            sys.SocketBase = 0
+        }
+    }
+
     extsub @bank 102   -30 = socket(long domain @D0, long k_type @D1, long protocol @D2) -> long @D0
     extsub @bank 102   -36 = bind(long sock @D0, ^^sockaddr name @A0, long namelen @D1) -> long @D0
     extsub @bank 102   -42 = listen(long sock @D0, long backlog @D1) -> long @D0

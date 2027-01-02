@@ -7,6 +7,19 @@
 
 usergroup {
     %option merge, no_symbol_prefixing
+
+    sub openlib() -> bool {
+        sys.UserGroupBase = exec.OpenLibrary("usergroup.library", 0)
+        return sys.UserGroupBase!=0
+    }
+
+    sub closelib() {
+        if sys.UserGroupBase!=0 {
+            exec.CloseLibrary(sys.UserGroupBase)
+            sys.UserGroupBase = 0
+        }
+    }
+
     extsub @bank 103   -30 = ug_SetupContextTagList(str name @A0, pointer tags @A1) -> long @D0
     extsub @bank 103   -36 = ug_SetupContextTags(str name @A0, long arg @A1) -> long @D0
     extsub @bank 103   -42 = ug_GetErr() -> long @D0

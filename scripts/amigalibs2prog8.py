@@ -1408,6 +1408,32 @@ LIBRARY_HELPERS = {
         }
     }
 ''',
+    'socket': '''
+    sub openlib() -> bool {
+        sys.SocketBase = exec.OpenLibrary("bsdsocket.library", 0)
+        return sys.SocketBase!=0
+    }
+
+    sub closelib() {
+        if sys.SocketBase!=0 {
+            exec.CloseLibrary(sys.SocketBase)
+            sys.SocketBase = 0
+        }
+    }
+''',
+    'usergroup': '''
+    sub openlib() -> bool {
+        sys.UserGroupBase = exec.OpenLibrary("usergroup.library", 0)
+        return sys.UserGroupBase!=0
+    }
+
+    sub closelib() {
+        if sys.UserGroupBase!=0 {
+            exec.CloseLibrary(sys.UserGroupBase)
+            sys.UserGroupBase = 0
+        }
+    }
+''',
 }
 
 # ---------------------------------------------------------------------------
@@ -2518,7 +2544,9 @@ def main():
         # Build output string
         out_lines = []
         out_lines.append(f";; Auto-generated from {lib}_lib.sfd and {lib}_lib.i")
-        if libname:
+        if libname == "_SysBase":
+            out_lines.append(f";; Library base: {libname}  (ExecBase at 4.w, no prog8 base variable)")
+        elif libname:
             out_lines.append(f";; Library base: {libname}  in prog8: sys.{libname[1:]}")
         if bank:
             out_lines.append(f";; Bank: {bank}")

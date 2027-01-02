@@ -40,19 +40,27 @@ modules. Import them the same way as any other library::
     ``graphics``, ``intuition``, ``icon`` and ``utility`` for you, so their modules are
     ready to use without doing anything. ``utility.library`` is available from Kickstart 2.0;
     on Kickstart 1.3 its base is unavailable. (``exec`` needs no opening at all: ExecBase always
-    lives at 4.w and is available as ``sys.SysBase``.) The remaining libraries below -
+    lives at 4.w.) The remaining libraries below -
     ``iffparse``, ``lowlevel``, ``arexx``, ``asyncio``, ``asllib``, ``datatypes`` (amiga1200
     only, kickstart 3.0+), ``diskfont``, ``sockets`` and ``usergroup`` - must be opened on demand by calling their
-    ``openlib()`` subroutine, and closed again with ``closelib()``. You do not have to call
-    ``closelib()`` yourself: the startup code closes every library that was actually opened
-    (including the on-demand ones) automatically when the program exits. Calling ``closelib()``
-    manually is still fine and recommended when you are done with a library well before the
-    program ends, to free its resources early.
+    ``openlib()`` subroutine. The exit cleanup in ``prog8_lib.p8`` closes every library base in
+    its fixed list of tracked ``sys`` bases (the startup libraries and the bases set by the
+    standard library's ``openlib()`` routines) automatically when the program exits, so you do
+    not have to call ``closelib()`` yourself. It does not close ``exec.library`` (always resident
+    at 4.w) and cannot know about libraries you opened into your own variables. Calling
+    ``closelib()`` manually is still fine and recommended when you are done
+    with a library well before the program ends, to free its resources early; it also clears the
+    base variable so the library is not closed a second time at exit. If you open a library
+    directly with ``exec.OpenLibrary()`` into such a base, either leave closing to the startup
+    code or clear the base to 0 after ``exec.CloseLibrary()``. Libraries opened into a local
+    variable are not tracked and must be closed manually. Devices opened with ``OpenDevice`` are
+    not libraries: close them with the wrapper's ``closedevice()``/``close()`` routine (or
+    ``exec.CloseDevice()``) before exiting.
 
 ``exec`` (``exec.library``)
     Memory allocation, message ports, interrupts, device and resource management. Also the
     base for everything else: ``exec.OpenLibrary()`` is what opens the optional libraries.
-    The ``exec`` module is always available, ``sys.SysBase`` is the ExecBase at 4.w.
+    The ``exec`` module is always available; ExecBase lives at 4.w.
     Use ``exec.AllocMem(size, requirements)`` with flags such as ``exec.MEMF_CHIP``,
     ``exec.MEMF_FAST``, ``exec.MEMF_PUBLIC`` and ``exec.MEMF_CLEAR`` to request
     memory properties. ``exec.FreeMem(pointer, size)`` releases an ``AllocMem``
@@ -121,14 +129,15 @@ modules. Import them the same way as any other library::
 ``sockets`` (``bsdsocket.library``)
     BSD sockets: TCP/UDP networking, DNS lookup, address conversion. Provided by a TCP/IP
     stack (Roadshow, AmiTCP, Miami) on real hardware, or by the emulator's own
-    ``bsdsocket.library`` (Copperline HostSocket board, FS-UAE). Opened on demand via
-    ``exec.OpenLibrary("bsdsocket.library", 0)``. Includes structs ``sockaddr``,
+    ``bsdsocket.library`` (Copperline HostSocket board, FS-UAE). Opened on demand with
+    ``sockets.openlib()``. Includes structs ``sockaddr``,
     ``sockaddr_in``, ``in_addr``, ``hostent``, ``servent``, ``protoent`` and ``addrinfo``.
 
 ``usergroup`` (``usergroup.library``)
     Unix-style user/group identity and authentication: uid/gid, passwd/group databases,
     ``crypt``, ``umask``, sessions, utmp/lastlog. Used by network servers and daemons.
     Provided by a TCP/IP stack. Opened on demand.
+
 ``datatypes`` (``datatypes.library``, **amiga1200 only**, AmigaOS 3.1 / V40)
     Essentials subset for loading and inspecting media (images, sounds, text) via DataType
     objects: object lifecycle and attribute queries (``GetDTAttrsA``),
@@ -152,8 +161,10 @@ modules. Import them the same way as any other library::
     Exposes the ``ADCMD_*`` IO commands.
 
 ``timer`` (``timer.device``)
-    Timing via IO requests: microhertz, vblank and eclock units, plus the
-    ``TR_ADDREQUEST`` based wait-until. Exposes the ``TR_*`` driver command codes.
+    Timing via ``timer.device``: querying and setting system time, time-value
+    arithmetic, and reading the E-Clock. The device is opened on the microhertz
+    unit; ``TimerIO`` and the ``TR_*`` command codes are exposed for custom
+    requests.
 
 ``ahi`` (``ahi.device``, **amiga1200 only**)
     Higher quality multi-channel sample playback. AHI v4 compatible, so only 8 and 16 bit

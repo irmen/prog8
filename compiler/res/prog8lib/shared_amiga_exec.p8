@@ -1,5 +1,5 @@
 ;; Auto-generated from exec_lib.sfd and exec_lib.i
-;; Library base: _SysBase  in prog8: sys.SysBase
+;; Library base: _SysBase  (ExecBase at 4.w, no prog8 base variable)
 ;; Bank: 1
 ;; Functions: 115
 

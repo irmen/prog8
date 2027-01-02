@@ -130,10 +130,11 @@ proc_CLI = 172
 
         ; close all the possible opened libraries
         ; Order of the entries should be preserved (matches the open order in init_system).
+        ; AHIBase and TimerBase are device bases handled by ahi.close() and timer.closedevice(), not libraries.
         pointer[] bases = [
             &sys.RexxSysBase, &sys.IFFParseBase, &sys.AsyncIOBase, &sys.LowLevelBase,
-            &sys.AslBase, &sys.DataTypesBase, &sys.DiskfontBase, &sys.AHIBase,
-            &sys.TimerBase, &sys.UtilityBase, &sys.SocketBase, &sys.UserGroupBase,
+            &sys.AslBase, &sys.DataTypesBase, &sys.DiskfontBase,
+            &sys.UtilityBase, &sys.SocketBase, &sys.UserGroupBase,
             &sys.IconBase, &sys.IntuitionBase, &sys.GfxBase, &sys.DOSBase
         ]
         for baseptr in bases {
