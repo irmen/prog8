@@ -196,5 +196,22 @@ Look for local M68K references in `~/Documents/prog8-dev-resources` first. It
 contains the vasm and vlink manuals and Amiga-specific resources such as NDK
 headers and autodocs. Search this folder before looking online.
 
+### Amiga Reference Manuals
+
+- **Amiga Hardware Reference Manual (3rd edition):**
+  - Available locally as a large plain-text file:
+    `~/Documents/prog8-dev-resources/Amiga_Hardware_Reference_Manual_3rd.txt`.
+    Prefer searching/grepping this local file when possible; it is faster and
+    works offline.
+  - Online HTML/AmigaGuide version:
+    `http://amiga.nvg.org/amiga/reference/Hardware_Manual_guide/node0000.html`.
+- **Amiga ROM Kernel Reference Manual: Devices (RKM Devices):**
+  `http://amiga.nvg.org/amiga/reference/Devices_Manual.html`.
+- **Amiga ROM Kernel Reference Manual: Libraries (RKM Libraries):**
+  `http://amiga.nvg.org/amiga/reference/Libraries_Manual.html`.
+
+The Devices and Libraries manuals are online-only references. The local NDK
+provides headers and autodocs, not those full manuals.
+
 Never search recursively from the filesystem root (for example, `find /`).
 Always scope searches to a known, specific directory.

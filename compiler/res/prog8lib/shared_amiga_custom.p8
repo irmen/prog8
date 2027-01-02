@@ -548,6 +548,9 @@ ExecVBlankFrequency = $212
         ; Plane pointers are not part of the struct; the caller manages the
         ; bitplanes and BPLxPT itself (usually an InitBitMap + AllocRaster
         ; bitmap in CHIP RAM).
+        ; Non-interleaved planar bitmaps only: BPLxMOD assumes separate planes
+        ; with row pitch bitmap_width / 8. Stripe-interleaved layouts must
+        ; configure their own plane pointers and modulos.
         ;
         ; Returns a pointer to the single statically allocated DisplayRegs
         ; instance, or 0 if the mode is not supported (bad geometry, or more

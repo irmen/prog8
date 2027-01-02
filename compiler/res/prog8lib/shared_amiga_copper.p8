@@ -11,6 +11,9 @@
 ; the emitted value words, so the main loop updates colors, scroll values or
 ; plane pointers in place every frame. See playfield.patch_copper() for the
 ; plane-pointer half of this (copper.attach_planes() emits the slots it fills).
+; base_list() emits DisplayRegs fields verbatim, so its BPLxMOD values inherit
+; compute_display()'s separate-plane assumption; override the modulos for
+; interleaved layouts. move()/set_planes() remain layout-agnostic.
 ; DMA setup stays at the call site: point custom.COP1LC at the list, set the
 ; DMACON bits you need, strobe custom.COPJMP1.
 ;

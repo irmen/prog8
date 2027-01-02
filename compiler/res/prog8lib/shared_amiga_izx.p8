@@ -1,5 +1,9 @@
 ; IZX image reader: OS-independent decoder core plus AmigaOS file helpers.
 ; Full format specification: docs/source/fileformats.rst in the Prog8 repo.
+; Separate-plane only: each colour plane decompresses contiguously into its
+; target.planes[i] buffer with the image row stride, and the mask is a separate
+; plane. IZX has no interleaved mode; line-interleaved (stripe) bitmaps are not
+; supported as decode targets.
 
 %import compression
 %import custom

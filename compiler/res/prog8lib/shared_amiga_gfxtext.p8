@@ -5,6 +5,8 @@
 ; set_font() selects a caller-owned 1024-byte table, set_font(0) restores the default.
 ; set_glyph() edits one glyph of the active font.
 ; Reverse video is available via bit 7 of the character byte (no second font).
+; Separate-plane only: planes[] holds independent plane bases with a common
+; row pitch; interleaved bitmap layouts are not handled.
 
 %import math
 %import strings

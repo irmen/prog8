@@ -18,6 +18,8 @@ blitter {
     ; one mask. The tradeoff is one blit setup per plane. Line-interleaved screens
     ; can reduce setups with taller blits, but require interleaved source data and
     ; repeated masks, and reduce the maximum blit height by the plane count.
+    ; No interleaved bitmap mode is configured or derived here; callers must
+    ; supply stripe plane pointers, matching data and modulos themselves.
 
     ; WARNING: Pointers used by blitter DMA must point to CHIP RAM. The hardware
     ; cannot access fast RAM directly; using a fast-RAM DMA pointer can cause

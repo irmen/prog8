@@ -200,6 +200,11 @@ modules. Import them the same way as any other library::
     register values (``DisplayRegs``) for a bare-metal playfield without
     Intuition or View/ViewPort setup. ``view_width``/``view_height`` are the
     visible viewport; ``bitmap_width`` sets the backing bitplane row pitch.
+    Only standard non-interleaved planar bitmaps are supported: the
+    ``BPL1MOD``/``BPL2MOD`` values assume separate contiguous planes with a
+    row pitch of ``bitmap_width / 8``. Line-interleaved or stripe-interleaved
+    bitmap layouts are not supported; callers must set up their plane pointers
+    and modulos themselves.
     The caller can allocate extra bitmap rows and update plane pointers for
     vertical scrolling. The struct carries the registers the computed display
     geometry depends on, including AGA's ``FMODE`` fetch mode: on AGA the
@@ -365,6 +370,9 @@ modules. Import them the same way as any other library::
     screens can reduce the number of setups by treating planes as additional blit
     rows, but require matching interleaved source data and repeated masks, reduce
     the maximum blit height by the plane count, and still need the per-plane DMA.
+    No helper computes stripe plane pointers or interleaved modulos or otherwise
+    configures an interleaved bitmap mode; callers using one must supply those
+    details themselves. The BOB routines in particular assume separate plane bases.
     ``masked_blit()`` uses the Jones trick (shifted blits are one word wider,
     no guard word stored), but neither it nor ``erase()`` clips against screen
     or bitmap edges. The caller must
@@ -385,7 +393,10 @@ modules. Import them the same way as any other library::
     function.
 
 ``playfield``
-    Bare-metal bitplane manager to pair with ``custom.compute_display()``:
+    Bare-metal bitplane manager to pair with ``custom.compute_display()``.
+    Only non-interleaved bitmaps with separate contiguous planes are supported:
+    allocation, clearing, plane pointers, scrolling and modulos assume one full
+    plane per ``Planes[]`` entry; stripe-interleaved layouts are not handled.
     ``create()`` accepts viewport and backing bitmap dimensions plus the same
     vertical offset, allocates chip-RAM bitplanes, and computes the shadow
     display registers. Larger bitmap dimensions provide scrolling room; callers
@@ -415,8 +426,12 @@ modules. Import them the same way as any other library::
     ``attach_planes()`` emits ``BPLxPT`` slots for ``playfield.patch_copper()``,
     and ``base_list(display, depth)`` adds those slots plus the common display
     registers from a ``custom.compute_display()`` result, including ``FMODE``
-    (the copper list, not a direct register write, owns the fetch mode). It
-    leaves BPLCON2 unchanged so callers own sprite/playfield priority, and it
+    (the copper list, not a direct register write, owns the fetch mode).
+    ``base_list()`` emits the ``DisplayRegs`` fields verbatim, so its
+    ``BPLxMOD`` values inherit ``compute_display()``'s separate-plane
+    assumption; override the modulos for interleaved layouts. Raw
+    ``move()``/``set_planes()`` remain layout-agnostic. It leaves BPLCON2
+    unchanged so callers own sprite/playfield priority, and it
     does not emit BPLCON3/BPLCON4, which callers set directly when needed (for
     example to reset AGA's SPRES sprite resolution, see the ``custom``
     section). It returns the base
@@ -439,8 +454,11 @@ modules. Import them the same way as any other library::
 ``gfxtext``
     Bare-metal 8x8 text renderer: ``init()`` caches pitch, depth and plane
     pointers, ``char()`` draws one glyph and ``print()`` draws a string with
-    LF handling and reverse video (bit 7 of the character byte). CPU-only, no
-    OS calls, transparent glyph background, exact foreground color including 0.
+    LF handling and reverse video (bit 7 of the character byte). The module
+    assumes separate-plane bitmaps: each ``planes[]`` entry is an independent
+    plane base with row pitch ``pitch``; stripe-interleaved layouts are not
+    derived or supported. CPU-only, no OS calls, transparent glyph background,
+    exact foreground color including 0.
     The embedded 8x8 font (128 glyphs) is the default after each ``init()``.
     ``set_font()`` points the renderer at a caller-owned 1024-byte table with
     8 rows per glyph, and ``set_font(0)`` restores the built-in font.
@@ -686,6 +704,15 @@ all destination buffers. They can also be used on bare metal after
 ``custom.grab_system()``, since the module imports ``dos``, ``exec``,
 ``graphics`` and ``custom`` only for the helpers, which ``ignore_unused`` drops
 when not referenced. The library never opens screens or windows.
+
+Only separate-plane destination bitmaps are supported. Each colour plane stream
+is decompressed contiguously into its ``target.planes[i]`` buffer using the
+image row stride ``ceil(width / 16) * 2``; the optional mask is one separate
+plane buffer. IZX has no interleaved bitmap mode, and the decoder does not
+scatter rows into a line-interleaved (stripe-interleaved) bitmap. Passing
+stripe base pointers would overwrite the following stripes and run past the
+allocation. Decoding into an interleaved screen needs a row-copy/scatter step
+or future decoder support.
 
 Low-level API (``izx``):
 

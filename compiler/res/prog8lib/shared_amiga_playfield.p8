@@ -21,6 +21,8 @@
 ;
 ; No dual playfield, interlace, DBLPAL/DBLNTSC or superhires: whatever
 ; compute_display() rejects, create() rejects too (returns false).
+; Separate-plane only: standard non-interleaved bitplanes are assumed;
+; line-interleaved/stripe layouts are not supported.
 ;
 ; Single active playfield (module-level state, like easygfx). Double
 ; buffering: create_backplane() allocates a matching second buffer and

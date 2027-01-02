@@ -156,7 +156,10 @@ The low-level routines make no OS calls, allocate no memory and keep no hidden
 buffers: the caller supplies the image data and all destination buffers. They
 can therefore also be used on bare metal after ``custom.grab_system()``; the
 module imports ``dos``, ``exec``, ``graphics`` and ``custom`` only for the
-helpers, which are dropped when unused.
+helpers, which are dropped when unused. IZX has no interleaved bitmap mode and
+the decoder assumes separate-plane destinations: each colour plane stream is
+written contiguously to its own plane buffer, not scattered into line-interleaved
+stripes.
 
 The low-level public API is:
 
@@ -285,11 +288,13 @@ boundary, so the stride is ``ceil(width / 16) * 2`` bytes and the plane size is
 ``stride * height``. The streams are raw (headerless) ZX0 as produced by
 ``salvador`` (see the ZX0 section below).
 
-One stream per plane is deliberate. When the destination stride matches the
-image stride, a plane decompresses straight into its ``BitMap`` plane, with no
-row de-interleaving and no copy through a temp buffer. The per-plane sizes in
-the header also let a loader seek, skip, or stream individual planes, and decode
-one plane at a time with only one plane of working memory.
+One stream per plane is deliberate. When the destination is a separate plane
+buffer and its stride matches the image stride, a plane decompresses straight
+into it, with no row de-interleaving and no copy through a temp buffer. The
+streams are plane-major, so a line-interleaved destination requires a scatter
+step or a future format/decoder extension. The per-plane sizes in the header
+also let a loader seek, skip, or stream individual planes, and decode one plane
+at a time with only one plane of working memory.
 
 If ``plane_sizes[8]`` is nonzero, a cookie-cut mask stream follows the colour
 planes. It uses the same row layout, one bit per pixel, with a set bit meaning
@@ -312,8 +317,8 @@ natively), and ``--ham`` encodes HAM6 via the external ``abc2`` tool
 the ``salvador`` executable for ZX0 compression. ``examples/amiga/izxviewer.p8``
 uses the ``izx`` library: it opens a screen or window matching the image
 dimensions, loads the file through the library, and skips the optional mask in
-the demo. The decoder assumes destination bitmaps match the image size and
-stride, with no clipping and no temp plane.
+the demo. The decoder assumes separate-plane destination bitmaps match the
+image size and stride, with no clipping and no temp plane.
 
 IFF (Amiga only)
 """"""""""""""""
