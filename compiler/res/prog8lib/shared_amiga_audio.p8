@@ -132,6 +132,8 @@ audio {
 
     sub play(ubyte channel, ^^byte samples, long num_samples, uword sample_rate, ubyte volume, uword cycles) {
         ; -- Play a sample asynchronously on the given channel (0-3), with the given parameters.
+        ; The sample data must be in chip RAM and word-aligned (audio.device DMA
+        ; requirement); static chip-RAM buffers compiled by prog8 already are.
         ; If chunks were queued earlier with play_queued, those are waited for first,
         ; so this never reuses an IOAudio block that still has a write in flight.
         if channel>3
@@ -159,6 +161,8 @@ audio {
 
     sub play_queued(ubyte channel, ^^byte samples, long num_samples, uword sample_rate, ubyte volume, uword cycles) {
         ; -- Queue a sample chunk for gapless streaming on the given channel (0-3).
+        ; The sample data must be in chip RAM and word-aligned (audio.device DMA
+        ; requirement); static chip-RAM buffers compiled by prog8 already are.
         ; Unlike play(), this may be called while the previous chunk is still playing:
         ; audio.device queues the CMD_WRITE and starts it the moment the previous
         ; chunk ends, so back-to-back calls produce continuous audio with no gaps.
@@ -292,7 +296,10 @@ audio {
 
     sub set_freqvol(ubyte channel, uword samplerate, ubyte volume) {
         ; -- Change the playback rate and volume of the sound currently playing on this channel (ADCMD_PERVOL).
-        ; Takes effect immediately. Both are always set together: ADCMD_PERVOL has no way to change just one.
+        ; Takes effect only while a write is in progress on the channel: the
+        ; device rejects the request with ADIOERR_NOALLOCATION between queued
+        ; chunks (issue it right after a play()/play_queued() call). Both are
+        ; always set together: ADCMD_PERVOL has no way to change just one.
         if channel>3
             return
         if not active_channels[channel]
@@ -324,6 +331,8 @@ audio {
         AudioIO0.Data = channelPrefs
         AudioIO0.IOAudio_Length = prefsLen
         AudioIO0.ReplyPort = init_msgport(msgport0)
+        if AudioIO0.ReplyPort == 0
+            return false
 
         if exec.OpenDevice("audio.device", 0, AudioIO0, 0)!=0 {
             exec.FreeSignal(msgport0.SigBit as byte)
@@ -345,6 +354,11 @@ audio {
         AudioIO1.ReplyPort = init_msgport(msgport1)
         AudioIO2.ReplyPort = init_msgport(msgport2)
         AudioIO3.ReplyPort = init_msgport(msgport3)
+        if AudioIO1.ReplyPort == 0 or AudioIO2.ReplyPort == 0 or AudioIO3.ReplyPort == 0 {
+            AudioIO0.Unit = alloc_units
+            exec.CloseDevice(AudioIO0)
+            return false
+        }
 
         ; Clone the channel bindings into the control structures
         CtrlIO0^^ = AudioIO0^^
@@ -352,6 +366,11 @@ audio {
         CtrlIO2^^ = AudioIO2^^
         CtrlIO3^^ = AudioIO3^^
         CtrlIO0.ReplyPort = init_msgport(ctrlport)
+        if CtrlIO0.ReplyPort == 0 {
+            AudioIO0.Unit = alloc_units
+            exec.CloseDevice(AudioIO0)
+            return false
+        }
         CtrlIO1.ReplyPort = ctrlport
         CtrlIO2.ReplyPort = ctrlport
         CtrlIO3.ReplyPort = ctrlport
@@ -365,14 +384,24 @@ audio {
         StreamIO1.ReplyPort = init_msgport(sport1)
         StreamIO2.ReplyPort = init_msgport(sport2)
         StreamIO3.ReplyPort = init_msgport(sport3)
+        if StreamIO0.ReplyPort == 0 or StreamIO1.ReplyPort == 0
+                or StreamIO2.ReplyPort == 0 or StreamIO3.ReplyPort == 0 {
+            AudioIO0.Unit = alloc_units
+            exec.CloseDevice(AudioIO0)
+            return false
+        }
 
         device_open = true
         return true
 
         private sub init_msgport(^^exec.MsgPort port) -> ^^exec.MsgPort {
+            ; Returns 0 if signal allocation failed (AllocSignal -1 as ubyte
+            ; would wrap to 255); callers must check for 0 before use.
             port.Type = exec.NT_MSGPORT
             port.Flags = exec.PA_SIGNAL
             port.SigBit = exec.AllocSignal(-1) as ubyte
+            if port.SigBit == 255
+                return 0
             port.SigTask = exec.FindTask(0)
             exec.NewList(&port.Head)
             return port
@@ -380,8 +409,12 @@ audio {
     }
 
     sub closedevice() {
+        ; All outstanding writes must be complete before the device is closed
+        ; (their replies would otherwise arrive on freed ports/signals), so
+        ; stop and reap everything first. Safe to call redundantly.
         if not device_open
             return
+        stop_all()
 
         AudioIO0.Unit = alloc_units
         exec.CloseDevice(AudioIO0)

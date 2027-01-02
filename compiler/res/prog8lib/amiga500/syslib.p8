@@ -43,7 +43,7 @@ sys {
     pointer @shared AsyncIOBase     ; loaded from disk on demand
     pointer @shared SocketBase      ; bsdsocket.library, opened on demand (TCP/IP stack: Roadshow/AmiTCP/Miami)
     pointer @shared UserGroupBase   ; usergroup.library, opened on demand
-    pointer @shared LowLevelBase    ; kickstart 2.0+, loaded from disk on demand
+    pointer @shared LowLevelBase    ; kickstart 3.1+, loaded from disk on demand
     pointer @shared DiskfontBase    ; loaded from disk on demand
     pointer @shared AslBase         ; asl.library, opened on demand (kickstart 2.0+)
     pointer @shared TimerBase       ; opened on demand

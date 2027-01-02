@@ -349,7 +349,7 @@ graphics {
         pointer[8] Planes  ; 8
     }
 
-    struct ClipRect {  ; total size: 36
+    struct ClipRect {  ; total size: 40
         ^^ClipRect Next  ; 0
         ^^ClipRect Reservedlink  ; 4
         long Obscured  ; 8
@@ -358,6 +358,7 @@ graphics {
         ^^ClipRect Vlink  ; 24
         pointer Home  ; 28
         pointer Reserved  ; 32
+        long Flags  ; 36
     }
 
     struct ColorMap {  ; total size: 52
@@ -688,8 +689,6 @@ graphics {
     const ubyte OWNBLITTERn = $0000
     const ubyte QBOWNERn = $0001
     const ubyte BLITMSG_FAULTn = $0002
-    const ubyte BLITMSG_FAULT = $0001
-    const ubyte QBOWNER = $0001
     const ubyte GBFLAGSB_TIMER = 6
     const ubyte GBFLAGSF_TIMER = $0040
     const ubyte GBFLAGSB_LASTBLIT = 7
@@ -712,17 +711,11 @@ graphics {
     const ubyte BUS_32 = $0001
     const ubyte DBL_CAS = $0002
     const ubyte NTSCn = $0000
-    const ubyte NTSC = $0001
     const ubyte GENLOCn = $0001
-    const ubyte GENLOC = $0001
     const ubyte PALn = $0002
-    const ubyte PAL = $0001
     const ubyte TODA_SAFEn = $0003
-    const ubyte TODA_SAFE = $0001
     const ubyte REALLY_PALn = $0004
-    const ubyte REALLY_PAL = $0001
     const ubyte LPEN_SWAP_FRAMESn = $0005
-    const ubyte LPEN_SWAP_FRAMES = $0001
     const ubyte GRAPHICS_GFXNODES_I = $0001
     const ubyte SS_GRAPHICS = $02
     const ubyte VIEW_EXTRA_TYPE = $0001
@@ -926,9 +919,9 @@ graphics {
     const long DBLPALLORESHAMLACE_KEY = $000a1805
     const long DBLPALLORESEHBLACE_KEY = $000a1085
     const long DBLPALLORESDPF_KEY = $000a1400
-    const long DBLPALLORESDPFLACE_KEY = $000a1404
+    const long DBLPALLORESDPFLACE_KEY = $000a1405
     const long DBLPALLORESDPF2_KEY = $000a1440
-    const long DBLPALLORESDPF2LACE_KEY = $000a1444
+    const long DBLPALLORESDPF2LACE_KEY = $000a1445
     const long DBLPALHIRES_KEY = $000a9000
     const long DBLPALHIRESFF_KEY = $000a9004
     const long DBLPALHIRESHAM_KEY = $000a9800
@@ -939,9 +932,9 @@ graphics {
     const long DBLPALHIRESEHBFF_KEY = $000a9084
     const long DBLPALHIRESEHBLACE_KEY = $000a9085
     const long DBLPALHIRESDPF_KEY = $000a9400
-    const long DBLPALHIRESDPFLACE_KEY = $000a9404
+    const long DBLPALHIRESDPFLACE_KEY = $000a9405
     const long DBLPALHIRESDPF2_KEY = $000a9440
-    const long DBLPALHIRESDPF2LACE_KEY = $000a9444
+    const long DBLPALHIRESDPF2LACE_KEY = $000a9445
     const long DBLPALEXTRALORES_KEY = $000a1200
     const long DBLPALEXTRALORESHAM_KEY = $000a1a00
     const long DBLPALEXTRALORESEHB_KEY = $000a1280
@@ -1210,6 +1203,8 @@ graphics {
     const ubyte MCOP_NOP = $0002
     const uword BMF_CHECKMASK = $0f80
     const uword BMF_CHECKVALUE = $0700
+    const ubyte BLITMSG_FAULT = $0004
+    const ubyte QBOWNER = $0002
     const ubyte SETCHIPREV_A = $0001
     const ubyte SETCHIPREV_ECS = $0003
     const ubyte SETCHIPREV_AA = $000f
@@ -1217,6 +1212,12 @@ graphics {
     const ubyte BANDWIDTH_2XNML = $0001
     const ubyte BANDWIDTH_2XDBL = $0002
     const ubyte BANDWIDTH_4X = $0003
+    const ubyte NTSC = $0001
+    const ubyte GENLOC = $0002
+    const ubyte PAL = $0004
+    const ubyte TODA_SAFE = $0008
+    const ubyte REALLY_PAL = $0010
+    const ubyte LPEN_SWAP_FRAMES = $0020
     const long VGAEXTRALORESHAM_KEY = $00031804
     const long VGAEXTRALORESHAMLACE_KEY = $00031805
     const long VGAEXTRALORESEHB_KEY = $00031084

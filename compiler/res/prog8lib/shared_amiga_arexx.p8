@@ -1,4 +1,4 @@
-;; Auto-generated from arexx_lib.sfd and arexx_lib.i
+;; Auto-generated from rexxsyslib_lib.sfd and rexxsyslib_lib.i  (the 'arexx' module name is an alias; the reference files are rexxsyslib's)
 ;; Library base: _RexxSysBase  in prog8: sys.RexxSysBase
 ;; Bank: 29
 ;; Functions: 17
@@ -85,7 +85,6 @@ arexx {
     const uword ACTION_QUEUE = $07d3
     const ubyte RLFB_STOP = $0006
     const ubyte RLFB_CLOSE = $0007
-    const ubyte RLFMASK = $0001
     const uword RXSCHUNK = $0400
     const ubyte RXSNEST = $0020
     const ubyte RXSTPRI = $0000
@@ -98,14 +97,6 @@ arexx {
     const ubyte CTB_REXXSPC = $0005
     const ubyte CTB_UPPER = $0006
     const ubyte CTB_LOWER = $0007
-    const ubyte CTF_SPACE = $0001
-    const ubyte CTF_DIGIT = $0001
-    const ubyte CTF_ALPHA = $0001
-    const ubyte CTF_REXXSYM = $0001
-    const ubyte CTF_REXXOPR = $0001
-    const ubyte CTF_REXXSPC = $0001
-    const ubyte CTF_UPPER = $0001
-    const ubyte CTF_LOWER = $0001
     const ubyte NSB_KEEP = $0000
     const ubyte NSB_STRING = $0001
     const ubyte NSB_NOTNUM = $0002
@@ -114,14 +105,6 @@ arexx {
     const ubyte NSB_FLOAT = $0005
     const ubyte NSB_EXT = $0006
     const ubyte NSB_SOURCE = $0007
-    const ubyte NSF_KEEP = $0001
-    const ubyte NSF_STRING = $0001
-    const ubyte NSF_NOTNUM = $0001
-    const ubyte NSF_NUMBER = $0001
-    const ubyte NSF_BINARY = $0001
-    const ubyte NSF_FLOAT = $0001
-    const ubyte NSF_EXT = $0001
-    const ubyte NSF_SOURCE = $0001
     const ubyte MAXRMARG = $000f
     const long RXCOMM = $01000000
     const long RXFUNC = $02000000
@@ -140,11 +123,6 @@ arexx {
     const ubyte RXFB_TOKEN = $0013
     const ubyte RXFB_NONRET = $0014
     const ubyte RXFB_SCRIPT = $0015
-    const ubyte RXFF_RESULT = $0001
-    const ubyte RXFF_STRING = $0001
-    const ubyte RXFF_TOKEN = $0001
-    const ubyte RXFF_NONRET = $0001
-    const ubyte RXFF_SCRIPT = $0001
     const long RXCODEMASK = $FF000000
     const long RXARGMASK = $0000000F
     const ubyte RRT_ANY = $0000
@@ -213,11 +191,33 @@ arexx {
     const ubyte RLFB_TRACE = $0000
     const ubyte RLFB_HALT = $0001
     const ubyte RLFB_SUSP = $0002
-    const ubyte NSF_INTNUM = $0001
-    const ubyte NSF_DPNUM = $0001
-    const ubyte NSF_ALPHA = $0001
-    const ubyte NSF_OWNED = $0001
-    const ubyte KEEPSTR = $0001
-    const ubyte KEEPNUM = $0001
+    const ubyte RLFMASK = $0007
+    const ubyte CTF_SPACE = $0001
+    const ubyte CTF_DIGIT = $0002
+    const ubyte CTF_ALPHA = $0004
+    const ubyte CTF_REXXSYM = $0008
+    const ubyte CTF_REXXOPR = $0010
+    const ubyte CTF_REXXSPC = $0020
+    const ubyte CTF_UPPER = $0040
+    const ubyte CTF_LOWER = $0080
+    const ubyte NSF_KEEP = $0001
+    const ubyte NSF_STRING = $0002
+    const ubyte NSF_NOTNUM = $0004
+    const ubyte NSF_NUMBER = $0008
+    const ubyte NSF_BINARY = $0010
+    const ubyte NSF_FLOAT = $0020
+    const ubyte NSF_EXT = $0040
+    const ubyte NSF_SOURCE = $0080
+    const ubyte NSF_INTNUM = $001a
+    const ubyte NSF_DPNUM = $0028
+    const ubyte NSF_ALPHA = $0006
+    const ubyte NSF_OWNED = $00c1
+    const ubyte KEEPSTR = $0086
+    const ubyte KEEPNUM = $009a
+    const long RXFF_RESULT = $00020000
+    const long RXFF_STRING = $00040000
+    const long RXFF_TOKEN = $00080000
+    const long RXFF_NONRET = $00100000
+    const long RXFF_SCRIPT = $00200000
 }
 ;; End of auto-generated arexx_lib.sfd

@@ -773,6 +773,14 @@ def _collect_consts_one(filepath: str) -> tuple[list, dict]:
                 p = m.group(1)
                 n = m.group(2)
                 b = int(m.group(3))
+                if (p, n) in _BITDEF_PLAIN_VALUES:
+                    resolved.append({
+                        'name': f'{p}_{n}',
+                        'value': str(b),
+                        'prog8_type': 'ubyte',
+                        'comment': f'; plain value (C header), not a bitdef {p},{n},{b}'
+                    })
+                    continue
                 resolved.append({
                     'name': f'{p}B_{n}',
                     'value': str(b),
@@ -791,9 +799,14 @@ def _collect_consts_one(filepath: str) -> tuple[list, dict]:
             m = re.match(r'(\w+)\s+EQU\s+(\'(?:[^\']*)\'|\S+)', stripped, re.IGNORECASE)
             if m:
                 cname = m.group(1)
+                if cname in _CONST_NAMES_TO_DROP:
+                    continue
                 rawv = m.group(2)
                 v = _eval_const(rawv)
                 if v is not None:
+                    if cname in _CONST_VALUE_OVERRIDES:
+                        v = _CONST_VALUE_OVERRIDES[cname]
+                        rawv = None  # the raw literal carries the wrong value; format from v
                     resolved.append({'name': cname, 'value': _display_value(rawv, v), 'prog8_type': _ct(rawv, v, cname)})
                 else:
                     raw_equ[cname] = rawv
@@ -818,6 +831,31 @@ def _collect_consts_one(filepath: str) -> tuple[list, dict]:
 _KNOWN_SYMBOLS = {
     'TAG_USER': 0x80000000,
     'TAG_USER+33': 0x80000021,
+}
+
+# Internal LVO-table machinery from <lib>_lib.i interface files (LIBENT macro
+# helpers: reserve/vsize/count/count SET lines), swept in when a whole
+# Include_I/<lib> directory is scanned. Not library API constants.
+_CONST_NAMES_TO_DROP = {'reserve', 'vsize', 'count'}
+
+# BITDEF lines in asl.i that abuse the bit-index macro for PLAIN values: the
+# C header (libraries/asl.h, "Values for ASLFO_InitialSpecMode") defines
+# FO_SPECIALMODE_NONE/OUTLINE/SHADOW as 0/1/2, with no FOB_/FOF_ twins.
+# Emitting the mechanical 1<<b mask would hand the OS the wrong draw-mode
+# value. For these names, emit only the plain {prefix}_{name} value constant.
+_BITDEF_PLAIN_VALUES = {('FO', 'SPECIALMODE_NONE'), ('FO', 'SPECIALMODE_OUTLINE'),
+                        ('FO', 'SPECIALMODE_SHADOW')}
+
+# Corrected constant values, applied by constant NAME after the raw EQU value
+# resolves. Used where an NDK .i file carries a typo the C header does not.
+# modeid.i repeats the *FF values for the DBLPAL DPF lace keys; modeid.h is
+# arithmetically consistent (every LACE_KEY = its FF_KEY + 1: 0x000a1004 ->
+# 0x000a1005, 0x000a1804 -> 0x000a1805, ...), so follow the C header.
+_CONST_VALUE_OVERRIDES = {
+    'DBLPALLORESDPFLACE_KEY': 0x000a1405,
+    'DBLPALLORESDPF2LACE_KEY': 0x000a1445,
+    'DBLPALHIRESDPFLACE_KEY': 0x000a9405,
+    'DBLPALHIRESDPF2LACE_KEY': 0x000a9445,
 }
 
 def _strip_outer_parens(s: str) -> str:
@@ -900,11 +938,14 @@ def _eval_const(raw: str, symbols: dict | None = None) -> int | None:
         for ch in m.group(1):
             v = (v << 8) | ord(ch)
         return v
-    # Handle hex with C-style (0x) or assembler-style ($) prefix
-    m = re.match(r'(?:0x|\$)([0-9a-fA-F]+)', raw)
+    # Handle hex with C-style (0x) or assembler-style ($) prefix, and plain
+    # decimals, optionally with a C-style UL/L/U suffix. These must match the
+    # WHOLE operand: a prefix match here would silently truncate unresolved
+    # expressions such as "1<<GENLOCn" to their leading 1.
+    m = re.fullmatch(r'(?:0x|\$)([0-9a-fA-F]+)', raw)
     if m:
         return int(m.group(1), 16)
-    m = re.match(r'(-?\d+)', raw)
+    m = re.fullmatch(r'(-?\d+)(?:UL|L|U)?', raw, re.IGNORECASE)
     if m:
         return int(m.group(1))
     return None
@@ -1716,6 +1757,18 @@ _C_QUAL_TO_NDK = {
     'char': ('UBYTE', 1),
     'unsigned char': ('UBYTE', 1),
     'signed char': ('BYTE', 1),
+    # Plain C integer spellings (unqualified and unsigned variants) used by
+    # third-party headers, e.g. Roadshow's in_port_t (unsigned short) and
+    # in_addr_t (unsigned long). Without these the typedef chain resolves but
+    # the final lookup misses, and the fallback reports a pointer (4 bytes).
+    'short': ('WORD', 2),
+    'unsigned short': ('UWORD', 2),
+    'int': ('LONG', 4),
+    'unsigned int': ('ULONG', 4),
+    'long': ('LONG', 4),
+    'unsigned long': ('ULONG', 4),
+    'float': ('FLOAT', 4),
+    'double': ('DOUBLE', 8),
 }
 
 
@@ -2186,6 +2239,7 @@ def _clang_typedef_map_for_lib(ndk_path: str, lib_name: str) -> dict:
             c_file = f.name
         clang_args = ['clang', '-Xclang', '-ast-dump=json', '-fsyntax-only',
                       '-D__NO_NETINCLUDE_TIMEVAL',
+                      '-DNEWCLIPRECTS_1_1',  # clip.h gates ClipRect.Flags behind it; NDK .i includes it unconditionally (obsolete gate)
                       f'-I{inc_path}', c_file]
         netinclude_path = os.path.join(ndk_path, 'SANA+RoadshowTCP-IP', 'netinclude')
         if os.path.isdir(netinclude_path):
@@ -2228,6 +2282,11 @@ def parse_structs_from_clang(ndk_path: str, lib_name: str) -> dict | None:
         netinclude_path = os.path.join(ndk_path, 'SANA+RoadshowTCP-IP', 'netinclude')
         clang_args = ['clang', '-Xclang', '-ast-dump=json', '-fsyntax-only',
                       '-D__NO_NETINCLUDE_TIMEVAL',
+                      # clip.h gates the trailing ClipRect.Flags behind this
+                      # define; the NDK .i file includes it unconditionally and
+                      # marks the gate "really, really obsolete" (documented
+                      # size since v44). Define it so ClipRect is 40 bytes.
+                      '-DNEWCLIPRECTS_1_1',
                       f'-I{inc_path}', c_file]
         if os.path.isdir(netinclude_path):
             clang_args.insert(-1, f'-I{netinclude_path}')
@@ -2488,7 +2547,11 @@ def main():
         modname = LIB_MODULE_NAME.get(lib, lib)
         lvo_lib = 'rexxsyslib' if arexx_alias else ('bsdsocket' if socket_alias else lib)
         lvo_p = os.path.join(ndk, 'Include_I', 'lvo', f'{lvo_lib}_lib.i')
-        sfd_p = os.path.join(ndk, 'SFD', f'{lvo_lib}_lib.sfd')
+        # Roadshow libs (socket -> bsdsocket, usergroup) live in their own
+        # SFD/netinclude tree instead of the main NDK SFD directory.
+        sfd_candidates = [os.path.join(ndk, 'SFD', f'{lvo_lib}_lib.sfd'),
+                          os.path.join(ndk, 'SANA+RoadshowTCP-IP', 'sfd', f'{lvo_lib}_lib.sfd')]
+        sfd_p = next((p for p in sfd_candidates if os.path.isfile(p)), sfd_candidates[0])
         if not os.path.exists(sfd_p):
             print(f"Warning: SFD not found for '{lib}', skipping", file=sys.stderr)
             continue
@@ -2506,7 +2569,15 @@ def main():
         if os.path.exists(lvo_p):
             lvos = parse_lvo(lvo_p)
         else:
-            # Derive LVO offsets from SFD bias (Amiga convention: bias + 6*index)
+            # Derive LVO offsets from the SFD (no <lib>_lib.i LVO file exists,
+            # e.g. Roadshow's bsdsocket/usergroup). Amiga convention: bias +
+            # 6*index over function lines, but the SFD also carries constructs
+            # that consume slots without defining a callable function:
+            #   ==varargs       the NEXT function line is a varargs variant
+            #                   (macro over the TagList version) with no LVO
+            #   ==reserve N     N empty slots reserved for future expansion
+            # Using join_sfd_lines' continuation handling, so wrapped lines
+            # stay single logical entries.
             bias = 30
             for line in open(sfd_p, encoding='latin-1'):
                 m = re.match(r'==bias\s+(\d+)', line.strip())
@@ -2515,11 +2586,50 @@ def main():
                     break
             lvos = {}
             idx = 0
-            for name, info in sfd_funcs.items():
-                if name == '__libname':
+            next_is_varargs = False
+            for raw_line in open(sfd_p, encoding='latin-1'):
+                line = raw_line.rstrip('\n')
+                stripped = line.strip()
+                # continuation lines belong to the previous entry; reuse the
+                # same logic as join_sfd_lines
+                if not stripped:
                     continue
-                lvos[name] = -(bias + 6 * idx)
-                idx += 1
+                if line[0] in ' \t':
+                    continue
+                if stripped.startswith('*'):
+                    continue
+                if stripped.startswith('==bias'):
+                    continue
+                if stripped.startswith('=='):
+                    d = stripped.split()[0]
+                    if d == '==varargs':
+                        next_is_varargs = True
+                    elif d == '==reserve':
+                        m = re.match(r'==reserve\s+(\d+)', stripped)
+                        idx += int(m.group(1)) if m else 1
+                        next_is_varargs = False
+                    else:
+                        next_is_varargs = False
+                    continue
+                if stripped.startswith('##'):
+                    continue
+                info = parse_sfd_func_line(line)
+                if info is None:
+                    next_is_varargs = False
+                    continue
+                name = info['name']
+                if next_is_varargs:
+                    # varargs variant: no LVO slot of its own
+                    next_is_varargs = False
+                    continue
+                if name in sfd_funcs and name != '__libname':
+                    lvos[name] = -(bias + 6 * idx)
+                    idx += 1
+                else:
+                    # function line not exported by parse_sfd (alias handling
+                    # differences); it still consumes a slot
+                    idx += 1
+                    next_is_varargs = False
         libname = sfd_funcs.pop('__libname', '')
         bank = LIBRARY_BANK_MAP.get(lvo_lib) if arexx_alias else LIBRARY_BANK_MAP.get(lib)
         btag = f"@bank {bank} " if bank else ""
@@ -2585,7 +2695,10 @@ def main():
 
         # Build output string
         out_lines = []
-        out_lines.append(f";; Auto-generated from {lib}_lib.sfd and {lib}_lib.i")
+        provenance = f"{lvo_lib}_lib.sfd and {lvo_lib}_lib.i"
+        if lvo_lib != lib:
+            provenance += f"  (the '{lib}' module name is an alias; the reference files are {lvo_lib}'s)"
+        out_lines.append(f";; Auto-generated from {provenance}")
         if libname == "_SysBase":
             out_lines.append(f";; Library base: {libname}  (ExecBase at 4.w, no prog8 base variable)")
         elif libname:

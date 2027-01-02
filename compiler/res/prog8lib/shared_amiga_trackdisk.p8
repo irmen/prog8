@@ -198,6 +198,11 @@ trackdisk {
 
     sub set_noclick(ubyte unit) {
         ; -- Enable the TDPF_NOCLICK flag on a trackdisk unit (DF0:-DF3:).
+        ; Opens its own temporary request on the unit, so it only works while
+        ; the caller does not hold the unit open themselves: trackdisk
+        ; OpenDevice is exclusive and fails with TDERR_DriveInUse otherwise.
+        ; Call this BEFORE opendevice(unit). If the unit is already open, set
+        ; the flag through the held TrackIO instead (see tdu_PubFlags below).
         ; Does nothing on Kickstart < V36 (trackdisk.device did not yet expose
         ; tdu_PubFlags) or if the device cannot be opened.
         if sys.exec_version() < 36

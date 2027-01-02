@@ -567,8 +567,6 @@ dos {
     const ubyte DOS_STDPKT = $0003
     const ubyte DOS_CLI = $0004
     const ubyte DOS_RDARGS = $0005
-    const ubyte reserve = $0004
-    const ubyte vsize = $0006
     const ubyte APB_DOWILD = 0
     const ubyte APF_DOWILD = $0001
     const ubyte APB_ITSWILD = 1

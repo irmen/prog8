@@ -1,7 +1,7 @@
-;; Auto-generated from socket_lib.sfd and socket_lib.i
+;; Auto-generated from bsdsocket_lib.sfd and bsdsocket_lib.i  (the 'socket' module name is an alias; the reference files are bsdsocket's)
 ;; Library base: _SocketBase  in prog8: sys.SocketBase
 ;; Bank: 102
-;; Functions: 131
+;; Functions: 121
 
 %import dos
 %import exec
@@ -61,46 +61,36 @@ sockets {
     extsub @bank 102   -246 = getprotobyname(str name @A0) -> ^^protoent @D0
     extsub @bank 102   -252 = getprotobynumber(long proto @D0) -> ^^protoent @D0
     extsub @bank 102   -258 = vsyslog(long pri @D0, str msg @A0, pointer args @A1)
-    extsub @bank 102   -264 = syslog(long pri @D0, str msg @A0, long first_parameter @A1)
-    extsub @bank 102   -270 = Dup2Socket(long old_socket @D0, long new_socket @D1) -> long @D0
-    extsub @bank 102   -276 = sendmsg(long sock @D0, pointer msg @A0, long flags @D1) -> long @D0
-    extsub @bank 102   -282 = recvmsg(long sock @D0, pointer msg @A0, long flags @D1) -> long @D0
-    extsub @bank 102   -288 = gethostname(str name @A0, long namelen @D0) -> long @D0
-    extsub @bank 102   -294 = gethostid() -> long @D0
-    extsub @bank 102   -300 = SocketBaseTagList(pointer tags @A0) -> long @D0
-    extsub @bank 102   -306 = SocketBaseTags(long first_tag @A0) -> long @D0
-    extsub @bank 102   -312 = GetSocketEvents(pointer event_ptr @A0) -> long @D0
-    extsub @bank 102   -318 = bpf_open(long channel @D0) -> long @D0
-    extsub @bank 102   -324 = bpf_close(long channel @D0) -> long @D0
-    extsub @bank 102   -330 = bpf_read(long channel @D0, pointer buffer @A0, long len @D1) -> long @D0
-    extsub @bank 102   -336 = bpf_write(long channel @D0, pointer buffer @A0, long len @D1) -> long @D0
-    extsub @bank 102   -342 = bpf_set_notify_mask(long channel @D1, long signal_mask @D0) -> long @D0
-    extsub @bank 102   -348 = bpf_set_interrupt_mask(long channel @D0, long signal_mask @D1) -> long @D0
-    extsub @bank 102   -354 = bpf_ioctl(long channel @D0, long command @D1, pointer buffer @A0) -> long @D0
-    extsub @bank 102   -360 = bpf_data_waiting(long channel @D0) -> long @D0
-    extsub @bank 102   -366 = AddRouteTagList(pointer tags @A0) -> long @D0
-    extsub @bank 102   -372 = AddRouteTags(long first_tag @A0) -> long @D0
-    extsub @bank 102   -378 = DeleteRouteTagList(pointer tags @A0) -> long @D0
-    extsub @bank 102   -384 = DeleteRouteTags(long first_tag @A0) -> long @D0
-    extsub @bank 102   -390 = ChangeRouteTagList(pointer tags @A0) -> long @D0
-    extsub @bank 102   -396 = ChangeRouteTags(long first_tag @A0) -> long @D0
-    extsub @bank 102   -402 = FreeRouteInfo(pointer buf @A0)
-    extsub @bank 102   -408 = GetRouteInfo(long address_family @D0, long flags @D1) -> pointer @D0
-    extsub @bank 102   -414 = AddInterfaceTagList(str interface_name @A0, str device_name @A1, long unit @D0, pointer tags @A2) -> long @D0
-    extsub @bank 102   -420 = AddInterfaceTags(str interface_name @A0, str device_name @A1, long unit @D0, long first_tag @A2) -> long @D0
-    extsub @bank 102   -426 = ConfigureInterfaceTagList(str interface_name @A0, pointer tags @A1) -> long @D0
-    extsub @bank 102   -432 = ConfigureInterfaceTags(str interface_name @A0, long first_tag @A1) -> long @D0
-    extsub @bank 102   -438 = ReleaseInterfaceList(^^exec.List list @A0)
-    extsub @bank 102   -444 = ObtainInterfaceList() -> ^^exec.List @D0
-    extsub @bank 102   -450 = QueryInterfaceTagList(str interface_name @A0, pointer tags @A1) -> long @D0
-    extsub @bank 102   -456 = QueryInterfaceTags(str interface_name @A0, long first_tag @A1) -> long @D0
-    extsub @bank 102   -462 = CreateAddrAllocMessageA(long version @D0, long protocol @D1, str interface_name @A0, pointer result_ptr @A1, pointer tags @A2) -> long @D0
-    extsub @bank 102   -468 = CreateAddrAllocMessage(long version @D0, long protocol @D1, str interface_name @A0, pointer result_ptr @A1, long first_tag @A2) -> long @D0
-    extsub @bank 102   -474 = DeleteAddrAllocMessage(pointer aam @A0)
-    extsub @bank 102   -480 = BeginInterfaceConfig(pointer message @A0)
-    extsub @bank 102   -486 = AbortInterfaceConfig(pointer message @A0)
-    extsub @bank 102   -492 = AddNetMonitorHookTagList(long k_type @D0, ^^utility.Hook hook @A0, pointer tags @A1) -> long @D0
-    extsub @bank 102   -498 = AddNetMonitorHookTags(long k_type @D0, ^^utility.Hook hook @A0, long first_tag @A1) -> long @D0
+    extsub @bank 102   -264 = Dup2Socket(long old_socket @D0, long new_socket @D1) -> long @D0
+    extsub @bank 102   -270 = sendmsg(long sock @D0, pointer msg @A0, long flags @D1) -> long @D0
+    extsub @bank 102   -276 = recvmsg(long sock @D0, pointer msg @A0, long flags @D1) -> long @D0
+    extsub @bank 102   -282 = gethostname(str name @A0, long namelen @D0) -> long @D0
+    extsub @bank 102   -288 = gethostid() -> long @D0
+    extsub @bank 102   -294 = SocketBaseTagList(pointer tags @A0) -> long @D0
+    extsub @bank 102   -300 = GetSocketEvents(pointer event_ptr @A0) -> long @D0
+    extsub @bank 102   -366 = bpf_open(long channel @D0) -> long @D0
+    extsub @bank 102   -372 = bpf_close(long channel @D0) -> long @D0
+    extsub @bank 102   -378 = bpf_read(long channel @D0, pointer buffer @A0, long len @D1) -> long @D0
+    extsub @bank 102   -384 = bpf_write(long channel @D0, pointer buffer @A0, long len @D1) -> long @D0
+    extsub @bank 102   -390 = bpf_set_notify_mask(long channel @D1, long signal_mask @D0) -> long @D0
+    extsub @bank 102   -396 = bpf_set_interrupt_mask(long channel @D0, long signal_mask @D1) -> long @D0
+    extsub @bank 102   -402 = bpf_ioctl(long channel @D0, long command @D1, pointer buffer @A0) -> long @D0
+    extsub @bank 102   -408 = bpf_data_waiting(long channel @D0) -> long @D0
+    extsub @bank 102   -414 = AddRouteTagList(pointer tags @A0) -> long @D0
+    extsub @bank 102   -420 = DeleteRouteTagList(pointer tags @A0) -> long @D0
+    extsub @bank 102   -426 = ChangeRouteTagList(pointer tags @A0) -> long @D0
+    extsub @bank 102   -432 = FreeRouteInfo(pointer buf @A0)
+    extsub @bank 102   -438 = GetRouteInfo(long address_family @D0, long flags @D1) -> pointer @D0
+    extsub @bank 102   -444 = AddInterfaceTagList(str interface_name @A0, str device_name @A1, long unit @D0, pointer tags @A2) -> long @D0
+    extsub @bank 102   -450 = ConfigureInterfaceTagList(str interface_name @A0, pointer tags @A1) -> long @D0
+    extsub @bank 102   -456 = ReleaseInterfaceList(^^exec.List list @A0)
+    extsub @bank 102   -462 = ObtainInterfaceList() -> ^^exec.List @D0
+    extsub @bank 102   -468 = QueryInterfaceTagList(str interface_name @A0, pointer tags @A1) -> long @D0
+    extsub @bank 102   -474 = CreateAddrAllocMessageA(long version @D0, long protocol @D1, str interface_name @A0, pointer result_ptr @A1, pointer tags @A2) -> long @D0
+    extsub @bank 102   -480 = DeleteAddrAllocMessage(pointer aam @A0)
+    extsub @bank 102   -486 = BeginInterfaceConfig(pointer message @A0)
+    extsub @bank 102   -492 = AbortInterfaceConfig(pointer message @A0)
+    extsub @bank 102   -498 = AddNetMonitorHookTagList(long k_type @D0, ^^utility.Hook hook @A0, pointer tags @A1) -> long @D0
     extsub @bank 102   -504 = RemoveNetMonitorHook(^^utility.Hook hook @A0)
     extsub @bank 102   -510 = GetNetworkStatistics(long k_type @D0, long version @D1, pointer destination @A0, long size @D2) -> long @D0
     extsub @bank 102   -516 = AddDomainNameServer(str address @A0) -> long @D0
@@ -142,26 +132,26 @@ sockets {
     extsub @bank 102   -732 = RemoveInterface(str interface_name @A0, long force @D0) -> long @D0
     extsub @bank 102   -738 = gethostbyname_r(str name @A0, ^^hostent hp @A1, pointer buf @A2, long buflen @D0, pointer he @A3) -> ^^hostent @D0
     extsub @bank 102   -744 = gethostbyaddr_r(str addr @A0, long len @D0, long k_type @D1, ^^hostent hp @A1, pointer buf @A2, long buflen @D2, pointer he @A3) -> ^^hostent @D0
-    extsub @bank 102   -750 = ipf_open(long channel @D0) -> long @D0
-    extsub @bank 102   -756 = ipf_close(long channel @D0) -> long @D0
-    extsub @bank 102   -762 = ipf_ioctl(long channel @D0, long command @D1, pointer buffer @A0) -> long @D0
-    extsub @bank 102   -768 = ipf_log_read(long channel @D0, pointer buffer @A0, long len @D1) -> long @D0
-    extsub @bank 102   -774 = ipf_log_data_waiting(long channel @D0) -> long @D0
-    extsub @bank 102   -780 = ipf_set_notify_mask(long channel @D0, long mask @D1) -> long @D0
-    extsub @bank 102   -786 = ipf_set_interrupt_mask(long channel @D0, long mask @D1) -> long @D0
-    extsub @bank 102   -792 = freeaddrinfo(^^addrinfo ai @A0)
-    extsub @bank 102   -798 = getaddrinfo(str hostname @A0, str servname @A1, ^^addrinfo hints @A2, pointer res @A3) -> long @D0
-    extsub @bank 102   -804 = gai_strerror(long errnum @A0) -> str @D0
-    extsub @bank 102   -810 = getnameinfo(^^sockaddr sa @A0, long salen @D0, str host @A1, long hostlen @D1, str serv @A2, long servlen @D2, long flags @D3) -> long @D0
+    extsub @bank 102   -762 = ipf_open(long channel @D0) -> long @D0
+    extsub @bank 102   -768 = ipf_close(long channel @D0) -> long @D0
+    extsub @bank 102   -774 = ipf_ioctl(long channel @D0, long command @D1, pointer buffer @A0) -> long @D0
+    extsub @bank 102   -780 = ipf_log_read(long channel @D0, pointer buffer @A0, long len @D1) -> long @D0
+    extsub @bank 102   -786 = ipf_log_data_waiting(long channel @D0) -> long @D0
+    extsub @bank 102   -792 = ipf_set_notify_mask(long channel @D0, long mask @D1) -> long @D0
+    extsub @bank 102   -798 = ipf_set_interrupt_mask(long channel @D0, long mask @D1) -> long @D0
+    extsub @bank 102   -804 = freeaddrinfo(^^addrinfo ai @A0)
+    extsub @bank 102   -810 = getaddrinfo(str hostname @A0, str servname @A1, ^^addrinfo hints @A2, pointer res @A3) -> long @D0
+    extsub @bank 102   -816 = gai_strerror(long errnum @A0) -> str @D0
+    extsub @bank 102   -822 = getnameinfo(^^sockaddr sa @A0, long salen @D0, str host @A1, long hostlen @D1, str serv @A2, long servlen @D2, long flags @D3) -> long @D0
 
     ; ---- struct definitions ----
 
     struct addrinfo {  ; total size: 32
-        pointer Flags  ; 0
-        pointer Family  ; 4
-        pointer Socktype  ; 8
-        pointer Protocol  ; 12
-        pointer Addrlen  ; 16
+        long Flags  ; 0
+        long Family  ; 4
+        long Socktype  ; 8
+        long Protocol  ; 12
+        long Addrlen  ; 16
         ^^sockaddr Addr  ; 20
         str Canonname  ; 24
         ^^addrinfo Next  ; 28
@@ -170,25 +160,25 @@ sockets {
     struct hostent {  ; total size: 20
         str Name  ; 0
         pointer Aliases  ; 4
-        pointer Addrtype  ; 8
-        pointer Length  ; 12
+        long Addrtype  ; 8
+        long Length  ; 12
         pointer Addr_list  ; 16
     }
 
     struct in_addr {  ; total size: 4
-        pointer Addr  ; 0
+        long Addr  ; 0
     }
 
     struct protoent {  ; total size: 12
         str Name  ; 0
         pointer Aliases  ; 4
-        pointer Proto  ; 8
+        long Proto  ; 8
     }
 
     struct servent {  ; total size: 16
         str Name  ; 0
         pointer Aliases  ; 4
-        pointer Port  ; 8
+        long Port  ; 8
         pointer Proto  ; 12
     }
 
@@ -198,12 +188,12 @@ sockets {
         ubyte[14] Data  ; 2
     }
 
-    struct sockaddr_in {  ; total size: 18
+    struct sockaddr_in {  ; total size: 16
         ubyte Len  ; 0
         ubyte Family  ; 1
-        pointer Port  ; 2
-        pointer Addr  ; 6
-        ubyte[8] Zero  ; 10
+        uword Port  ; 2
+        long Addr  ; 4
+        ubyte[8] Zero  ; 8
     }
     ; ---- hand-maintained constants (no .i file available) ----
     const AF_INET = 2
@@ -232,6 +222,5 @@ sockets {
     const ICMP_INFO_REPLY = 16
     const ICMP_ADDRESS_MASK_REQUEST = 17
     const ICMP_ADDRESS_MASK_REPLY = 18
-
 }
 ;; End of auto-generated socket_lib.sfd

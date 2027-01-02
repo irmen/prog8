@@ -136,12 +136,9 @@ asllib {
     const ubyte FOF_DOMSGFUNC = $0040
     const ubyte FOB_DOWILDFUNC = 7
     const ubyte FOF_DOWILDFUNC = $0080
-    const ubyte FOB_SPECIALMODE_NONE = 0
-    const ubyte FOF_SPECIALMODE_NONE = $0001
-    const ubyte FOB_SPECIALMODE_OUTLINE = 1
-    const ubyte FOF_SPECIALMODE_OUTLINE = $0002
-    const ubyte FOB_SPECIALMODE_SHADOW = 2
-    const ubyte FOF_SPECIALMODE_SHADOW = $0004
+    const ubyte FO_SPECIALMODE_NONE = 0
+    const ubyte FO_SPECIALMODE_OUTLINE = 1
+    const ubyte FO_SPECIALMODE_SHADOW = 2
     const ubyte ASLPOS_DefaultPosition = $0000
     const ubyte ASLPOS_CenterWindow = $0001
     const ubyte ASLPOS_CenterScreen = $0002

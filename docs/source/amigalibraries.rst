@@ -119,6 +119,12 @@ modules. Import them the same way as any other library::
 
 ``arexx`` (``rexxsyslib.library``)
     ARexx scripting support. Requires Kickstart 2.0 or newer. Opened on demand.
+    Before the program exits (which closes the library base automatically), wait
+    for the replies of any launched Rexx scripts and delete any host ports
+    created with ``CreateRexxHostPort()``: the OS owns a message until it has
+    been replied, and closing the library while a script is still running or a
+    host port still exists is a programming error. Several routines are only
+    present in OS 3.2 or newer (see the version note above).
 
 ``asyncio`` (``asyncio.library``)
     Asynchronous file IO. Opened on demand.
@@ -634,7 +640,8 @@ These are not part of the NDK and were added by hand:
   ``SafeSetOutlinePen()`` and ``SafeSetWriteMask()``.
 - ``intuition`` - ``GetScreenViewPort()``, ``GetScreenRastPort()`` and
   ``GetScreenBitMap()`` reach the structures embedded in a ``Screen``.
-- ``arexx``, ``iffparse``, ``asyncio``, ``lowlevel``, ``asllib``, ``sockets``, ``usergroup`` - the ``openlib()`` /
+- ``arexx``, ``iffparse``, ``asyncio``, ``lowlevel``, ``asllib``, ``sockets``, ``usergroup``,
+  ``diskfont`` and ``datatypes`` (amiga1200 only) - the ``openlib()`` /
   ``closelib()`` pairs used to open these libraries on demand.
 
 Tweaks applied by the generator
