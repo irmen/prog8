@@ -335,7 +335,7 @@ main {
     }
 
     test("out of range const byte and word give correct error (negative values)") {
-        var src = """
+        val src = """
 main {
     sub start() {
         const byte MIN_BYTE = -129
@@ -351,7 +351,7 @@ main {
     }
 
     test("out of range const byte and word give correct error (positive values)") {
-        var src = """
+        val src = """
 main {
     sub start() {
         const byte MAX_BYTE = 128
@@ -367,7 +367,7 @@ main {
     }
 
     test("out of range var byte and word give correct error") {
-        var src = """
+        val src = """
 main {
     sub start() {
         byte @shared v_MIN_BYTE = -129
@@ -387,7 +387,7 @@ main {
     }
 
     test("out of range const byte and word no errors with explicit cast if possible") {
-        var src = """
+        val src = """
 main {
     sub start() {
         const byte MIN_BYTE = -129 as byte      ; still error
@@ -407,7 +407,7 @@ main {
     }
 
     test("out of range var byte and word no errors with explicit cast if possible") {
-        var src = """
+        val src = """
 main {
     sub start() {
         byte @shared v_min_byte2 = -129 as byte     ; still error
@@ -425,7 +425,7 @@ main {
     }
 
     test("const bool with wrong value type gives error") {
-        var src = """
+        val src = """
 main {
     sub start() {
         const bool TRUTH = 42
@@ -1196,5 +1196,46 @@ main {
         (st[0] as VarDecl).datatype.base shouldBe BaseDataType.UBYTE
         (st[1] as VarDecl).datatype.base shouldBe BaseDataType.FLOAT
         (st[2] as VarDecl).datatype.base shouldBe BaseDataType.BOOL
+    }
+
+    test("const initialized by inline sub call with constant arguments") {
+        val src = """
+main {
+    inline sub BIT(ubyte shift) -> uword {
+        return 1 << shift
+    }
+    inline sub BIT2(ubyte shift) -> uword {
+        return BIT(shift) + 1
+    }
+    const uword foo = BIT(3)
+    const uword bar = BIT2(3)
+    sub start() { }
+}"""
+        val result = compileText(Cx16Target(), true, src, outputDir, writeAssembly = false)!!
+        val decls = result.compilerAst.allBlocks.first { it.name == "main" }.statements.filterIsInstance<VarDecl>()
+        decls.first { it.name == "foo" }.let {
+            it.type shouldBe VarDeclType.CONST
+            (it.value as NumericLiteral).number shouldBe 8.0
+        }
+        decls.first { it.name == "bar" }.let {
+            it.type shouldBe VarDeclType.CONST
+            (it.value as NumericLiteral).number shouldBe 9.0
+        }
+    }
+
+    test("const initialized by inline sub call with non-constant argument fails") {
+        val src = """
+main {
+    inline sub BIT(ubyte shift) -> uword {
+        return 1 << shift
+    }
+    ubyte @shared shiftvar = 3
+    const uword bad = BIT(shiftvar)
+    sub start() { }
+}"""
+        val errors = ErrorReporterForTests()
+        compileText(Cx16Target(), true, src, outputDir, writeAssembly = false, errors = errors) shouldBe null
+        errors.errors.size shouldBe 1
+        errors.errors[0] shouldContain "const declaration needs a compile-time constant initializer value"
     }
 })

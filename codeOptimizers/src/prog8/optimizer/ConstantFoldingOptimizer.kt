@@ -14,6 +14,7 @@ import kotlin.math.floor
 class ConstantFoldingOptimizer(private val program: Program, private val errors: IErrorReporter) : AstWalker() {
 
     private val evaluator = ConstExprEvaluator()
+    private val substitutedInlineCalls = mutableMapOf<Position, MutableSet<Subroutine>>()
 
     override fun after(addressOf: AddressOf, parent: Node): Iterable<AstModification> {
         val constAddr = addressOf.constValue(program) ?: return noModifications
@@ -486,8 +487,20 @@ class ConstantFoldingOptimizer(private val program: Program, private val errors:
             if(const2!=null)
                 listOf(AstReplaceNode(functionCallExpr, const2, parent))
             else
-                noModifications
+                substituteInlineConstCall(functionCallExpr, parent)
         }
+    }
+
+    private fun substituteInlineConstCall(call: FunctionCallExpression, parent: Node): Iterable<AstModification> {
+        val sub = call.target.targetStatement(program.builtinFunctions) as? Subroutine ?: return noModifications
+        // Guard against direct or indirect self-recursive inline subs looping across folding iterations.
+        if (sub in substitutedInlineCalls[call.position].orEmpty())
+            return noModifications
+        val substituted = evaluator.substituteInlineConstCall(call, program) ?: return noModifications
+        substitutedInlineCalls.getOrPut(call.position) { mutableSetOf() } += sub
+        sub.hasBeenInlined = true
+        substituted.linkParents(parent)
+        return listOf(AstReplaceNode(call, substituted, parent))
     }
 
     override fun after(forLoop: ForLoop, parent: Node): Iterable<AstModification> {

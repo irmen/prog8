@@ -3,8 +3,11 @@ package prog8.optimizer
 import prog8.ast.ExpressionError
 import prog8.ast.FatalAstException
 import prog8.ast.Program
+import prog8.ast.expressions.Expression
 import prog8.ast.expressions.FunctionCallExpression
 import prog8.ast.expressions.NumericLiteral
+import prog8.ast.statements.Return
+import prog8.ast.statements.Subroutine
 import prog8.code.core.*
 import kotlin.math.*
 
@@ -229,6 +232,21 @@ class ConstExprEvaluator {
             }
             else -> throw ExpressionError(error, left.position)
         }
+    }
+
+    /** Substitute constant arguments into the single return expression of an inline subroutine call. */
+    fun substituteInlineConstCall(call: FunctionCallExpression, program: Program): Expression? {
+        if (call.target.nameInSource.size != 1) return null
+        val sub = call.target.targetStatement(program.builtinFunctions) as? Subroutine ?: return null
+        if (!sub.inline || sub.isAsmSubroutine || sub.parameters.any { it.registerOrPair != null }) return null
+        if (call.args.size != sub.parameters.size) return null
+        val bodyStmt = singleInlineBodyStatement(sub) ?: return null
+        if (bodyStmt !is Return || bodyStmt.values.size != 1) return null
+        val constArgs = call.args.map { it.constValue(program)?.copy() ?: return null }
+        val constCall = FunctionCallExpression(call.target.copy(), constArgs.toMutableList(), call.position)
+        constCall.linkParents(call.parent)
+        if (!canInlineAtCallSiteWithReason(program, sub, constCall).first) return null
+        return substituteParameters(program, sub, constCall, bodyStmt.values[0]) as? Expression
     }
 
     fun evaluate(call: FunctionCallExpression, program: Program): NumericLiteral? {
